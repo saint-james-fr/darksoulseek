@@ -367,6 +367,10 @@ impl Slskd for HttpSlskd {
         {
             return Ok(state);
         }
+        // A replaced download that kept running would land next to the new one, in the same folder.
+        if let Err(error) = self.cancel_transfer(transfer).await {
+            warn!(%error, transfer = %transfer.0, "could not cancel the replaced download");
+        }
         // slskd validates the batch id as a GUID; the app's transfer id is "2875:A1" and is not one. The download
         // folder stays derived from the transfer id, which is how filing finds the file later.
         let batch_id = crate::slskd::guid();
@@ -470,23 +474,30 @@ impl Slskd for HttpSlskd {
     }
 
     async fn cancel_transfer(&self, transfer: &TransferId) -> Result<(), SlskdError> {
-        // The app's transfer id names our tracking row; the batch slskd holds has its own GUID.
-        let mut tracked = self.downloads.lock().await;
-        let Some(row) = tracked.remove(transfer) else {
+        let Some(row) = self.downloads.lock().await.remove(transfer) else {
             return Ok(());
         };
-        match self
-            .send(
-                Method::DELETE,
-                &["transfers", "downloads", "all", row.batch_id.as_str()],
-                None,
-                "cancel a download",
-            )
-            .await
-        {
+        // slskd cancels one file at a time, by that file's id. It answers 204 to a batch id as well, and does nothing.
+        let batch = match self.poll_batch(&row.batch_id).await {
+            Ok(batch) => batch,
             // Already gone is the outcome cancel wants.
-            Ok(_) | Err(SlskdError::NotFound { .. }) => Ok(()),
-            Err(error) => Err(error),
+            Err(SlskdError::NotFound { .. }) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        for file in batch.transfers.iter().filter(|file| !file.id.is_empty()) {
+            match self
+                .send(
+                    Method::DELETE,
+                    &["transfers", "downloads", &row.peer.0, &file.id],
+                    None,
+                    "cancel a download",
+                )
+                .await
+            {
+                Ok(_) | Err(SlskdError::NotFound { .. }) => {}
+                Err(error) => return Err(error),
+            }
         }
+        Ok(())
     }
 }
