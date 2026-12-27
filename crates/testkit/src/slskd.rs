@@ -318,14 +318,13 @@ impl FakeSlskd {
         *self.sink.lock().unwrap_or_else(PoisonError::into_inner) = Some((library, downloads));
     }
 
-    fn write_download(&self, remote_path: &str) {
+    fn write_download(&self, remote_path: &str, size: u64) {
         let sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((library, downloads)) = sink.as_ref() {
             let name = remote_path.rsplit(['\\', '/']).next().unwrap_or("download");
-            let _wrote = dss_core::library::LibraryFs::write_bytes(
-                library.as_ref(),
+            library.land(
                 &downloads.join(name),
-                b"fake-downloaded-audio",
+                usize::try_from(size).unwrap_or(usize::MAX),
             );
         }
     }
@@ -716,7 +715,7 @@ impl Slskd for FakeSlskd {
         transfer: &TransferId,
         peer: &PeerName,
         remote_path: &str,
-        _size: u64,
+        size: u64,
     ) -> Result<TransferState, SlskdError> {
         let mut state = self.begin(format!("download {} {}", peer.0, remote_path))?;
         if state.stalled_peers.contains(peer) {
@@ -734,7 +733,7 @@ impl Slskd for FakeSlskd {
         if state.deferred_transfers {
             if let Some(download) = state.downloads.get_mut(transfer) {
                 if download.sent_terminal {
-                    self.write_download(remote_path);
+                    self.write_download(remote_path, size);
                     return Ok(TransferState::Completed);
                 }
                 return Ok(TransferState::QueuedAtPeer {
@@ -749,7 +748,7 @@ impl Slskd for FakeSlskd {
             });
         }
         drop(state);
-        self.write_download(remote_path);
+        self.write_download(remote_path, size);
         Ok(TransferState::Completed)
     }
 

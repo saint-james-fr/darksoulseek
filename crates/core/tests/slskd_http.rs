@@ -546,7 +546,12 @@ async fn enqueue_and_poll_a_download_batch() {
         .await;
     let in_progress = serde_json::json!({
         "id": batch_id,
-        "transfers": [{ "filename": remote_path, "state": "InProgress", "bytesTransferred": 1024 }]
+        "transfers": [{
+            "id": "0f0e0d0c-0b0a-4908-8706-050403020100",
+            "filename": remote_path,
+            "state": "InProgress",
+            "bytesTransferred": 1024
+        }]
     });
     // The batch id slskd receives is a GUID, not the app's transfer id: slskd refuses anything else.
     Mock::given(method("GET"))
@@ -605,18 +610,56 @@ async fn enqueue_and_poll_a_download_batch() {
         domain::TransferState::InProgress { bytes: 1024 }
     ));
 
-    // Cancelling names the batch slskd holds, not the app's transfer id.
+    // slskd cancels a file by the file's own id; given the batch's, it answers 204 and keeps downloading.
     slskd.cancel_transfer(&transfer).await.unwrap();
     let requests = server.received_requests().await.unwrap();
     let delete = requests
         .iter()
         .find(|request| request.method == wiremock::http::Method::DELETE)
         .expect("the cancel request");
-    let path = delete.url.path();
-    assert!(
-        path.starts_with("/api/v0/transfers/downloads/all/")
-            && path.ends_with(id)
-            && !path.contains(batch_id),
-        "cancelled by the batch id from the enqueue, not the transfer id: {path}"
+    assert_eq!(
+        delete.url.path(),
+        "/api/v0/transfers/downloads/peer/0f0e0d0c-0b0a-4908-8706-050403020100"
     );
+}
+
+/// A failover keeps the transfer id. The next peer used to be answered with the previous peer's failure, without
+/// being asked: one failed source used up all the others within a second.
+#[tokio::test]
+async fn a_failover_asks_the_next_peer_instead_of_repeating_the_old_failure() {
+    let server = MockServer::start().await;
+    let remote_path = "Music\\Album\\01.flac";
+    Mock::given(method("POST"))
+        .and(path("/api/v0/transfers/downloads/batches"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "batch": { "transfers": [] },
+            "failures": []
+        })))
+        .expect(3)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "transfers": [{
+                "filename": remote_path,
+                "state": "Completed, Errored",
+                "bytesTransferred": 0
+            }]
+        })))
+        .mount(&server)
+        .await;
+
+    let slskd = slskd(&server);
+    let transfer = domain::TransferId("908:A1".into());
+    // The last request repeats the second one: asking again after a failure is a new download as well.
+    for peer in ["first", "second", "second"] {
+        let state = slskd
+            .request_download(&transfer, &PeerName(peer.into()), remote_path, 47_000_000)
+            .await
+            .unwrap();
+        assert!(
+            matches!(state, domain::TransferState::QueuedAtPeer { .. }),
+            "{peer} was not asked: {state:?}"
+        );
+    }
 }

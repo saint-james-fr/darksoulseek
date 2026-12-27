@@ -54,6 +54,7 @@ pub struct HttpSlskd {
 #[derive(Debug, Clone)]
 struct TrackedDownload {
     batch_id: String,
+    peer: PeerName,
     path: String,
     misses_404: u8,
 }
@@ -150,6 +151,7 @@ impl HttpSlskd {
                         transfer.clone(),
                         TrackedDownload {
                             batch_id: file.batch_id,
+                            peer: peer.clone(),
                             path: remote_path.to_owned(),
                             misses_404: 0,
                         },
@@ -349,14 +351,25 @@ impl Slskd for HttpSlskd {
             let tracked = self.downloads.lock().await;
             tracked.get(transfer).cloned()
         };
+        // A failover, and a later download of the same track, reuse the transfer id. The tracked batch answers only
+        // for the same file from the same peer, and only while it is still under way; its old verdict says nothing
+        // about a new request.
         if let Some(existing) = retry
+            && existing.peer == *peer
+            && existing.path == remote_path
             && let Ok(batch) = self.poll_batch(&existing.batch_id).await
             && let Some(row) = batch
                 .transfers
                 .iter()
                 .find(|row| row.filename == existing.path)
+            && let state @ (TransferState::QueuedAtPeer { .. } | TransferState::InProgress { .. }) =
+                map_slskd_transfer(&row.state, row.bytes_transferred)
         {
-            return Ok(map_slskd_transfer(&row.state, row.bytes_transferred));
+            return Ok(state);
+        }
+        // A replaced download that kept running would land next to the new one, in the same folder.
+        if let Err(error) = self.cancel_transfer(transfer).await {
+            warn!(%error, transfer = %transfer.0, "could not cancel the replaced download");
         }
         // slskd validates the batch id as a GUID; the app's transfer id is "2875:A1" and is not one. The download
         // folder stays derived from the transfer id, which is how filing finds the file later.
@@ -415,6 +428,7 @@ impl Slskd for HttpSlskd {
             transfer.clone(),
             TrackedDownload {
                 batch_id,
+                peer: peer.clone(),
                 path: remote_path.to_owned(),
                 misses_404: 0,
             },
@@ -460,23 +474,30 @@ impl Slskd for HttpSlskd {
     }
 
     async fn cancel_transfer(&self, transfer: &TransferId) -> Result<(), SlskdError> {
-        // The app's transfer id names our tracking row; the batch slskd holds has its own GUID.
-        let mut tracked = self.downloads.lock().await;
-        let Some(row) = tracked.remove(transfer) else {
+        let Some(row) = self.downloads.lock().await.remove(transfer) else {
             return Ok(());
         };
-        match self
-            .send(
-                Method::DELETE,
-                &["transfers", "downloads", "all", row.batch_id.as_str()],
-                None,
-                "cancel a download",
-            )
-            .await
-        {
+        // slskd cancels one file at a time, by that file's id. It answers 204 to a batch id as well, and does nothing.
+        let batch = match self.poll_batch(&row.batch_id).await {
+            Ok(batch) => batch,
             // Already gone is the outcome cancel wants.
-            Ok(_) | Err(SlskdError::NotFound { .. }) => Ok(()),
-            Err(error) => Err(error),
+            Err(SlskdError::NotFound { .. }) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        for file in batch.transfers.iter().filter(|file| !file.id.is_empty()) {
+            match self
+                .send(
+                    Method::DELETE,
+                    &["transfers", "downloads", &row.peer.0, &file.id],
+                    None,
+                    "cancel a download",
+                )
+                .await
+            {
+                Ok(_) | Err(SlskdError::NotFound { .. }) => {}
+                Err(error) => return Err(error),
+            }
         }
+        Ok(())
     }
 }

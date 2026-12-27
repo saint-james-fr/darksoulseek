@@ -230,6 +230,9 @@ pub(super) struct DownloadBatch {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct DownloadTransfer {
+    /// slskd's own id for the file: the only one its cancel route knows.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub id: String,
     #[serde(default, deserialize_with = "null_as_default")]
     pub filename: String,
     #[serde(default, deserialize_with = "null_as_default")]
