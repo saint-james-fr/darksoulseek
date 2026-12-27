@@ -20,7 +20,8 @@ pub enum LibraryError {
     /// Row S2's download half: the bytes that arrived contradict the quality they claim, so the file is not filed.
     #[error("the downloaded file is too small for the length it claims")]
     SizeCheckFailed,
-    /// slskd reported the transfer finished but its file is not in the downloads folder. Never substitute a
+    /// slskd reported the transfer finished but its whole file is not in the downloads folder: it says so before it
+    /// has copied the file out of its incomplete folder. Never substitute a
     /// placeholder: that used to be filed as a 30-byte track and handed to ffmpeg, which cannot read it.
     #[error("the finished download is not in the downloads folder yet")]
     DownloadMissing,
@@ -30,6 +31,8 @@ pub enum LibraryError {
 /// cleanup pass.
 pub trait LibraryFs: Send + Sync + Debug {
     fn exists(&self, path: &Path) -> bool;
+    /// Size in bytes; `None` when there is no such file.
+    fn file_len(&self, path: &Path) -> Option<u64>;
     fn file_names_in(&self, folder: &Path) -> Result<Vec<String>, io::Error>;
     fn create_dir_all(&self, folder: &Path) -> Result<(), io::Error>;
     fn write_bytes(&self, path: &Path, data: &[u8]) -> Result<(), io::Error>;
@@ -48,6 +51,10 @@ pub struct StdLibraryFs;
 impl LibraryFs for StdLibraryFs {
     fn exists(&self, path: &Path) -> bool {
         path.exists()
+    }
+
+    fn file_len(&self, path: &Path) -> Option<u64> {
+        std::fs::metadata(path).ok().map(|meta| meta.len())
     }
 
     fn file_names_in(&self, folder: &Path) -> Result<Vec<String>, io::Error> {
@@ -81,9 +88,13 @@ impl LibraryFs for StdLibraryFs {
         match std::fs::rename(from, to) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
-                std::fs::copy(from, to)?;
-                std::fs::remove_file(from)?;
-                Ok(())
+                // The real name only ever holds a whole file: an interrupted copy leaves a `.part`, and the original
+                // goes away once the bytes are on disk.
+                let partial = partial_path(to);
+                std::fs::copy(from, &partial)?;
+                std::fs::File::open(&partial)?.sync_all()?;
+                std::fs::rename(&partial, to)?;
+                std::fs::remove_file(from)
             }
             Err(error) => Err(error),
         }
