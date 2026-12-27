@@ -40,6 +40,14 @@ impl FakeLibraryFs {
             );
     }
 
+    /// A finished download of exactly `size` bytes: filing checks a file against the size its peer announced.
+    pub fn land(&self, path: &Path, size: usize) {
+        self.files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path.to_path_buf(), vec![0; size.max(1)]);
+    }
+
     pub fn written_paths(&self) -> Vec<PathBuf> {
         self.files
             .lock()
@@ -63,6 +71,14 @@ impl LibraryFs for FakeLibraryFs {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .contains_key(path)
+    }
+
+    fn file_len(&self, path: &Path) -> Option<u64> {
+        self.files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(path)
+            .map(|data| data.len() as u64)
     }
 
     fn file_names_in(&self, folder: &Path) -> Result<Vec<String>, io::Error> {

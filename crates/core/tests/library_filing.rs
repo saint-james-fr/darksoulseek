@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use domain::{Catalog, Position, ReleaseBuilder, ReleaseId, TransferId};
+use domain::{Catalog, Position, ReleaseBuilder, ReleaseId, TransferId, TransferState};
 use dss_core::library::{
     LibraryError, LibraryFs, NoopTagWriter, file_into_library_for_transfer, patch_for_track,
 };
@@ -373,4 +373,95 @@ fn several_unmatched_files_in_staging_are_not_guessed_at() {
         matches!(outcome, Err(LibraryError::DownloadMissing)),
         "an ambiguous staging folder is refused rather than guessed: {outcome:?}"
     );
+}
+
+/// slskd answers "Completed, Succeeded" while it is still copying the file into the downloads folder. Filing it then
+/// put the first part of the song in the library, and nothing said so.
+#[test]
+fn a_download_still_being_copied_waits_until_it_is_whole() {
+    let library = Arc::new(FakeLibraryFs::new());
+    let mut release = ReleaseBuilder::new(ReleaseId(1))
+        .catalog(Catalog {
+            artist: "Broadcast".into(),
+            title: "Tender Buttons".into(),
+            ..Catalog::default()
+        })
+        .tracks(&["1"])
+        .track_title("1", "Paper Girl")
+        .source("peer", &["1"])
+        .transfer("1:1", "1", "peer", TransferState::Completed)
+        .build()
+        .unwrap();
+    let remote = release.sources[0].files[0].path.clone();
+    release.transfers[0].remote_path.clone_from(&remote);
+    let whole = usize::try_from(release.sources[0].files[0].size).unwrap();
+    let staged = folders().downloads.join("rebuild-1--1/01 Paper Girl.flac");
+    let file = || {
+        file_into_library_for_transfer(
+            library.as_ref(),
+            &NoopTagWriter,
+            &folders(),
+            &release,
+            ReleaseId(1),
+            &TransferId("1:1".into()),
+            &Position("1".into()),
+            &remote,
+            false,
+            &HashSet::new(),
+        )
+    };
+
+    library.land(&staged, whole / 3);
+    let early = file();
+    assert!(
+        matches!(early, Err(LibraryError::DownloadMissing)),
+        "a partial file is not filed: {early:?}"
+    );
+    assert_eq!(
+        library.file_len(&staged),
+        Some(whole as u64 / 3),
+        "and slskd's copy is left alone"
+    );
+
+    library.land(&staged, whole);
+    let filed = file().expect("the whole file is filed");
+    assert_eq!(library.file_len(&filed), Some(whole as u64));
+}
+
+/// An empty file left in the album folder used to count as the filed track: every new download was thrown away for it.
+#[test]
+fn an_empty_file_in_the_library_is_replaced_by_the_download() {
+    let library = Arc::new(FakeLibraryFs::new());
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .catalog(Catalog {
+            artist: "Broadcast".into(),
+            title: "Tender Buttons".into(),
+            ..Catalog::default()
+        })
+        .tracks(&["1"])
+        .track_title("1", "Paper Girl")
+        .build()
+        .unwrap();
+    let target = folders()
+        .library
+        .join("Broadcast - Tender Buttons/Paper Girl.flac");
+    library.write_bytes(&target, b"").unwrap();
+    land(library.as_ref(), "01 Paper Girl.flac");
+
+    let filed = file_into_library_for_transfer(
+        library.as_ref(),
+        &NoopTagWriter,
+        &folders(),
+        &release,
+        ReleaseId(1),
+        &TransferId("1:1".into()),
+        &Position("1".into()),
+        "01 Paper Girl.flac",
+        false,
+        &HashSet::new(),
+    )
+    .expect("the download is filed");
+
+    assert_eq!(filed, target, "under the same name");
+    assert!(library.file_len(&target) > Some(0), "with its audio");
 }

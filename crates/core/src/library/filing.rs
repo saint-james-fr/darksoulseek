@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::hash::BuildHasher;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use domain::{Position, Release, ReleaseId, TransferId};
 
@@ -24,15 +24,19 @@ const LENGTH_TOLERANCE_PERCENT: u64 = 25;
 /// The payload's remote path is what the app asked for, not necessarily what slskd stored: a failover reuses the
 /// transfer id, so the completion can belong to a different source and a different file name. The transfer's own
 /// staging folder names that file. One file is unambiguous; a folder with several unmatched files is not guessed at.
+///
+/// A file that is not whole yet counts as absent: slskd reports a transfer finished while it is still copying the
+/// file into the downloads folder, and moving it then files the first part of the song.
 fn stage_download(
     library: &dyn LibraryFs,
     folders: &Folders,
+    release: &Release,
     transfer: &TransferId,
     remote_path: &str,
 ) -> Result<(PathBuf, String), LibraryError> {
     let expected = base_name(remote_path).to_owned();
     let assumed = staging_path(folders.incomplete.as_path(), transfer, remote_path);
-    if library.exists(&assumed) {
+    if is_whole(library, release, transfer, &assumed, &expected) {
         return Ok((assumed, expected));
     }
     // slskd writes the finished file into the per-transfer folder the enqueue named. The flat downloads path is
@@ -41,25 +45,54 @@ fn stage_download(
         .downloads
         .join(crate::transfer::staging_dir(transfer));
     let staged = staged_dir.join(&expected);
-    if library.exists(&staged) {
+    if is_whole(library, release, transfer, &staged, &expected) {
         let staging = staging_path(folders.incomplete.as_path(), transfer, &expected);
         library.rename(&staged, &staging)?;
         return Ok((staging, expected));
     }
     // The exact name is absent: the file that landed may be the one a failover actually requested.
     let names = library.file_names_in(&staged_dir).unwrap_or_default();
-    if let [only] = names.as_slice() {
+    if let [only] = names.as_slice()
+        && is_whole(library, release, transfer, &staged_dir.join(only), only)
+    {
         let staging = staging_path(folders.incomplete.as_path(), transfer, only);
         library.rename(&staged_dir.join(only), &staging)?;
         return Ok((staging, only.clone()));
     }
     let flat = folders.downloads.join(&expected);
-    if library.exists(&flat) {
+    if is_whole(library, release, transfer, &flat, &expected) {
         let staging = staging_path(folders.incomplete.as_path(), transfer, &expected);
         library.rename(&flat, &staging)?;
         return Ok((staging, expected));
     }
     Err(LibraryError::DownloadMissing)
+}
+
+/// Whether the file holds every byte the peer announced: slskd aborts a transfer whose size differs from the one asked
+/// for, so a shorter file is one still being copied. Without a known size, only an empty file is refused.
+fn is_whole(
+    library: &dyn LibraryFs,
+    release: &Release,
+    transfer: &TransferId,
+    path: &Path,
+    name: &str,
+) -> bool {
+    let Some(len) = library.file_len(path).filter(|len| *len > 0) else {
+        return false;
+    };
+    let requested = release
+        .transfers
+        .iter()
+        .find(|known| known.id == *transfer && base_name(&known.remote_path) == name);
+    let announced = requested.and_then(|requested| {
+        release
+            .sources
+            .iter()
+            .filter(|source| source.peer == requested.peer)
+            .flat_map(|source| &source.files)
+            .find(|file| file.path == requested.remote_path && file.size > 0)
+    });
+    announced.is_none_or(|file| len >= file.size)
 }
 
 /// Staging is keyed by transfer id so parallel tracks do not clobber each other.
@@ -84,7 +117,7 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
         .ok_or_else(|| LibraryError::UnknownTrack(position.clone()))?;
     let artist = release.catalog.artist.as_str();
     let title = release.catalog.title.as_str();
-    let own = release.album_folder().map(std::path::Path::new);
+    let own = release.album_folder().map(Path::new);
     let album = pick_album_folder(
         folders.library.as_path(),
         artist,
@@ -98,6 +131,8 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
     let patch = patch_for_track(artist, title, &release.catalog, &position.0, &track.title);
 
     // A retry after the file was already filed must not go looking for a download that is no longer there.
+    // An empty file is the trace of a filing that went wrong, never a filed track.
+    let is_filed = |path: &Path| library.file_len(path).is_some_and(|len| len > 0);
     let expected_name = library_track_file_name(&track.title, remote_path);
     let expected_target = target_for_track(
         album.as_path(),
@@ -106,16 +141,16 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
         Some(artist),
         adding_second_source,
         |folder| library.file_names_in(folder).unwrap_or_default(),
-        |path| library.exists(path),
+        is_filed,
     );
-    if library.exists(&expected_target) {
+    if is_filed(&expected_target) {
         tagger
             .apply(&expected_target, &patch)
             .map_err(LibraryError::Io)?;
         return Ok(expected_target);
     }
 
-    let (staging, landed) = stage_download(library, folders, transfer, remote_path)?;
+    let (staging, landed) = stage_download(library, folders, release, transfer, remote_path)?;
     // Row S2, the download half: before the file joins the library, the bytes that arrived are checked against the
     // length they claim. At search time the peer's own duration was the only evidence; now there is a real file.
     // A file that contradicts itself is refused here rather than filed and flagged, because a bad file in the
@@ -128,7 +163,7 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
     // extension the old request recorded.
     let file_name = library_track_file_name(&track.title, &landed);
     let already = album.join(&file_name);
-    let target = if !adding_second_source && library.exists(&already) {
+    let target = if !adding_second_source && is_filed(&already) {
         library.remove_file(&staging).map_err(LibraryError::Io)?;
         already
     } else {
@@ -139,7 +174,7 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
             Some(artist),
             adding_second_source,
             |folder| library.file_names_in(folder).unwrap_or_default(),
-            |path| library.exists(path),
+            is_filed,
         );
         library
             .rename(&staging, &target)
@@ -157,7 +192,7 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
 /// Deliberately narrow: only a *clear* contradiction counts, because refusing a good download is worse than accepting a
 /// doubtful one. A file with no readable header is unchecked, and a track whose Discogs duration is absent has nothing to
 /// compare against.
-fn contradicts_itself(staging: &std::path::Path, expected: Option<std::time::Duration>) -> bool {
+fn contradicts_itself(staging: &Path, expected: Option<std::time::Duration>) -> bool {
     let Some(expected) = expected.filter(|expected| expected.as_secs() >= MIN_CHECKED_SECS) else {
         return false;
     };

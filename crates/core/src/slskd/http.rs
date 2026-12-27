@@ -54,6 +54,7 @@ pub struct HttpSlskd {
 #[derive(Debug, Clone)]
 struct TrackedDownload {
     batch_id: String,
+    peer: PeerName,
     path: String,
     misses_404: u8,
 }
@@ -150,6 +151,7 @@ impl HttpSlskd {
                         transfer.clone(),
                         TrackedDownload {
                             batch_id: file.batch_id,
+                            peer: peer.clone(),
                             path: remote_path.to_owned(),
                             misses_404: 0,
                         },
@@ -349,14 +351,21 @@ impl Slskd for HttpSlskd {
             let tracked = self.downloads.lock().await;
             tracked.get(transfer).cloned()
         };
+        // A failover, and a later download of the same track, reuse the transfer id. The tracked batch answers only
+        // for the same file from the same peer, and only while it is still under way; its old verdict says nothing
+        // about a new request.
         if let Some(existing) = retry
+            && existing.peer == *peer
+            && existing.path == remote_path
             && let Ok(batch) = self.poll_batch(&existing.batch_id).await
             && let Some(row) = batch
                 .transfers
                 .iter()
                 .find(|row| row.filename == existing.path)
+            && let state @ (TransferState::QueuedAtPeer { .. } | TransferState::InProgress { .. }) =
+                map_slskd_transfer(&row.state, row.bytes_transferred)
         {
-            return Ok(map_slskd_transfer(&row.state, row.bytes_transferred));
+            return Ok(state);
         }
         // slskd validates the batch id as a GUID; the app's transfer id is "2875:A1" and is not one. The download
         // folder stays derived from the transfer id, which is how filing finds the file later.
@@ -415,6 +424,7 @@ impl Slskd for HttpSlskd {
             transfer.clone(),
             TrackedDownload {
                 batch_id,
+                peer: peer.clone(),
                 path: remote_path.to_owned(),
                 misses_404: 0,
             },

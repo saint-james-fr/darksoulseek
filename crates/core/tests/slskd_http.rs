@@ -620,3 +620,44 @@ async fn enqueue_and_poll_a_download_batch() {
         "cancelled by the batch id from the enqueue, not the transfer id: {path}"
     );
 }
+
+/// A failover keeps the transfer id. The next peer used to be answered with the previous peer's failure, without
+/// being asked: one failed source used up all the others within a second.
+#[tokio::test]
+async fn a_failover_asks_the_next_peer_instead_of_repeating_the_old_failure() {
+    let server = MockServer::start().await;
+    let remote_path = "Music\\Album\\01.flac";
+    Mock::given(method("POST"))
+        .and(path("/api/v0/transfers/downloads/batches"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "batch": { "transfers": [] },
+            "failures": []
+        })))
+        .expect(3)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "transfers": [{
+                "filename": remote_path,
+                "state": "Completed, Errored",
+                "bytesTransferred": 0
+            }]
+        })))
+        .mount(&server)
+        .await;
+
+    let slskd = slskd(&server);
+    let transfer = domain::TransferId("908:A1".into());
+    // The last request repeats the second one: asking again after a failure is a new download as well.
+    for peer in ["first", "second", "second"] {
+        let state = slskd
+            .request_download(&transfer, &PeerName(peer.into()), remote_path, 47_000_000)
+            .await
+            .unwrap();
+        assert!(
+            matches!(state, domain::TransferState::QueuedAtPeer { .. }),
+            "{peer} was not asked: {state:?}"
+        );
+    }
+}
