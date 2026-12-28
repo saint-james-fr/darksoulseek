@@ -17,7 +17,7 @@
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "chart.js": "^4.5.0",
-    "vue": "^3.5.47",
+    "vue": "^3.5.48",
     "vue-router": "^5.5.1"
   },
   "devDependencies": {
@@ -26,7 +26,7 @@
     "@tauri-apps/cli": "^2.13.1",
     "@testing-library/user-event": "^14.6.15",
     "@testing-library/vue": "^8.1.0",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.0.11",
     "@vue/tsconfig": "^0.9.1",
     "eslint": "10.17.0",
@@ -35,10 +35,10 @@
     "globals": "^17.15.0",
     "jiti": "^2.7.0",
     "jsdom": "^31.0.1",
-    "knip": "6.52.0",
+    "knip": "6.57.0",
     "postcss-html": "^2.0.1",
     "prettier": "3.10.2",
-    "stylelint": "^18.0.0",
+    "stylelint": "^18.2.0",
     "stylelint-config-html": "^2.0.0",
     "stylelint-config-standard": "41.1.0",
     "stylelint-declaration-strict-value": "^1.13.0",
@@ -48,6 +48,6 @@
     "vite": "^8.3.8",
     "vitest": "^5.1.0",
     "vue-eslint-parser": "^10.4.2",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.4.3"
   }
 }
