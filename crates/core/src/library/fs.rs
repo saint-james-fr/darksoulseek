@@ -88,13 +88,7 @@ impl LibraryFs for StdLibraryFs {
         match std::fs::rename(from, to) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
-                // The real name only ever holds a whole file: an interrupted copy leaves a `.part`, and the original
-                // goes away once the bytes are on disk.
-                let partial = partial_path(to);
-                std::fs::copy(from, &partial)?;
-                std::fs::File::open(&partial)?.sync_all()?;
-                std::fs::rename(&partial, to)?;
-                std::fs::remove_file(from)
+                move_across_devices(from, to, |from, partial| std::fs::copy(from, partial))
             }
             Err(error) => Err(error),
         }
@@ -137,6 +131,24 @@ fn partial_path(dest: &Path) -> PathBuf {
     dest.with_file_name(format!(".{file_name}.part"))
 }
 
+/// The cross-device move: copy to a `.part`, sync it, rename it into place, then remove the source. The real name only
+/// ever holds a whole file. The copy is injectable so a test can stop it halfway.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "core::library is where the app's file writes live"
+)]
+fn move_across_devices(
+    from: &Path,
+    to: &Path,
+    copy: impl FnOnce(&Path, &Path) -> Result<u64, io::Error>,
+) -> Result<(), io::Error> {
+    let partial = partial_path(to);
+    copy(from, &partial)?;
+    std::fs::File::open(&partial)?.sync_all()?;
+    std::fs::rename(&partial, to)?;
+    std::fs::remove_file(from)
+}
+
 pub fn staging_path(
     incomplete: &Path,
     transfer: &domain::TransferId,
@@ -144,4 +156,73 @@ pub fn staging_path(
 ) -> PathBuf {
     let base = base_name(remote_path);
     incomplete.join(format!("{}-{}", transfer.0.replace(':', "_"), base))
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::disallowed_methods,
+        reason = "the test writes real files to exercise the cross-device move"
+    )]
+
+    use std::io::{self, Read as _, Write as _};
+    use std::path::PathBuf;
+
+    use tempfile::tempdir;
+
+    use super::{move_across_devices, partial_path};
+
+    fn temp_move() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let dir = tempdir().expect("a temp dir");
+        let from = dir.path().join("source.flac");
+        let to = dir.path().join("Album").join("Paper Girl.flac");
+        std::fs::create_dir_all(to.parent().expect("the album folder")).expect("album folder");
+        std::fs::write(&from, b"whole audio bytes").expect("the source");
+        (dir, from, to)
+    }
+
+    #[test]
+    fn a_cross_device_copy_moves_the_whole_file_and_leaves_no_part() {
+        let (_dir, from, to) = temp_move();
+
+        move_across_devices(&from, &to, |from, to| std::fs::copy(from, to))
+            .expect("the copy succeeds");
+
+        assert_eq!(
+            std::fs::read(&to).expect("the target"),
+            b"whole audio bytes"
+        );
+        assert!(!from.exists(), "the source is removed after the copy");
+        assert!(!partial_path(&to).exists(), "no .part is left behind");
+    }
+
+    #[test]
+    fn an_interrupted_cross_device_copy_never_exposes_the_final_name() {
+        let (_dir, from, to) = temp_move();
+
+        let outcome = move_across_devices(&from, &to, |from, partial| -> io::Result<u64> {
+            let mut target = std::fs::File::create(partial)?;
+            let mut source = std::fs::File::open(from)?;
+            let mut first = [0_u8; 4];
+            source.read_exact(&mut first)?;
+            target.write_all(&first)?;
+            Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "the copy stopped",
+            ))
+        });
+
+        assert!(outcome.is_err(), "the interrupted move fails");
+        assert!(!to.exists(), "the final name never holds a partial file");
+        assert_eq!(
+            std::fs::read(partial_path(&to)).expect("the partial copy"),
+            b"whol",
+            "only the .part carries the bytes that arrived"
+        );
+        assert_eq!(
+            std::fs::read(&from).expect("the source"),
+            b"whole audio bytes",
+            "the source stays whole until the copy finishes"
+        );
+    }
 }
