@@ -65,6 +65,9 @@ deploy-server-host:
 deploy-server-backup:
     deploy/server-backup.sh
 
+deploy-server-update:
+    deploy/server-update.sh
+
 verify-release: check
     scripts/check-corpus.sh
     cargo test -q -p dss-core --release --features testing --test claim_query claiming_stays_fast
