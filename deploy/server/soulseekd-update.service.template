@@ -1,0 +1,16 @@
+# Pull the soulseekd image and recreate the daemon when it changed.
+#
+# deploy/server-update.sh renders this template with the site directory and installs it
+# to /etc/systemd/system/soulseekd-update.service.
+
+[Unit]
+Description=Pull the soulseekd image and recreate the daemon when it changed
+Documentation=https://github.com/saint-james-fr/discogs_slskd
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=DSS_SITE_DIR=__SITE_DIR__
+ExecStart=/usr/local/bin/soulseekd-update

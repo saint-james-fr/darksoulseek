@@ -58,6 +58,18 @@ Windows is built on a Windows runner because the sidecar is a Windows `.exe`; `s
 overrides the bundle targets to `nsis` + `msi`, and the sidecar is resolved as `slskd/slskd.exe` under the resource
 directory. Local rehearsal: `gh workflow run release.yml --ref develop -f publish=false`.
 
+
+## Develop image workflow (`/.github/workflows/develop-image.yml`)
+
+Triggers on `workflow_run` after **Check** completes on `develop`, and only when that run was a **push** and
+**succeeded** (i.e. a merged PR that passed the post-merge gate). Builds `deploy/Dockerfile` for linux/amd64 with
+the Actions build cache and pushes `ghcr.io/<owner>/darksoulseek:develop` plus `:develop-<sha>`; releases remain
+the only writers of version tags and `:latest`.
+
+A host wired with `just deploy-server-update` runs a two-minute systemd timer that pulls whatever tag `SOULSEEK_IMAGE`
+names and recreates the daemon only when the image changed, so pointing a server at `:develop` makes merged PRs
+arrive there automatically.
+
 ## Branch protection
 
 Private repo on a **free personal** account cannot use protected branches until **GitHub Pro**, **public** visibility, or an **org** plan — see [branch-protection.md](branch-protection.md). When available, require **both** `gate (rust)` and `gate (web)` plus **slskd contract**.

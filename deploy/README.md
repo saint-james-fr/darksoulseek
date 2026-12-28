@@ -154,10 +154,18 @@ just deploy-server-seed     # only when migrating an existing desktop store
 just deploy-server          # build here, stream the image, compose up (loopback only)
 just deploy-server-host     # render/install nginx + mDNS + Tailscale Service from the target .env
 just deploy-server-backup   # backup units; needs /etc/soulseekd-backup/env first
+just deploy-server-update   # two-minute timer that pulls SOULSEEK_IMAGE and recreates on change
 ```
 
 Every later deploy is `just deploy-server` (or `--ref <branch|tag|sha>`, or `--image <ref>`). Local images are
 tagged `soulseekd:local` and `soulseekd:local-<sha>`; neither deploy path runs `just check`.
+
+**Following develop:** CI builds the server image after every green `Check` on `develop` and pushes it as
+`ghcr.io/saint-james-fr/darksoulseek:develop` (plus `:develop-<sha>`). A host wired with `just deploy-server-update`
+runs a two-minute timer that pulls whatever tag `SOULSEEK_IMAGE` names and recreates the daemon only when the image
+changed. Point `.env` at that tag once (`just deploy-server --image ghcr.io/saint-james-fr/darksoulseek:develop`) and
+every merged PR lands on the host within a few minutes. A manual `just deploy-server --ref ...` pins a local image tag
+again, which the timer leaves alone until `SOULSEEK_IMAGE` names a registry tag.
 
 **Credentials:** a fresh store is started with `--bootstrap-admin`, so the first sign-in is **admin/admin** (only
 when no account exists). The browser then shows **Set up your account** and the daemon refuses every API command
