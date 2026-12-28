@@ -192,9 +192,50 @@ impl Connect for FakeConnect {
 #[derive(Debug)]
 pub struct FakeSlskd {
     state: Mutex<FakeSlskdState>,
-    /// Scenarios file from the in-memory library. A completed request leaves a file in the downloads folder there,
-    /// as a real slskd writes into the configured destination.
-    sink: Mutex<Option<(Arc<crate::library::FakeLibraryFs>, PathBuf)>>,
+    /// Where completed requests write their file in a scenario, and any copy still held part-way there.
+    sink: Mutex<DownloadSink>,
+}
+
+/// The fake downloads folder: where completed files land, and the copy-behind-completion timing slskd has when its
+/// incomplete and downloads folders are separate mounts.
+#[derive(Debug, Default)]
+struct DownloadSink {
+    destination: Option<(Arc<crate::library::FakeLibraryFs>, PathBuf)>,
+    held_bytes: Option<usize>,
+    pending: HashMap<PathBuf, usize>,
+}
+
+impl DownloadSink {
+    /// Writes a completed transfer, or only the first `held_bytes` of it while the fake copy is held.
+    fn land(&mut self, remote_path: &str, size: u64) {
+        let Some((library, downloads)) = self.destination.as_ref() else {
+            return;
+        };
+        let name = remote_path.rsplit(['\\', '/']).next().unwrap_or("download");
+        let path = downloads.join(name);
+        let library = Arc::clone(library);
+        let full = usize::try_from(size).unwrap_or(usize::MAX);
+        if let Some(held) = self.held_bytes
+            && held < full
+        {
+            library.land(&path, held);
+            self.pending.insert(path, full);
+            return;
+        }
+        library.land(&path, full);
+    }
+
+    /// Lands the rest of every held copy at its announced size, and lets later completions land whole.
+    fn finish_copies(&mut self) {
+        self.held_bytes = None;
+        let pending: Vec<(PathBuf, usize)> = self.pending.drain().collect();
+        let Some((library, _)) = self.destination.as_ref() else {
+            return;
+        };
+        for (path, size) in pending {
+            library.land(&path, size);
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -303,7 +344,7 @@ impl Default for FakeSlskd {
                 max_polls_in_flight: 0,
                 downloads: HashMap::new(),
             }),
-            sink: Mutex::new(None),
+            sink: Mutex::new(DownloadSink::default()),
         }
     }
 }
@@ -315,18 +356,34 @@ impl FakeSlskd {
         library: Arc<crate::library::FakeLibraryFs>,
         downloads: PathBuf,
     ) {
-        *self.sink.lock().unwrap_or_else(PoisonError::into_inner) = Some((library, downloads));
+        self.sink
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .destination = Some((library, downloads));
     }
 
     fn write_download(&self, remote_path: &str, size: u64) {
-        let sink = self.sink.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((library, downloads)) = sink.as_ref() {
-            let name = remote_path.rsplit(['\\', '/']).next().unwrap_or("download");
-            library.land(
-                &downloads.join(name),
-                usize::try_from(size).unwrap_or(usize::MAX),
-            );
-        }
+        self.sink
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .land(remote_path, size);
+    }
+
+    /// Makes a completed transfer land only `bytes` of its file in the downloads folder: slskd says "Completed" while
+    /// it is still copying out of its incomplete folder. `finish_copies` lands the rest.
+    pub fn hold_completed_copy_at(&self, bytes: usize) {
+        self.sink
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .held_bytes = Some(bytes);
+    }
+
+    /// Finishes every held copy at its announced size, and lets later completions land whole.
+    pub fn finish_copies(&self) {
+        self.sink
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .finish_copies();
     }
 
     fn state(&self) -> MutexGuard<'_, FakeSlskdState> {

@@ -9,6 +9,7 @@ use dss_core::auto_hunt::{AutoFacts, AutoPass};
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::engine::{EnginePlan, EngineState, Host};
 use dss_core::jobs::{Origin, Runner, RunnerConfig};
+use dss_core::library::LibraryFs as _;
 use dss_core::release::{
     HandleError, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries, needs_you,
     needs_you_counts, repair::Repaired,
@@ -213,6 +214,11 @@ impl World {
     /// Paths written under the configured library root (on-disk filing in scenarios).
     pub fn library_files(&self) -> Vec<PathBuf> {
         self.library.paths_under(self.folders().library.as_path())
+    }
+
+    /// The size of a file the app wrote to the fake library, for asserting on what was filed.
+    pub fn library_file_len(&self, path: &std::path::Path) -> Option<u64> {
+        self.library.file_len(path)
     }
 
     pub fn set_disk_free_bytes(&self, free_bytes: u64) {
