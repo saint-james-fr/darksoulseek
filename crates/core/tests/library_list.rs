@@ -220,8 +220,8 @@ fn each_filter_narrows_the_list() {
             incomplete: true,
             ..query()
         }),
-        ["Tender Buttons", "Helium"],
-        "wanted-missing albums that are not already downloading"
+        ["Helium"],
+        "wanted-missing albums that are not already downloading, never-hunted albums stay in their own tab"
     );
     assert_eq!(
         filtered(ListQuery {
@@ -342,6 +342,102 @@ fn pages_carry_the_total() {
     assert_eq!(page.total, 6);
     let titles: Vec<_> = page.rows.iter().map(|row| row.title.as_str()).collect();
     assert_eq!(titles, ["Geogaddi", "Tender Buttons"]);
+}
+
+#[test]
+fn never_hunted_and_incomplete_split_partly_filed_albums() {
+    let conn = open_in_memory().unwrap();
+    let releases = [
+        // Nothing filed, nobody hunting it: the row reads Never hunted.
+        ReleaseBuilder::new(ReleaseId(1))
+            .catalog(catalog("A", "Never", Some(2000), &[]))
+            .tracks(&["1", "2"])
+            .build()
+            .unwrap(),
+        // Stored not_hunted with one track filed: the row reads Incomplete.
+        ReleaseBuilder::new(ReleaseId(2))
+            .catalog(catalog("B", "Partly", Some(2001), &[]))
+            .tracks(&["1", "2"])
+            .filed("1", FileId(1))
+            .build()
+            .unwrap(),
+        ReleaseBuilder::new(ReleaseId(3))
+            .catalog(catalog("C", "Hunting", Some(2002), &[]))
+            .tracks(&["1"])
+            .hunting(Timestamp(1))
+            .build()
+            .unwrap(),
+        ReleaseBuilder::new(ReleaseId(4))
+            .catalog(catalog("D", "Found", Some(2003), &[]))
+            .tracks(&["1"])
+            .hunting(Timestamp(1))
+            .source("peer", &["1"])
+            .build()
+            .unwrap(),
+        // Downloading is work in progress, not waiting in the Incomplete tab.
+        ReleaseBuilder::new(ReleaseId(5))
+            .catalog(catalog("E", "Downloading", Some(2004), &[]))
+            .tracks(&["1"])
+            .transfer("t", "1", "alice", TransferState::Requested)
+            .build()
+            .unwrap(),
+    ];
+    for release in &releases {
+        save_release(&conn, None, release).unwrap();
+    }
+
+    assert_eq!(
+        titles(
+            &conn,
+            &ListQuery {
+                status: Some(ReleaseStatus::NotHunted),
+                ..query()
+            }
+        ),
+        ["Never"],
+        "Never hunted excludes the partly filed album"
+    );
+    assert_eq!(
+        titles(
+            &conn,
+            &ListQuery {
+                incomplete: true,
+                ..query()
+            }
+        ),
+        ["Partly", "Hunting", "Found"],
+        "Incomplete excludes never-hunted and downloading albums"
+    );
+
+    let whole = list_releases(&conn, &query()).unwrap();
+    assert_eq!(whole.facets.never_hunted, 1);
+    assert_eq!(
+        whole.facets.statuses,
+        [
+            (ReleaseStatus::Transferring, 1),
+            (ReleaseStatus::CandidatesFound, 1),
+            (ReleaseStatus::Hunting, 1),
+            (ReleaseStatus::NotHunted, 2),
+        ],
+        "the status facet keeps the stored statuses; never_hunted is the split"
+    );
+
+    let incomplete = list_releases(
+        &conn,
+        &ListQuery {
+            incomplete: true,
+            ..query()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        incomplete.facets.never_hunted, 1,
+        "the Never hunted tab count ignores the Incomplete filter"
+    );
+    assert_eq!(
+        incomplete.facets.statuses, whole.facets.statuses,
+        "the status facet ignores the tab filter"
+    );
 }
 
 #[test]

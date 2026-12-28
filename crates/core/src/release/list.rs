@@ -21,9 +21,13 @@ pub struct ListQuery {
     /// The auto stages' scope: the collection plus the wantlist. A scope, not a filter, so the stored library
     /// filter never carries it and a manual "Other" release never becomes automatic.
     pub include_wantlist: bool,
+    /// The stored release status, except `NotHunted` which is the Library's "Never hunted" tab: nothing filed yet.
+    /// A partly filed album reads as Incomplete instead, so it is excluded here.
     pub status: Option<ReleaseStatus>,
     /// A wanted track is missing and no download is running, so the album is waiting on something rather than
-    /// already moving. The Library's "Incomplete" tab; active downloads belong under their own status.
+    /// already moving. The Library's "Incomplete" tab: partly filed albums (stored `NotHunted` with a filed track)
+    /// plus hunting and sources-found albums. Active downloads belong under their own status, and never-hunted
+    /// releases (nothing filed) stay in their own tab.
     pub incomplete: bool,
     pub genre: Option<String>,
     /// Any value matches; values within the dimension are combined with OR. The auto scope can pick several genres at once.
@@ -104,6 +108,8 @@ pub struct ListPage {
 pub struct Facets {
     pub scopes: Vec<(Scope, u32)>,
     pub statuses: Vec<(ReleaseStatus, u32)>,
+    /// Stored `NotHunted` releases with nothing filed yet: the "Never hunted" tab, split from partly filed albums.
+    pub never_hunted: u32,
     /// Most common first.
     pub genres: Vec<(String, u32)>,
     /// Most common first, beside the genres: the axis a collector filters by.
@@ -150,6 +156,15 @@ pub fn list_releases(conn: &Connection, query: &ListQuery) -> Result<ListPage, S
     {
         *decades.entry(cell.decade).or_insert(0) += cell.count;
     }
+    let never_hunted = cube
+        .iter()
+        .filter(|cell| {
+            cell.status == ReleaseStatus::NotHunted
+                && !cell.partly_filed
+                && cell.matches(query, Some(Dimension::Status))
+        })
+        .map(|cell| cell.count)
+        .sum();
     Ok(ListPage {
         rows,
         total,
@@ -158,6 +173,7 @@ pub fn list_releases(conn: &Connection, query: &ListQuery) -> Result<ListPage, S
             statuses: tally(&cube, query, Dimension::Status, &STATUSES, |cell| {
                 cell.status
             }),
+            never_hunted,
             genres: genres(conn, query)?,
             styles: styles(conn, query)?,
             decades: decades.into_iter().collect(),
@@ -385,6 +401,8 @@ pub(crate) fn downloading_release_ids(conn: &Connection) -> Result<Vec<ReleaseId
 struct Cell {
     scope: Scope,
     status: ReleaseStatus,
+    /// Stored `NotHunted` with at least one filed track: the row reads Incomplete rather than Never hunted.
+    partly_filed: bool,
     decade: Decade,
     count: u32,
 }
@@ -399,14 +417,24 @@ impl Cell {
         };
         (!applies(Dimension::Scope) || query.scope.is_none_or(|scope| scope == self.scope))
             && (!applies(Dimension::Status)
-                || query.status.is_none_or(|status| status == self.status))
+                || query.status.is_none_or(|status| match status {
+                    // "Never hunted" is the displayed state: a partly filed album reads Incomplete instead.
+                    ReleaseStatus::NotHunted => {
+                        self.status == ReleaseStatus::NotHunted && !self.partly_filed
+                    }
+                    ReleaseStatus::NoTracks
+                    | ReleaseStatus::NothingWanted
+                    | ReleaseStatus::Complete
+                    | ReleaseStatus::Transferring
+                    | ReleaseStatus::CandidatesFound
+                    | ReleaseStatus::Hunting => status == self.status,
+                }))
             && (!applies(Dimension::Incomplete)
                 || !query.incomplete
                 || matches!(
-                    self.status,
-                    ReleaseStatus::NotHunted
-                        | ReleaseStatus::Hunting
-                        | ReleaseStatus::CandidatesFound
+                    (self.status, self.partly_filed),
+                    (ReleaseStatus::Hunting | ReleaseStatus::CandidatesFound, _)
+                        | (ReleaseStatus::NotHunted, true)
                 ))
             && (!applies(Dimension::Decade)
                 || query.decade.is_none_or(|decade| decade == self.decade))
@@ -424,7 +452,9 @@ fn cube(conn: &Connection, query: &ListQuery) -> Result<Vec<Cell>, StoreError> {
         ],
     );
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT r.scope, r.status, r.year / 10 * 10, count(*) FROM releases r {} GROUP BY 1, 2, 3",
+        "SELECT r.scope, r.status, r.year / 10 * 10,
+                r.status = 'not_hunted' AND r.filed_count > 0, count(*)
+         FROM releases r {} GROUP BY 1, 2, 3, 4",
         filter.where_clause()
     ))?;
     let mut rows = statement.query(filter.params().as_slice())?;
@@ -436,7 +466,8 @@ fn cube(conn: &Connection, query: &ListQuery) -> Result<Vec<Cell>, StoreError> {
             decade: row
                 .get::<_, Option<u16>>(2)?
                 .map_or(Decade::Unknown, Decade::Of),
-            count: from_i64(row.get(3)?, "list.count")?,
+            partly_filed: row.get(3)?,
+            count: from_i64(row.get(4)?, "list.count")?,
         });
     }
     Ok(cells)
@@ -560,20 +591,30 @@ impl Filter {
             }
         }
         if let Some(status) = query.status.filter(|_| keep(Dimension::Status)) {
-            filter.add(
-                "r.status = ?",
-                [Param::Text(status_to_sql(status).to_owned())],
-            );
+            if status == ReleaseStatus::NotHunted {
+                // Never hunted is the displayed state: a partly filed album reads Incomplete instead.
+                filter.add(
+                    "r.status = ? AND r.filed_count = 0",
+                    [Param::Text(status_to_sql(status).to_owned())],
+                );
+            } else {
+                filter.add(
+                    "r.status = ?",
+                    [Param::Text(status_to_sql(status).to_owned())],
+                );
+            }
         }
         if query.incomplete && keep(Dimension::Incomplete) {
             // A running download is not an incomplete album waiting for attention; it is work in progress.
-            let missing = [
-                ReleaseStatus::NotHunted,
-                ReleaseStatus::Hunting,
-                ReleaseStatus::CandidatesFound,
-            ]
-            .map(|status| Param::Text(status_to_sql(status).to_owned()));
-            filter.add("r.status IN (?, ?, ?)", missing);
+            // A never-hunted release with nothing filed stays in its own tab; a partly filed one is Incomplete.
+            filter.add(
+                "(r.status IN (?, ?) OR (r.status = ? AND r.filed_count > 0))",
+                [
+                    Param::Text(status_to_sql(ReleaseStatus::Hunting).to_owned()),
+                    Param::Text(status_to_sql(ReleaseStatus::CandidatesFound).to_owned()),
+                    Param::Text(status_to_sql(ReleaseStatus::NotHunted).to_owned()),
+                ],
+            );
         }
         if keep(Dimension::Genre) {
             let mut genres = query.genres.clone();
