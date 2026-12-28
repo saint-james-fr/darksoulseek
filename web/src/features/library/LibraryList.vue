@@ -143,7 +143,9 @@ const libraryTabItems = computed((): TabItem[] => {
   const countOf = (status: (typeof STATUSES)[number]) =>
     facets.find((facet) => facet.value === status)?.count ?? 0;
   const all = facets.reduce((total, facet) => total + facet.count, 0);
-  const incomplete = countOf("not_hunted") + countOf("hunting") + countOf("candidates_found");
+  const neverHunted = page.value?.facets.neverHunted ?? 0;
+  const incomplete =
+    Math.max(0, countOf("not_hunted") - neverHunted) + countOf("hunting") + countOf("candidates_found");
   const tabs = [
     { key: "", label: "All", status: null, incomplete: false, count: all },
     { key: "complete", label: "Complete", status: "complete", incomplete: false, count: countOf("complete") },
@@ -153,7 +155,7 @@ const libraryTabItems = computed((): TabItem[] => {
       label: "Never hunted",
       status: "not_hunted",
       incomplete: false,
-      count: countOf("not_hunted"),
+      count: neverHunted,
     },
     {
       key: "nothing_wanted",
@@ -303,7 +305,7 @@ const summary = computed((): SummaryCell[] => {
     // "In library" is the tab's word for the complete status, which a release keeps while a few tracks are still
     // missing, so the strip says what it counts instead.
     { label: "Complete", value: of("complete"), icon: "album", tone: "ok" },
-    { label: "Never hunted", value: of("not_hunted"), icon: "search", tone: "warn" },
+    { label: "Never hunted", value: current.facets.neverHunted, icon: "search", tone: "warn" },
   ];
   return cells;
 });
@@ -317,19 +319,6 @@ const summaryLine = computed(() => {
 });
 
 const huntSelected = useMutation({ mutationFn: (ids: number[]) => commands.huntSelected(ids) });
-const huntMatching = useMutation({ mutationFn: () => commands.huntMatching(listRequest(filters.value)) });
-const huntAllArmed = ref(false);
-const neverHuntedCount = computed(
-  () => page.value?.facets.statuses.find((facet) => facet.value === "not_hunted")?.count ?? 0,
-);
-const startHuntAll = () => {
-  if (!huntAllArmed.value) {
-    huntAllArmed.value = true;
-    return;
-  }
-  huntAllArmed.value = false;
-  huntMatching.mutate();
-};
 
 /**
  * Selection (row checkboxes) is the model the reference app has and the rebuild was missing: "hunt these 40" is the
@@ -534,32 +523,6 @@ const emptyBody = computed(() => {
     <template v-else-if="page">
       <!-- Status tabs, above the filters: the axis a collector thinks in, each with the count it would show. -->
       <UiTabRow :tabs="libraryTabItems" :current="currentTab" label="Library" />
-      <div
-        v-if="currentTab === 'not_hunted' && neverHuntedCount > 0"
-        class="hunt-all flex flex-wrap items-center gap-sm"
-      >
-        <span class="text-callout text-fg-2"
-          >These releases have never been hunted. Hunting all of them starts
-          {{ neverHuntedCount }} searches.</span
-        >
-        <UiButton
-          v-if="huntAllArmed"
-          variant="primary"
-          size="sm"
-          icon="crosshair"
-          :busy="huntMatching.isPending.value"
-          @click="startHuntAll"
-          >Hunt all {{ neverHuntedCount }}?</UiButton
-        >
-        <UiButton v-else size="sm" icon="crosshair" @click="startHuntAll"
-          >Hunt all {{ neverHuntedCount }}</UiButton
-        >
-        <UiButton v-if="huntAllArmed" size="sm" @click="huntAllArmed = false">Cancel</UiButton>
-      </div>
-      <p v-if="huntMatching.error.value" role="alert">{{ errorMessage(huntMatching.error.value) }}</p>
-      <p v-else-if="huntMatching.isSuccess.value" role="status">
-        Started {{ huntMatching.data.value ?? 0 }} hunts.
-      </p>
       <UiFilterRow label="Collection filters">
         <SearchSplit
           v-model:letter="letter"

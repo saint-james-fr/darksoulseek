@@ -192,6 +192,7 @@ it("offers facet counts and asks for what the user picks", async () => {
             { value: "wantlist", count: 1 },
           ],
           statuses: [{ value: "hunting", count: 3 }],
+          neverHunted: 1,
           genres: [
             { value: "Jazz", count: 2 },
             { value: "Rock", count: 1 },
@@ -253,42 +254,30 @@ it("is the Collection alone, with no scope filter", async () => {
   expect(screen.queryByRole("radio", { name: /Other/ })).toBeNull();
 });
 
-it("hunts all never-hunted releases only after a second confirmation", async () => {
-  const huntMatching = vi.fn(() => 4);
-  const base = page([row()], 4);
-  mockApp({
-    getSettings: () => onboarded,
-    listReleases: () => ({
-      ...base,
-      facets: {
-        ...base.facets,
-        statuses: [{ value: "not_hunted", count: 4 }],
-      },
-    }),
-    huntMatching,
-  });
+it("leaves the Never hunted tab without a banner or a Hunt all button", async () => {
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([row()], 2) });
   await renderApp("/library?status=not_hunted");
   await screen.findByRole("link", { name: /Tender Buttons/ });
 
-  await userEvent.click(screen.getByRole("button", { name: "Hunt all 4" }));
-  expect(huntMatching).not.toHaveBeenCalled();
+  expect(screen.queryByText(/These releases have never been hunted/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /Hunt all/ })).toBeNull();
+});
 
-  await userEvent.click(screen.getByRole("button", { name: "Hunt all 4?" }));
-  const expected: ListRequest = {
-    scope: "collection",
-    status: "not_hunted",
-    incomplete: false,
-    genre: null,
-    style: null,
-    decade: null,
-    letter: null,
-    text: null,
-    sort: "artist",
-    offset: 0,
-    limit: 100,
-  };
-  expect(huntMatching).toHaveBeenCalledWith({ request: expected });
-  expect(await screen.findByText("Started 4 hunts.")).toBeTruthy();
+it("splits partly filed albums out of the Never hunted tab count", async () => {
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () =>
+      page([
+        row({ id: 1, title: "Tender Buttons", status: "not_hunted", filed: 0 }),
+        row({ id: 2, title: "Haha Sound", status: "not_hunted", filed: 1 }),
+      ]),
+  });
+  await renderApp("/library");
+  await screen.findByRole("link", { name: /Tender Buttons/ });
+  const tabs = within(screen.getByRole("navigation", { name: "Library" }));
+
+  expect(tabs.getByRole("link", { name: /^Never hunted/ }).textContent).toContain("1");
+  expect(tabs.getByRole("link", { name: /^Incomplete/ }).textContent).toContain("1");
 });
 
 it("offers ownership tabs, not background-job tabs", async () => {
