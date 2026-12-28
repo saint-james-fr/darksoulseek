@@ -1,5 +1,7 @@
 //! M3: hunt → download best → filed (story 6.2, traceability `full_album_filed`).
 
+use std::time::Duration;
+
 use domain::{History, JobPayload, ReleaseStatus};
 use dss_testkit::{DiscogsRelease, FakePeer, World, release_tracks};
 
@@ -66,6 +68,47 @@ fn full_album_filed() {
     let files = w.library_files();
     assert_eq!(files.len(), 3, "one library file per track: {files:?}");
     assert!(files.iter().all(|path| path.starts_with(&album)));
+}
+
+/// slskd says "Completed" while it is still copying the file out of its incomplete folder. Filing waits for the
+/// whole file instead of putting its first bytes in the library, and retries once the copy lands.
+#[test]
+fn a_download_still_being_copied_is_filed_only_once_whole() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    w.slskd().hold_completed_copy_at(1_000_000);
+    let id = w.sync(&tender_buttons());
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    let whole = w.slskd().peers()[0].files[0].size;
+
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+
+    assert_eq!(
+        w.view(id).summary.rollup.filed,
+        0,
+        "the partial copy is not filed"
+    );
+    assert!(
+        w.library_files().is_empty(),
+        "nothing reached the library: {:?}",
+        w.library_files()
+    );
+
+    w.slskd().finish_copies();
+    w.advance(Duration::from_secs(31));
+    w.run_until_idle();
+
+    let files = w.library_files();
+    assert_eq!(files.len(), 1, "one whole file: {files:?}");
+    assert_eq!(
+        w.library_file_len(&files[0]),
+        Some(whole),
+        "the filed file is the whole download, not the first part"
+    );
+    assert_eq!(w.view(id).summary.rollup.filed, 1);
 }
 
 #[test]
