@@ -107,8 +107,9 @@ const { layout = "inline" } = defineProps<{
     align-items: center;
   }
 
+  /* A control that drops below its label still sits on the trailing edge, like it does on the desktop. */
   .control {
-    justify-content: flex-start;
+    justify-content: flex-end;
     min-width: 0;
   }
 }
