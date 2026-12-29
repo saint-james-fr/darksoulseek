@@ -262,6 +262,17 @@ darksoulseek is designed to keep your collection, your files and your credential
 - Dev runs are sandboxed under `.dev/` and are seeded from the production store once, read-only. There is no flag
   that points a dev build at your live library.
 
+## Soulseek, copyright and safety
+
+Soulseek itself is legal, but most of what people share on it is copyrighted music. Downloading or sharing that
+without permission is copyright infringement in most countries. darksoulseek automates the search and the filing. It
+does not make a download lawful, so use your judgment. Buy the music you end up playing a lot, on Bandcamp or Beatport
+for example: it supports the artists, and you get a clean, properly tagged file.
+
+darksoulseek only downloads files with an audio extension, never an app or a zip claiming to be an album. If you also
+use another Soulseek client, be wary of anything that isn't audio. As on any peer-to-peer network, the people you
+connect with can see your IP address, and forwarding TCP 50300 lets them reach the engine on your machine.
+
 ## Contributing
 
 Issues and pull requests are welcome. A few house rules keep the core reviewable:

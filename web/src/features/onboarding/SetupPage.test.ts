@@ -568,3 +568,13 @@ it("says the library is already here rather than reading as a failed import", as
   expect(await screen.findByText(/Your library was already here: 2830 releases/)).toBeTruthy();
   expect(screen.queryByText(/Brought over 0 releases/)).toBeNull();
 });
+
+it("explains copyright and IP visibility without leaving setup", async () => {
+  mockApp({ getSettings: () => beforeSoulseek });
+  const { router } = await renderApp("/setup");
+
+  await userEvent.click(await screen.findByText("Is Soulseek safe and legal?"));
+
+  expect(screen.getByText(/does not make a download lawful/)).toBeTruthy();
+  expect(router.currentRoute.value.name).toBe("setup");
+});

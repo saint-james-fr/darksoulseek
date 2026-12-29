@@ -1,11 +1,13 @@
 import type { RouteLocationRaw } from "vue-router";
 
 import { listLink } from "@/app/list-memory";
+import { SOULSEEK_SAFETY } from "@/shared/settings/soulseek-safety";
 import type { IconName } from "@/shared/ui/icons";
 
 export const FAQ_CATEGORIES = [
   { key: "all", label: "All" },
   { key: "basics", label: "Getting started" },
+  { key: "legal", label: "Legal & safety" },
   { key: "hunting", label: "Hunting & quality" },
   { key: "downloads", label: "Downloads & retries" },
   { key: "needs-you", label: "Needs you" },
@@ -137,6 +139,14 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
       "Press ⌘K from anywhere to open the command palette, then type to jump straight to a release or any page in the app.",
     ],
     keywords: "command palette keyboard shortcut cmd k jump",
+  },
+
+  // Legal & safety
+  {
+    id: "soulseek-safe-and-legal",
+    topic: "legal",
+    ...SOULSEEK_SAFETY,
+    keywords: "law piracy infringement p2p privacy virus malware buy artists",
   },
 
   // Hunting & quality

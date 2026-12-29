@@ -98,3 +98,18 @@ it("filters FAQ items by topic and search query", async () => {
   expect(within(help).getByText(/Why does Port forwarding matter/)).toBeTruthy();
   expect(within(help).queryByText(/What keyboard shortcuts are available/)).toBeNull();
 });
+
+it("answers whether Soulseek is safe and legal, for the words people search", async () => {
+  mockApp();
+  await renderApp("/help");
+
+  const help = await screen.findByRole("region", { name: "Help & FAQ" });
+  await userEvent.click(within(help).getByRole("button", { name: "Legal & safety" }));
+  const search = within(help).getByRole("searchbox", { name: "Search help topics" });
+
+  for (const word of ["legal", "copyright", "IP address"]) {
+    await userEvent.clear(search);
+    await userEvent.type(search, word);
+    expect(within(help).getByText("Is Soulseek safe and legal?")).toBeTruthy();
+  }
+});
