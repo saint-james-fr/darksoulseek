@@ -1,12 +1,18 @@
 import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { createWebHashHistory } from "vue-router";
 
 import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
 import { events, type ReleaseView, type ScanReleaseArtworkDto, type TrackRow } from "@/shared/ipc";
 
 import { a2Pick, plannedView, trackCells, view } from "./release-page-fixtures";
+
+Element.prototype.scrollIntoView = vi.fn();
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 it("scans on-disk artwork when tracks are filed even without a library folder path on the view", async () => {
   const scanReleaseArtwork = vi.fn((): ScanReleaseArtworkDto => ({
@@ -154,6 +160,62 @@ it("says what a missing track's hunt and retry are doing, and offers Search now"
   expect(within(tracklist).getByText(/Retry 2\/5, next in 1 h/)).toBeTruthy();
   expect(within(tracklist).getByText(/Gave up after 5 tries/)).toBeTruthy();
   expect(within(tracklist).getAllByRole("button", { name: /Search now/ }).length).toBe(1);
+});
+
+it("gives a phone one row per track, with the exceptions in words and the verb as a named icon", async () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const downloadPicks = vi.fn(() => null);
+  mockApp({ getSettings: () => onboarded, getRelease: () => plannedView, downloadPicks });
+  await renderApp("/release/7");
+
+  const tracklist = await screen.findByRole("list", { name: "Tracklist" });
+  const [filed, ready, unwanted] = within(tracklist).getAllByRole("listitem") as [
+    HTMLElement,
+    HTMLElement,
+    HTMLElement,
+  ];
+  expect(screen.getByText("1 missing")).toBeTruthy();
+  expect(within(filed).getByRole("img", { name: "In library" })).toBeTruthy();
+  expect(within(ready).queryByText("Not in library")).toBeNull();
+  expect(within(unwanted).getByText("Not wanted")).toBeTruthy();
+  expect(within(unwanted).getByRole("button", { name: "Hunt B1" })).toBeTruthy();
+
+  await userEvent.click(within(ready).getByRole("button", { name: "Download A2" }));
+  expect(downloadPicks).toHaveBeenCalledOnce();
+
+  await userEvent.click(within(ready).getByRole("button", { name: /More actions for A2/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "See sources" }));
+  expect(await screen.findByRole("heading", { name: /1 of 1 missing track/ })).toBeTruthy();
+
+  await userEvent.click(within(filed).getByRole("button", { name: /More actions for A1/ }));
+  expect(screen.queryByRole("menuitem", { name: "See sources" })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Delete file from library" })).toBeTruthy();
+});
+
+it("always names a below-floor file on a phone, where its verb is only an icon", async () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const second = view.tracks[1] as TrackRow;
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => ({
+      ...plannedView,
+      tracks: [{ ...second, retryAttempts: 5, nextRetryAt: null }],
+      plan: { picks: [], leftOut: [{ position: "A2", why: "below_floor" }], totalBytes: 0 },
+    }),
+  });
+  await renderApp("/release/7");
+
+  const tracklist = await screen.findByRole("list", { name: "Tracklist" });
+  expect(within(tracklist).getByRole("button", { name: "Take anyway A2" })).toBeTruthy();
+  expect(within(tracklist).getByText("Below floor only · Gave up after 5 tries")).toBeTruthy();
 });
 
 it("says so when the release is gone", async () => {

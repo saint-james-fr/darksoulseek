@@ -14,12 +14,17 @@ import { useQualityBands } from "@/app/queries";
 import QualityBadge from "@/shared/QualityBadge.vue";
 import { tierOfFile } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiIcon from "@/shared/ui/UiIcon.vue";
+import UiIconButton from "@/shared/ui/UiIconButton.vue";
+import type { IconName } from "@/shared/ui/icons";
 import UiMenuButton from "@/shared/ui/UiMenuButton.vue";
 import type { MenuItem } from "@/shared/ui/menu";
 import UiPill from "@/shared/ui/UiPill.vue";
+import { useNarrow } from "@/shared/ui/use-narrow";
 
 import { trackDetail, trackState } from "./candidate-text";
 import { fileQuality } from "./file-quality";
+import { missingTracks } from "./library-metrics";
 import { belowFloorPicks } from "./take-anyway";
 
 const { view, downloadingTrack } = defineProps<{
@@ -38,12 +43,15 @@ const emit = defineEmits<{
 }>();
 
 const { bandFor } = useQualityBands();
+const narrow = useNarrow();
 
 const picks = computed(() => new Map(view.plan.picks.map((pick) => [pick.position, pick])));
 const leftOut = computed(() => new Map(view.plan.leftOut.map((left) => [left.position, left.why] as const)));
 const transfers = computed(
   () => new Map(view.activeTransfers.map((transfer) => [transfer.position, transfer])),
 );
+
+const missing = computed(() => missingTracks(view).length);
 
 const rowIndex = (position: string) => view.tracks.findIndex((track) => track.position === position);
 
@@ -95,6 +103,8 @@ const unverified = (track: TrackRow) => picks.value.get(track.position)?.verifie
 const hasSources = (index: number) =>
   view.candidates.some((candidate) => (candidate.tracks[index] ?? null) !== null);
 
+const canOpenSources = (track: TrackRow, index: number) => hasSources(index) && !track.filed && track.wanted;
+
 const canSearchNow = (track: TrackRow) => track.huntMisses !== null && !track.filed && track.wanted;
 
 const openSources = (track: TrackRow, index: number) => {
@@ -141,6 +151,78 @@ const huntUnwanted = (position: string) => {
   });
 };
 
+type Verb = {
+  label: string;
+  icon: IconName;
+  busy: boolean;
+  /** A fallback the row offers without pressing for it. */
+  quiet?: true;
+  belowFloor?: true;
+  run: () => void;
+};
+
+/** The one thing a row can do now. A filed or moving track has none. */
+const verbFor = (track: TrackRow): Verb | undefined => {
+  if (track.filed || transfers.value.has(track.position)) {
+    return undefined;
+  }
+  if (!track.wanted) {
+    return {
+      label: "Hunt",
+      icon: "search",
+      busy: huntingTrack.value === track.position,
+      run: () => {
+        huntUnwanted(track.position);
+      },
+    };
+  }
+  if (picks.value.has(track.position)) {
+    return {
+      label: "Download",
+      icon: "download",
+      busy: downloadingTrack === track.position,
+      run: () => {
+        downloadRow(track);
+      },
+    };
+  }
+  if (availability(track) === "below-floor") {
+    return {
+      label: "Take anyway",
+      icon: "download",
+      belowFloor: true,
+      busy: downloadingTrack === track.position,
+      run: () => {
+        takeAnyway(track);
+      },
+    };
+  }
+  if (canSearchNow(track)) {
+    return {
+      label: "Search now",
+      icon: "search",
+      busy: searching.value === track.position,
+      quiet: true,
+      run: () => {
+        search(track.position);
+      },
+    };
+  }
+  return undefined;
+};
+
+/** A phone row names only the exceptions: a filed track has its check, and a ready one has its download button. */
+const phoneNote = (track: TrackRow) => {
+  const detail = trackDetail(track, view.activeTransfers);
+  const state = trackState(track, availability(track), view.activeTransfers);
+  const expected = track.filed || (track.wanted && state.tone === "neutral");
+  // The verb is only an icon here, so a file under the floor is always named, whatever the hunt is doing.
+  if (verbFor(track)?.belowFloor) {
+    return ["Below floor only", detail].filter(Boolean).join(" · ");
+  }
+  return detail ?? (expected ? undefined : state.label);
+};
+
 /** The line under the name: how long it is, and what the hunt or the retry ladder is doing. */
 const subtitle = (track: TrackRow) => {
   const parts: string[] = [];
@@ -163,19 +245,24 @@ const duration = (track: TrackRow) => {
   return `${String(minutes)}:${seconds}`;
 };
 
-/** The row whose menu is open keeps its actions visible even while focus is in the teleported panel. */
-const openMenuFor = ref<string | null>(null);
-const menuOpened = (position: string, isOpen: boolean) => {
-  if (isOpen) {
-    openMenuFor.value = position;
-  } else if (openMenuFor.value === position) {
-    openMenuFor.value = null;
-  }
-};
+const rows = computed(() =>
+  view.tracks.map((track, index) => ({
+    track,
+    index,
+    badge: qualityBadge(track),
+    state: trackState(track, availability(track), view.activeTransfers),
+    verb: verbFor(track),
+    note: phoneNote(track),
+  })),
+);
 
 /** The row's secondary verbs: the file, the row, or a search this app cannot run automatically. */
 const rowMenu = (track: TrackRow): MenuItem[] => {
   const items: MenuItem[] = [{ key: "manual-search", label: "Manual search", icon: "search" }];
+  // The desktop row opens its sources from the quality cell; a phone row has no cell to press.
+  if (narrow.value && canOpenSources(track, rowIndex(track.position))) {
+    items.unshift({ key: "sources", label: "See sources", icon: "list" });
+  }
   if (track.filed) {
     items.push({
       key: "delete-library",
@@ -201,6 +288,9 @@ const rowMenu = (track: TrackRow): MenuItem[] => {
 
 const chooseMenu = (track: TrackRow, key: string) => {
   switch (key) {
+    case "sources":
+      openSources(track, rowIndex(track.position));
+      break;
     case "manual-search":
       emit("manualSearch", track);
       break;
@@ -220,7 +310,11 @@ const chooseMenu = (track: TrackRow, key: string) => {
   <section class="tracklist" aria-labelledby="tracklist-title">
     <header class="tracklist-head-row">
       <h2 id="tracklist-title">Tracklist</h2>
-      <span class="count">{{ view.tracks.length }} tracks</span>
+      <span class="count">{{
+        narrow && missing > 0
+          ? `${String(missing)} missing`
+          : `${String(view.tracks.length)} ${view.tracks.length === 1 ? "track" : "tracks"}`
+      }}</span>
     </header>
     <p v-if="view.tracks.length === 0">
       {{
@@ -229,6 +323,44 @@ const chooseMenu = (track: TrackRow, key: string) => {
           : "No tracks."
       }}
     </p>
+    <ul
+      v-else-if="narrow"
+      class="m-0 grid list-none divide-y divide-line p-0"
+      aria-labelledby="tracklist-title"
+    >
+      <li
+        v-for="{ track, badge, verb, note } in rows"
+        :key="track.position"
+        class="grid min-h-(--size-tap) grid-cols-[2.5rem_minmax(0,1fr)_auto_auto] items-center gap-x-sm"
+      >
+        <span class="min-w-0 text-callout wrap-anywhere text-fg-2 tabular-nums">{{ track.position }}</span>
+        <span class="grid min-w-0 gap-2xs py-xs">
+          <span class="line-clamp-2" :class="track.wanted ? '' : 'text-fg-2'">{{ track.title }}</span>
+          <span class="flex min-w-0 flex-wrap items-center gap-x-sm gap-y-2xs text-caption text-fg-2">
+            <span v-if="track.durationSeconds !== null" class="tabular-nums">{{ duration(track) }}</span>
+            <QualityBadge v-if="badge.show" :tier="badge.tier" :label="badge.label" :band="badge.band" />
+            <span v-if="unverified(track)" class="unverified">unverified</span>
+            <span v-if="note" class="min-w-0 truncate">{{ note }}</span>
+          </span>
+        </span>
+        <span v-if="track.filed" class="grid size-(--size-tap) place-items-center text-ok">
+          <UiIcon name="check" label="In library" />
+        </span>
+        <UiIconButton
+          v-else-if="verb"
+          :icon="verb.icon"
+          :label="`${verb.label} ${track.position}`"
+          :busy="verb.busy"
+          @click="verb.run()"
+        />
+        <span v-else />
+        <UiMenuButton
+          :label="`More actions for ${track.position} — ${track.title}`"
+          :items="rowMenu(track)"
+          @select="(key: string) => chooseMenu(track, key)"
+        />
+      </li>
+    </ul>
     <template v-else>
       <div class="tracklist-scroll">
         <div class="tracklist-head small muted" aria-hidden="true">
@@ -240,12 +372,11 @@ const chooseMenu = (track: TrackRow, key: string) => {
         </div>
         <ul class="rows" aria-labelledby="tracklist-title">
           <li
-            v-for="(track, index) in view.tracks"
+            v-for="{ track, index, badge, state, verb } in rows"
             :key="track.position"
             :class="{
               'is-filed': track.filed,
               'is-unwanted': !track.wanted,
-              'is-menu-open': openMenuFor === track.position,
             }"
           >
             <span class="position muted">{{ track.position }}</span>
@@ -254,17 +385,13 @@ const chooseMenu = (track: TrackRow, key: string) => {
               <span v-if="subtitle(track)" class="sub muted small">{{ subtitle(track) }}</span>
             </span>
             <button
-              v-if="hasSources(index) && !track.filed && track.wanted"
+              v-if="canOpenSources(track, index)"
               class="quality cell-button"
               :aria-label="`Sources and quality for ${track.position}`"
               @click="openSources(track, index)"
             >
-              <template v-if="qualityBadge(track).show">
-                <QualityBadge
-                  :tier="qualityBadge(track).tier"
-                  :label="qualityBadge(track).label"
-                  :band="qualityBadge(track).band"
-                />
+              <template v-if="badge.show">
+                <QualityBadge :tier="badge.tier" :label="badge.label" :band="badge.band" />
               </template>
               <span v-else class="muted small">—</span>
               <span v-if="unverified(track)" class="unverified" title="The file name is a fuzzy match">
@@ -272,62 +399,29 @@ const chooseMenu = (track: TrackRow, key: string) => {
               </span>
             </button>
             <template v-else>
-              <QualityBadge
-                v-if="qualityBadge(track).show"
-                :tier="qualityBadge(track).tier"
-                :label="qualityBadge(track).label"
-                :band="qualityBadge(track).band"
-              />
+              <QualityBadge v-if="badge.show" :tier="badge.tier" :label="badge.label" :band="badge.band" />
               <span v-else class="quality muted small">—</span>
             </template>
-            <span class="state" :title="trackState(track, availability(track), view.activeTransfers).label">
-              <UiPill :tone="trackState(track, availability(track), view.activeTransfers).tone">
-                {{ trackState(track, availability(track), view.activeTransfers).label }}
+            <span class="state" :title="state.label">
+              <UiPill :tone="state.tone">
+                {{ state.label }}
               </UiPill>
             </span>
             <span class="row-actions">
               <UiButton
-                v-if="!track.wanted"
+                v-if="verb"
                 size="sm"
-                icon="search"
-                :busy="huntingTrack === track.position"
-                @click="huntUnwanted(track.position)"
+                :variant="verb.quiet ? 'plain' : 'default'"
+                :icon="verb.icon"
+                :busy="verb.busy"
+                @click="verb.run()"
               >
-                Hunt
-              </UiButton>
-              <UiButton
-                v-else-if="picks.has(track.position) && !track.filed"
-                size="sm"
-                icon="download"
-                :busy="downloadingTrack === track.position"
-                @click="downloadRow(track)"
-              >
-                Download
-              </UiButton>
-              <UiButton
-                v-else-if="availability(track) === 'below-floor' && !track.filed"
-                size="sm"
-                :busy="downloadingTrack === track.position"
-                @click="takeAnyway(track)"
-              >
-                Take anyway
-              </UiButton>
-              <UiButton
-                v-else-if="canSearchNow(track)"
-                variant="plain"
-                size="sm"
-                class="max-shell:min-h-(--size-tap)"
-                icon="search"
-                :busy="searching === track.position"
-                @click="search(track.position)"
-              >
-                Search now
+                {{ verb.label }}
               </UiButton>
               <UiMenuButton
                 :label="`More actions for ${track.position} — ${track.title}`"
                 :items="rowMenu(track)"
                 @select="(key: string) => chooseMenu(track, key)"
-                @open="(isOpen: boolean) => menuOpened(track.position, isOpen)"
               />
             </span>
           </li>
@@ -395,15 +489,12 @@ h2 {
 }
 
 .position,
-.duration,
 .quality,
-.source,
 .state {
   min-width: 0;
 }
 
-.position,
-.duration {
+.position {
   font-variant-numeric: tabular-nums;
 }
 
@@ -432,11 +523,7 @@ h2 {
   color: var(--color-fg-2);
 }
 
-.duration {
-  flex: none;
-}
-
-/* Quality and source are buttons: the whole cell is the way into the source list. */
+/* Quality is a button: the whole cell is the way into the source list. */
 .cell-button {
   display: flex;
   align-items: center;
@@ -464,21 +551,10 @@ h2 {
   text-overflow: ellipsis;
 }
 
-.unverified,
-.others {
+.unverified {
   flex: none;
   font-size: var(--font-size-caption);
   color: var(--color-warn);
-}
-
-.others {
-  color: var(--color-fg-3);
-}
-
-.source {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 /* A long retry sentence must not paint over the source column. The cell clips, the title keeps the sentence. */
@@ -503,18 +579,12 @@ h2 {
   transition: opacity var(--duration-fast) var(--ease-out);
 }
 
-/* The button stays in the tab order; focusing it reveals the cell it lives in. */
+/* The button stays in the tab order; focusing it reveals the cell it lives in. An open menu holds focus in its
+   teleported panel, so its trigger keeps the cell visible. */
 .rows li:hover .row-actions,
 .rows li:focus-within .row-actions,
-.rows li.is-menu-open .row-actions {
+.rows li:has([aria-expanded="true"]) .row-actions {
   opacity: 1;
-}
-
-/* Touch has no hover, so the row's verbs (including the … menu) stay on screen. */
-@media (width < 56.25rem) {
-  .row-actions {
-    opacity: 1;
-  }
 }
 
 /* The rows scroll inside their wrapper; the heading above them stays where the page put it. */
@@ -527,58 +597,6 @@ h2 {
   .tracklist-head,
   .rows li {
     min-width: 44rem;
-  }
-}
-
-/* Phone widths: the table becomes two lines per track — name and state, then quality and the row's action — instead of
-   scrolling a six-column table sideways. The header labels only name columns, so they go. */
-@media (width < 56.25rem) {
-  .tracklist-head {
-    display: none;
-  }
-
-  .tracklist-scroll {
-    overflow-x: visible;
-  }
-
-  .rows li {
-    grid-template-areas:
-      "position title state"
-      "position quality actions";
-    grid-template-columns: 2.25rem minmax(0, 1fr) auto;
-    align-items: center;
-    min-width: 0;
-    min-height: var(--size-tap);
-    gap: var(--space-2xs) var(--space-sm);
-    padding-block: var(--space-sm);
-  }
-
-  .position {
-    grid-area: position;
-    align-self: start;
-  }
-
-  .title {
-    grid-area: title;
-    align-self: end;
-  }
-
-  .quality {
-    grid-area: quality;
-    align-self: start;
-  }
-
-  .state {
-    grid-area: state;
-    place-self: end end;
-  }
-
-  /* Touch has no hover: the row's verb is always on screen, not waiting for a pointer. */
-  .row-actions {
-    grid-area: actions;
-    align-self: start;
-    padding-inline-end: 0;
-    opacity: 1;
   }
 }
 </style>

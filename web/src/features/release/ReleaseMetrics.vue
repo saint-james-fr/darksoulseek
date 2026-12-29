@@ -24,6 +24,9 @@ const emit = defineEmits<{
   stopHunt: [];
 }>();
 
+/** A hunt looks for missing tracks: a complete release has nothing to start, only a leftover hunt to stop. */
+const showHunt = computed(() => !props.skipped && (props.hunting || props.filed < props.wanted));
+
 const filedPercent = computed(() =>
   props.wanted === 0 ? 0 : Math.round((props.filed / props.wanted) * 100),
 );
@@ -41,20 +44,22 @@ const onHuntTile = () => {
 
 const sourcesSub = computed(() => {
   if (props.sources === 0) {
-    return props.hunting ? "Searching…" : "Hunt to find folders";
+    if (props.hunting) {
+      return "Searching…";
+    }
+    if (showHunt.value) {
+      return "Hunt to find folders";
+    }
+    return props.skipped || props.wanted === 0 ? "Nothing wanted" : "Nothing missing";
   }
   return props.sourcesTeaser ?? "Open sources";
 });
 </script>
 
 <template>
-  <div
-    class="metrics"
-    :class="{ 'metrics-four': skipped || wanted === 0 }"
-    aria-label="Where this release stands"
-  >
+  <div class="metrics" :class="{ 'metrics-four': !showHunt }" aria-label="Where this release stands">
     <button
-      v-if="!skipped && wanted > 0"
+      v-if="showHunt"
       type="button"
       class="metric metric-hunt"
       :class="{ 'is-hunting': hunting }"
