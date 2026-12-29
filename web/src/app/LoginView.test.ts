@@ -140,6 +140,7 @@ it("says the session ended when that is why the page is here, once", async () =>
   sessionStorage.setItem("session-ended", "1");
   const first = render(LoginView);
   expect(await screen.findByText("Your session ended. Sign in again.")).toBeTruthy();
+  expect(screen.queryByText("Sign in to this server.")).toBeNull();
   first.unmount();
 
   render(LoginView);

@@ -24,7 +24,7 @@ afterEach(() => {
 
 const fill = async () => {
   await userEvent.type(await screen.findByLabelText("Current password"), "admin");
-  await userEvent.type(screen.getByLabelText("Your username"), "maxence");
+  await userEvent.type(screen.getByLabelText("Username"), "maxence");
   await userEvent.type(screen.getByLabelText("New password"), "hunter2hunter2");
   await userEvent.type(screen.getByLabelText("Confirm password"), "hunter2hunter2");
 };
@@ -49,7 +49,7 @@ it("refuses a confirmation that does not match without calling the daemon", asyn
   render(AccountSetupView);
 
   await userEvent.type(await screen.findByLabelText("Current password"), "admin");
-  await userEvent.type(screen.getByLabelText("Your username"), "maxence");
+  await userEvent.type(screen.getByLabelText("Username"), "maxence");
   await userEvent.type(screen.getByLabelText("New password"), "one password");
   await userEvent.type(screen.getByLabelText("Confirm password"), "two password");
   await userEvent.click(screen.getByRole("button", { name: "Save account" }));
@@ -91,7 +91,7 @@ it("refuses the default password again before asking the server", async () => {
   render(AccountSetupView);
 
   await userEvent.type(await screen.findByLabelText("Current password"), "admin");
-  await userEvent.type(screen.getByLabelText("Your username"), "admin");
+  await userEvent.type(screen.getByLabelText("Username"), "admin");
   await userEvent.type(screen.getByLabelText("New password"), "admin");
   await userEvent.type(screen.getByLabelText("Confirm password"), "admin");
   await userEvent.click(screen.getByRole("button", { name: "Save account" }));
