@@ -1,4 +1,3 @@
-import type { MaintenanceDto } from "@/shared/ipc";
 import type { SummaryCell } from "@/shared/ui/summary-cell";
 
 import { queryForMaintenanceLane } from "./maintenance-lanes";
@@ -39,7 +38,8 @@ export const adjustSummaryForSettled = <T extends SummaryCounts>(
 export const buildMaintenanceSummaryCells = (args: {
   summary: SummaryCounts;
   issueCount: number;
-  scanResult: MaintenanceDto | undefined;
+  /** The Bulk plan tab's own count, so the strip and the tab it opens show one figure. */
+  planCount: number;
   scope: number | null;
   reportCount: number;
   openReport: (format: "md" | "json") => void;
@@ -53,11 +53,10 @@ export const buildMaintenanceSummaryCells = (args: {
     },
     { label: "Agree", value: args.summary.agree, icon: "check" },
   ];
-  const bulk = args.scanResult;
-  if (bulk !== undefined && bulk.tagChanges + bulk.deletions > 0) {
+  if (args.planCount > 0) {
     cells.push({
-      label: "Bulk",
-      value: bulk.tagChanges + bulk.deletions,
+      label: "Bulk plan",
+      value: args.planCount,
       icon: "music",
       to: { name: "library-maintenance", query: queryForMaintenanceLane("plan", args.scope) },
     });

@@ -70,7 +70,7 @@ const page = useMaintenancePage();
         v-else-if="!page.view.value && !page.maintenance.isFetching.value"
         icon="search"
         title="Nothing scanned yet"
-        body="Scan the filed library: row fixes, rescue paths, and the bulk tag and copy plan."
+        body="Scan the files in your library to find wrong names and tags, missing files and duplicate copies."
       />
 
       <template v-if="page.view.value">
@@ -93,7 +93,7 @@ const page = useMaintenancePage();
         <p v-if="page.fixedSinceScan.value > 0" class="note" role="status">
           {{ page.fixedSinceScan.value }} fixed since the scan; scan again to verify.
         </p>
-        <p v-if="page.reportOpenError.value" class="failure" role="alert">
+        <p v-if="page.reportOpenError.value" role="alert">
           {{ page.reportOpenError.value }}
         </p>
 
@@ -101,11 +101,11 @@ const page = useMaintenancePage();
           <p class="note" role="status">{{ page.progress.value }}</p>
           <UiButton v-if="page.running.value" size="sm" @click="page.stop">Stop</UiButton>
         </div>
-        <p v-if="page.logError.value" class="error" role="alert">
+        <p v-if="page.logError.value" role="alert">
           The files moved, but the rename log could not be written: {{ page.logError.value }}
         </p>
-        <p v-if="page.batchError.value" class="error" role="alert">{{ page.batchError.value }}</p>
-        <p v-if="page.failure.value" class="failure" role="alert">
+        <p v-if="page.batchError.value" role="alert">{{ page.batchError.value }}</p>
+        <p v-if="page.failure.value" role="alert">
           {{ page.errorMessage(page.failure.value) }}
         </p>
 
@@ -190,7 +190,7 @@ const page = useMaintenancePage();
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--color-accent);
+  color: var(--color-link);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
@@ -232,12 +232,5 @@ const page = useMaintenancePage();
   color: var(--color-ok);
   font-size: var(--font-size-callout);
   font-weight: var(--font-weight-medium);
-}
-
-.error,
-.failure {
-  margin: 0;
-  color: var(--color-bad);
-  font-size: var(--font-size-callout);
 }
 </style>

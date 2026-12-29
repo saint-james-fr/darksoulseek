@@ -299,7 +299,7 @@ export const useMaintenancePage = () => {
     return buildMaintenanceSummaryCells({
       summary: value,
       issueCount: issueCount.value,
-      scanResult: scanResult.value,
+      planCount: laneCounts.value.plan,
       scope: scope.value,
       reportCount: maintenanceReports.value.length,
       openReport: (format) => {

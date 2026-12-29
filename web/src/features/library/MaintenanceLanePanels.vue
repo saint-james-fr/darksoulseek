@@ -43,7 +43,7 @@ const emit = defineEmits<{
  */
 const rowGrid = (options: { pick: boolean; cover: boolean }): string => {
   if (options.pick && options.cover) {
-    return "grid-cols-[auto_var(--size-row)_minmax(0,1fr)_max-content]";
+    return "grid-cols-[auto_var(--size-row)_minmax(0,1fr)_max-content] max-shell:grid-cols-[auto_var(--size-row-compact)_minmax(0,1fr)_max-content]";
   }
   if (options.pick) {
     return "grid-cols-[auto_minmax(0,1fr)_max-content]";
@@ -54,7 +54,8 @@ const rowGrid = (options: { pick: boolean; cover: boolean }): string => {
   return "grid-cols-[minmax(0,1fr)_max-content]";
 };
 
-const PICK_COVER_HEAD = "grid-cols-[auto_var(--size-row)_minmax(0,1fr)_max-content]";
+const PICK_COVER_HEAD =
+  "grid-cols-[auto_var(--size-row)_minmax(0,1fr)_max-content] max-shell:grid-cols-[auto_var(--size-row-compact)_minmax(0,1fr)_max-content]";
 const PICK_HEAD = "grid-cols-[auto_minmax(0,1fr)_max-content]";
 const LANE_HEAD = "lane-head mb-sm grid min-h-[3.25rem] gap-2xs";
 const LIST_HEAD = "list-head flex flex-wrap items-center justify-between gap-sm";
@@ -63,7 +64,7 @@ const LANE_LIST =
   "library-rows m-0 grid list-none divide-y divide-line p-0 [&>li[data-settling=true]]:opacity-(--opacity-dimmed)";
 const NOTE = "note m-0 text-callout text-fg-3";
 const REPORT_LINK =
-  "report-link cursor-pointer border-0 bg-transparent p-0 text-callout text-accent underline [font:inherit]";
+  "report-link cursor-pointer border-0 bg-transparent p-0 text-callout text-link underline [font:inherit]";
 const ACT_STACK = "act-stack flex flex-col items-end gap-xs";
 const ROW_LEAVE_ACTIVE =
   "overflow-hidden transition-[opacity,max-height] duration-(--duration-fast) ease-out";
@@ -560,11 +561,12 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
           page.scanResult.value ? retagPlanLine(page.scanResult.value.tagChanges) : 'Run a scan first.'
         "
       >
-        <input
-          type="checkbox"
-          :checked="page.applyRetag.value"
+        <UiCheckbox
+          label="Retag files"
+          hide-label
+          :model-value="page.applyRetag.value"
           :disabled="page.running.value || page.applyInFlight.value"
-          @change="page.setApplyRetag(($event.target as HTMLInputElement).checked)"
+          @update:model-value="(on) => page.setApplyRetag(on === true)"
         />
       </UiSettingsRow>
       <UiSettingsRow
@@ -573,11 +575,12 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
           page.scanResult.value ? deletePlanLine(page.scanResult.value.deletions) : 'Run a scan first.'
         "
       >
-        <input
-          type="checkbox"
-          :checked="page.applyDelete.value"
+        <UiCheckbox
+          label="Delete listed copies"
+          hide-label
+          :model-value="page.applyDelete.value"
           :disabled="page.running.value || page.applyInFlight.value"
-          @change="page.setApplyDelete(($event.target as HTMLInputElement).checked)"
+          @update:model-value="(on) => page.setApplyDelete(on === true)"
         />
       </UiSettingsRow>
       <UiSettingsRow
@@ -588,11 +591,12 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
             : 'No broken filed paths in this report.'
         "
       >
-        <input
-          type="checkbox"
-          :checked="page.applyClearStale.value"
+        <UiCheckbox
+          label="Clear broken references"
+          hide-label
+          :model-value="page.applyClearStale.value"
           :disabled="page.running.value || page.applyInFlight.value || page.bulkStaleClears.value === 0"
-          @change="page.setApplyClearStale(($event.target as HTMLInputElement).checked)"
+          @update:model-value="(on) => page.setApplyClearStale(on === true)"
         />
       </UiSettingsRow>
       <UiSettingsRow :label="page.applyLabel.value" description="Runs only the checkboxes you left on.">
