@@ -161,7 +161,7 @@ const dotTone = computed(() => {
         </span>
         <span
           v-if="(meta || $slots.meta) && density !== 'compact'"
-          class="rec-meta block truncate text-callout text-fg-3"
+          class="rec-meta block truncate text-callout text-fg-3 max-shell:whitespace-normal max-shell:wrap-anywhere"
         >
           <slot name="meta">{{ meta }}</slot>
         </span>

@@ -159,7 +159,7 @@ defineProps<{ cells: readonly SummaryCell[] }>();
   padding: 0;
   border: none;
   background: none;
-  color: var(--color-accent);
+  color: var(--color-link);
   font: inherit;
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);

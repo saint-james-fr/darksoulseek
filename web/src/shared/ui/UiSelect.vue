@@ -68,6 +68,7 @@ const id = useId();
 .label {
   color: var(--color-fg-2);
   font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
 }
 
 .label[data-hidden] {

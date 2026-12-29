@@ -33,3 +33,15 @@ it("is disabled natively", async () => {
 
   expect(onClick).not.toHaveBeenCalled();
 });
+
+it("keeps focus and ignores clicks while busy", async () => {
+  const onClick = vi.fn();
+  render(UiIconButton, { props: { icon: "download", label: "Download A2", busy: true, onClick } });
+
+  const button = screen.getByRole("button", { name: "Download A2" });
+  await userEvent.click(button);
+
+  expect(onClick).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(button);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+});

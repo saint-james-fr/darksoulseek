@@ -71,21 +71,6 @@ const { layout = "inline" } = defineProps<{
   line-height: var(--line-height-callout);
 }
 
-/* Narrow: the control moves under its label instead of being squeezed beside it. */
-@media (width < 56.25rem) {
-  .row {
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-    gap: var(--space-md);
-    padding: var(--space-lg) var(--space-xl);
-  }
-
-  .control {
-    justify-content: flex-start;
-    min-width: 0;
-  }
-}
-
 .hint {
   max-width: 58ch;
   margin: 0;
@@ -106,5 +91,25 @@ const { layout = "inline" } = defineProps<{
   display: grid;
   justify-content: stretch;
   gap: var(--space-sm);
+}
+
+/* Narrow: a wide control moves under its label instead of being squeezed beside it. A lone checkbox or switch is
+   small enough to stay on the label's line. */
+@media (width < 56.25rem) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-md);
+  }
+
+  .row:has(> .control > :only-child > input[type="checkbox"]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .control {
+    justify-content: flex-start;
+    min-width: 0;
+  }
 }
 </style>

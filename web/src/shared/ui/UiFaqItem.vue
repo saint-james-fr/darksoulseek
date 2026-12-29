@@ -77,6 +77,12 @@ defineProps<{
   white-space: nowrap;
 }
 
+@media (width < 56.25rem) {
+  .trigger {
+    min-block-size: var(--size-tap);
+  }
+}
+
 .answer {
   display: grid;
   gap: var(--space-md);
