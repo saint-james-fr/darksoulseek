@@ -39,9 +39,9 @@ on `develop`** (rehearsal). Every job builds the same commit SHA that **prepare*
 |-----|------|
 | **prepare** | Resolves tag/version/SHA; refuses a tag that disagrees with `VERSION`. |
 | **verify release gate** | `just verify-release` (full check, corpus, release benches, slskd contract, release symbols, advisories). |
-| **desktop** | macOS arm64 and x64 (both on `macos-15-intel`), Windows x64 (`windows-2022`). Stages the sidecar and FFmpeg, verifies the bundled ffmpeg (thumbnail, remux, attached cover), builds DMG / NSIS + MSI, runs the packaged boot smoke on macOS x64 and the real `slskd.exe` sidecar test on Windows. |
+| **desktop** | macOS arm64 and x64 (both on `macos-15-intel`), Windows x64 (`windows-2022`). Stages the sidecar and FFmpeg, verifies the bundled ffmpeg (thumbnail, remux, attached cover), builds DMG / NSIS + MSI, runs the packaged boot smoke on macOS x64 and the real `slskd.exe` sidecar test on Windows. The two Mac jobs also build the Mac daemons. |
 | **smoke (macOS arm64)** | Installs the arm64 DMG on an Apple silicon runner, checks its ffmpeg and boots the app. A failure blocks the release; no runner available does not. |
-| **daemon** | `darksoulseekd` release builds for Linux x64, macOS arm64/x64 and Windows x64, as `.tar.gz`. |
+| **daemon** | `darksoulseekd` release builds for Linux x64 and Windows x64, as `.tar.gz`. |
 | **server image** | Builds `deploy/Dockerfile` for linux/amd64; pushes `ghcr.io/<owner>/darksoulseek:<version>` and `:latest` when publishing. |
 | **publish** | Collects artifacts, writes `SHA256SUMS.txt`, creates/updates the GitHub Release with `.github/release-notes/<tag>.md`. |
 
@@ -49,10 +49,12 @@ Keep a release fast and dependable:
 
 - **Nothing that must finish needs an Apple silicon runner.** GitHub often has none and cancels the job after 15 minutes
   (2.2.1 needed four attempts). The arm64 app and daemon are cross-compiled on Intel; only the smoke wants a real one.
+- **Intel Macs can run short too**, so the release asks for two, not four, and `release-retry.yml` runs jobs that got no
+  machine again, up to four times. It leaves a job that really failed alone.
 - **The nightly rehearsal fills the Cargo caches.** A tag can only read caches saved on the default branch, so only
   `develop` saves them (`save-if`). Without them every release compiles from nothing.
 - **The nightly rehearsal is also the only check that builds the desktop bundle.** If it is red, do not tag.
-- **One failed job**: `gh run rerun <run-id> --failed`. Nothing is published until every job passes.
+- **One failed job**: `gh run rerun <run-id> --failed`. The app and the image wait until every build passes.
 
 The desktop pipeline mirrors local release day:
 

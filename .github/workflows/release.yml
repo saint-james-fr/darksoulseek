@@ -151,15 +151,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Cross-compiled: GitHub often has no arm64 Mac to give, and drops the job after 15 minutes.
+          # Cross-compiled: GitHub often has no arm64 Mac to give, and drops the job after 15 minutes. Intel Macs run
+          # short too, so these two jobs also build the Mac daemons rather than ask for two more.
           - label: macOS arm64
             os: macos-15-intel
             target: aarch64-apple-darwin
             bundles: app dmg
+            daemon: darksoulseekd-macos-arm64.tar.gz
           - label: macOS x64
             os: macos-15-intel
             target: x86_64-apple-darwin
             bundles: app dmg
+            daemon: darksoulseekd-macos-x64.tar.gz
           - label: Windows x64
             os: windows-2022
             target: x86_64-pc-windows-msvc
@@ -239,6 +242,12 @@ jobs:
         if: matrix.target == 'x86_64-apple-darwin'
         run: node scripts/verify-packaged-boot.ts "target/$SIDECAR_TARGET/release/bundle/macos/darksoulseek.app"
 
+      - name: build the daemon
+        if: matrix.daemon
+        run: |
+          cargo build --release --locked -p dss-daemon --target "$SIDECAR_TARGET"
+          tar -czf "target/$SIDECAR_TARGET/release/bundle/${{ matrix.daemon }}" -C "target/$SIDECAR_TARGET/release" darksoulseekd
+
       # Windows has no packaged smoke; prove both resources landed where the installer reads them.
       - name: packaged resources (Windows)
         if: runner.os == 'Windows'
@@ -253,6 +262,7 @@ jobs:
             target/${{ matrix.target }}/release/bundle/**/*.dmg
             target/${{ matrix.target }}/release/bundle/**/*.msi
             target/${{ matrix.target }}/release/bundle/**/*.exe
+            target/${{ matrix.target }}/release/bundle/*.tar.gz
           if-no-files-found: error
 
   # Runs what the Intel runner built on a real Apple silicon Mac. A failure stops the release; no Mac to run it on does not.
@@ -291,6 +301,7 @@ jobs:
         timeout-minutes: 3
         run: node scripts/verify-packaged-boot.ts darksoulseek.app
 
+  # The macOS daemons come out of the desktop jobs.
   daemon:
     name: daemon (${{ matrix.label }})
     needs: prepare
@@ -303,16 +314,6 @@ jobs:
             target: x86_64-unknown-linux-gnu
             binary: darksoulseekd
             asset: darksoulseekd-linux-x64.tar.gz
-          - label: macOS arm64
-            os: macos-15-intel
-            target: aarch64-apple-darwin
-            binary: darksoulseekd
-            asset: darksoulseekd-macos-arm64.tar.gz
-          - label: macOS x64
-            os: macos-15-intel
-            target: x86_64-apple-darwin
-            binary: darksoulseekd
-            asset: darksoulseekd-macos-x64.tar.gz
           - label: Windows x64
             os: windows-2022
             target: x86_64-pc-windows-msvc
