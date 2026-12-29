@@ -50,6 +50,7 @@ impl From<SettingsError> for CommandError {
         let message = error.to_string();
         match error {
             SettingsError::FolderNotAbsolute(_)
+            | SettingsError::LibraryNotSeparate
             | SettingsError::TokenRequired
             | SettingsError::TokenRejected
             | SettingsError::FoldersMissing

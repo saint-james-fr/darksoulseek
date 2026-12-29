@@ -225,6 +225,11 @@ const saving = computed(() => save.isPending.value || rewriting.value);
   font-size: var(--font-size-callout);
 }
 
+/* Empty, it still announces, but takes no gap beside the button. */
+.done:empty {
+  position: absolute;
+}
+
 .status {
   margin: 0;
   color: var(--color-ok);

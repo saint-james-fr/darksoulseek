@@ -6,7 +6,7 @@
 import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 
-import { authStatus, changeCredentials } from "@/app/auth";
+import { authStatus, changeCredentials, endSession, failureText, MIN_PASSWORD_LENGTH } from "@/app/auth";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
@@ -42,7 +42,7 @@ const canSave = computed(
   () =>
     username.value.trim() !== "" &&
     currentPassword.value !== "" &&
-    password.value !== "" &&
+    password.value.trim().length >= MIN_PASSWORD_LENGTH &&
     password.value === confirm.value,
 );
 
@@ -63,15 +63,16 @@ const save = async () => {
       await client.invalidateQueries({ queryKey: ["auth-status"] });
       return;
     }
+    if (outcome === "expired") {
+      endSession();
+      return;
+    }
     error.value =
       outcome === "wrong"
         ? "The current password is wrong."
-        : "Pick a username and a password (neither can be empty).";
+        : `Pick a username, and a password of at least ${String(MIN_PASSWORD_LENGTH)} characters.`;
   } catch (failure) {
-    error.value =
-      failure instanceof Error
-        ? failure.message
-        : "The server did not answer. Check that darksoulseek is running, then try again.";
+    error.value = failureText(failure);
   } finally {
     busy.value = false;
   }
@@ -94,7 +95,7 @@ const save = async () => {
 
       <UiSettingsRow
         label="Username and password"
-        description="Choose a new id or password. Your current password is required, and the new one is hashed before it is written."
+        description="Choose a new id or password. Your current password is required, and the new one needs at least 8 characters."
         layout="stacked"
       >
         <form class="form" @submit.prevent="save">

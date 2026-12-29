@@ -1,24 +1,28 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { nextTick, ref, useTemplateRef, watch } from "vue";
 
-import { commands } from "@/shared/ipc";
+import { commands, openInBrowser } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
+import { secretStore } from "./secret-store";
 import { useSettingsMutation } from "./settings-mutation";
 
 defineProps<{ connected: boolean; username: string | null }>();
 
 const token = ref("");
+const section = useTemplateRef<HTMLElement>("section");
 
 const connect = useSettingsMutation((value: string) => commands.connectDiscogs(value));
 const disconnect = useSettingsMutation(() => commands.disconnectDiscogs());
 
 watch(token, () => {
-  connect.reset();
+  if (!connect.isPending.value) {
+    connect.reset();
+  }
 });
 
 const submit = () => {
@@ -28,13 +32,15 @@ const submit = () => {
   connect.mutate(token.value, {
     onSuccess: () => {
       token.value = "";
+      // The form that held the focus is gone.
+      void nextTick(() => section.value?.focus({ preventScroll: true }));
     },
   });
 };
 </script>
 
 <template>
-  <section class="section" aria-labelledby="discogs-title">
+  <section ref="section" class="section" tabindex="-1" aria-labelledby="discogs-title">
     <header class="section-head">
       <h2 id="discogs-title">Discogs</h2>
       <p class="section-note">
@@ -48,7 +54,7 @@ const submit = () => {
         <UiSettingsRow
           label="Connected account"
           :description="`Connected as ${username ?? 'Discogs user'}. Disconnecting stops future Discogs syncs without deleting your local library.`"
-          hint="Your personal access token stays in the system keychain and is never sent to the browser."
+          :hint="`Your personal access token stays ${secretStore()} and is never shown again.`"
         >
           <template #meta>
             <UiPill tone="ok">Connected</UiPill>
@@ -62,8 +68,8 @@ const submit = () => {
       <template v-else>
         <UiSettingsRow
           label="Personal access token"
-          description="Generate a token in Discogs (Settings → Developers) and paste it here to sync your catalog and tracklists."
-          hint="Verified immediately with Discogs and stored securely in the system keychain."
+          description="On the Discogs developer page, press “Generate new token”, then paste it here."
+          :hint="`Checked with Discogs right away, then kept ${secretStore()}.`"
           layout="stacked"
         >
           <form class="connect" @submit.prevent="submit">
@@ -78,6 +84,9 @@ const submit = () => {
               :error="connect.message()"
             />
             <div class="form-actions">
+              <UiButton size="sm" @click="openInBrowser('https://www.discogs.com/settings/developers')">
+                Get a token
+              </UiButton>
               <UiButton
                 type="submit"
                 variant="primary"
@@ -85,7 +94,7 @@ const submit = () => {
                 :busy="connect.isPending.value"
                 :disabled="token.trim() === ''"
               >
-                Connect
+                {{ connect.isPending.value ? "Connecting…" : "Connect" }}
               </UiButton>
             </div>
           </form>
@@ -101,6 +110,7 @@ const submit = () => {
 .section {
   display: grid;
   gap: var(--space-lg);
+  outline: none;
 }
 
 .section-head {
@@ -132,6 +142,8 @@ const submit = () => {
 /* A form's action is still a row action: it sits at the trailing edge. */
 .form-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: var(--space-sm);
 }
 </style>

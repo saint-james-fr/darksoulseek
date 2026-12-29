@@ -1,7 +1,7 @@
 //! Settings and onboarding commands. Secrets come in (the Discogs token) but never go back out: the view says
 //! whether each one is set.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use domain::QualityTier;
 use domain::search::TierOrder;
@@ -79,6 +79,24 @@ pub async fn get_settings<D, S, C>(api: &Api<D, S, C>) -> Result<SettingsDto, Co
     Ok(settings_dto(api.app.settings().await?))
 }
 
+/// Creates the folder if needed and proves the app can write in it, so a read-only one fails here rather than at the
+/// first download.
+async fn prepare_folder(path: &Path) -> Result<(), CommandError> {
+    tokio::fs::create_dir_all(path)
+        .await
+        .map_err(|error| CommandError::Invalid {
+            message: format!("could not create {}: {error}", path.display()),
+        })?;
+    let probe = path.join(".darksoulseek-write-check");
+    tokio::fs::write(&probe, b"")
+        .await
+        .map_err(|error| CommandError::Invalid {
+            message: format!("could not write in {}: {error}", path.display()),
+        })?;
+    tokio::fs::remove_file(&probe).await.ok();
+    Ok(())
+}
+
 /// Creates the folders that don't exist yet, then stores them.
 pub async fn save_folders<D, S, C>(
     api: &Api<D, S, C>,
@@ -91,11 +109,7 @@ pub async fn save_folders<D, S, C>(
     };
     folders.check()?;
     for path in [&folders.downloads, &folders.incomplete, &folders.library] {
-        tokio::fs::create_dir_all(path)
-            .await
-            .map_err(|error| CommandError::Invalid {
-                message: format!("could not create {}: {error}", path.display()),
-            })?;
+        prepare_folder(path).await?;
     }
     Ok(settings_dto(api.app.save_folders(folders).await?))
 }
@@ -333,6 +347,29 @@ mod tests {
         assert_eq!(
             json["engine"],
             serde_json::json!({ "kind": "external", "url": "http://nas:5030/" })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_folder_is_created_and_must_be_writable() {
+        let root = tempfile::tempdir().unwrap();
+        let library = root.path().join("new/library");
+
+        prepare_folder(&library).await.unwrap();
+
+        assert_eq!(
+            library.read_dir().unwrap().count(),
+            0,
+            "the check leaves nothing"
+        );
+        // A folder where the check file belongs refuses the write whoever runs the test, root included.
+        tokio::fs::create_dir(library.join(".darksoulseek-write-check"))
+            .await
+            .unwrap();
+        let refused = prepare_folder(&library).await;
+        assert!(
+            matches!(&refused, Err(CommandError::Invalid { message }) if message.starts_with("could not write in")),
+            "{refused:?}"
         );
     }
 }

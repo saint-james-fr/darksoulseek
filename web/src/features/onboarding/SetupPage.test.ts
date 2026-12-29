@@ -318,7 +318,7 @@ it("saves a Soulseek account for the app, keeping the password out of the page",
   await userEvent.type(screen.getByLabelText("Soulseek username"), "digger");
   await userEvent.type(screen.getByLabelText("Soulseek password"), "hunter2{Enter}");
 
-  expect(await screen.findByText("Signs in as digger.")).toBeTruthy();
+  expect(await screen.findByText("Signed in as digger")).toBeTruthy();
   expect(saved).toHaveBeenCalledWith({ username: "digger", password: "hunter2", confirmSwap: false });
   expect(screen.getByLabelText<HTMLInputElement>("Soulseek password").value).toBe("");
   expect(screen.getByLabelText<HTMLInputElement>("Soulseek password").placeholder).toBe(
@@ -412,7 +412,7 @@ it("shows why going back to the built-in slskd failed", async () => {
   });
   await renderApp("/setup");
 
-  await userEvent.click(screen.getByRole("radio", { name: "Built in" }));
+  await userEvent.click(await screen.findByRole("radio", { name: "Built in" }));
 
   expect((await screen.findByRole("alert")).textContent).toContain("Another slskd is still running.");
   expect(screen.getByRole("radio", { name: "My own slskd" }).getAttribute("aria-checked")).toBe("true");
@@ -539,7 +539,44 @@ it("names what the old app had no value for, so the user sets only that", async 
 
   await userEvent.click(await screen.findByRole("button", { name: "Import my library" }));
 
-  expect(await screen.findByText(/no Discogs connection, Soulseek account/)).toBeTruthy();
+  const needed = await screen.findAllByText(/Still needed: your Discogs account and your Soulseek account\./);
+  expect(needed).toHaveLength(2);
+  expect(screen.getByLabelText("Personal access token")).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Finish setup" }).disabled).toBe(true);
+});
+
+it("lets the user set up by hand instead of importing", async () => {
+  mockApp({
+    getSettings: () => freshInstall,
+    getLegacyStatus: () => ({ found: true, releases: 0, files: 0, hasEnv: false }),
+  });
+  await renderApp("/setup");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Set up by hand" }));
+
+  expect(screen.getByRole("button", { name: "Save folders" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Set up by hand" })).toBeNull();
+});
+
+it("leaves setup when a finished install can read its settings again", async () => {
+  let fails = true;
+  mockApp({
+    getSettings: () => {
+      if (fails) {
+        throw new Error("store closed");
+      }
+      return onboarded;
+    },
+    listReleases: () => page([]),
+  });
+  const { router } = await renderApp("/library");
+  fails = false;
+
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+  await waitFor(() => {
+    expect(router.currentRoute.value.name).toBe("library");
+  });
 });
 
 it("says the library is already here rather than reading as a failed import", async () => {

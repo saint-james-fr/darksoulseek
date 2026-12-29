@@ -23,6 +23,9 @@ const FILE: &str = "password";
 /// The name a legacy hash-only file (and `passwd` without a name) uses.
 pub(crate) const DEFAULT_USERNAME: &str = "admin";
 
+/// The shortest password a new account may have. Long enough to refuse `admin` itself, which the forced change is for.
+const MIN_PASSWORD_CHARS: usize = 8;
+
 /// How long a browser stays logged in. Restarting the daemon ends every session regardless.
 const SESSION_TTL: Duration = Duration::from_hours(12);
 
@@ -116,13 +119,16 @@ impl Auth {
     /// Creates or replaces the account. Every session ends: a new password signs everyone out. The account is no
     /// longer the bootstrap one, so the UI stops forcing a change.
     pub(crate) fn set_account(&self, username: &str, password: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            password.trim().chars().count() >= MIN_PASSWORD_CHARS,
+            "the password needs at least {MIN_PASSWORD_CHARS} characters"
+        );
         self.write_account(username, password, false)
     }
 
     fn write_account(&self, username: &str, password: &str, default: bool) -> anyhow::Result<()> {
         let username = username.trim();
         anyhow::ensure!(!username.is_empty(), "the username cannot be empty");
-        anyhow::ensure!(!password.trim().is_empty(), "the password cannot be empty");
         let salt = SaltString::generate(&mut OsRng);
         let hash = Argon2::default()
             .hash_password(password.as_bytes(), &salt)
@@ -312,8 +318,8 @@ mod tests {
     #[test]
     fn a_session_lives_until_it_is_dropped() {
         let (_dir, auth) = auth();
-        auth.set_account("admin", "pw").unwrap();
-        let token = accepted(auth.login("admin", "pw").unwrap());
+        auth.set_account("admin", "long enough").unwrap();
+        let token = accepted(auth.login("admin", "long enough").unwrap());
         assert!(auth.valid(&token));
         auth.logout(&token);
         assert!(!auth.valid(&token));
@@ -322,27 +328,39 @@ mod tests {
     #[test]
     fn a_new_password_ends_every_session() {
         let (_dir, auth) = auth();
-        auth.set_account("admin", "pw").unwrap();
-        let token = accepted(auth.login("admin", "pw").unwrap());
-        auth.set_account("admin", "new").unwrap();
+        auth.set_account("admin", "long enough").unwrap();
+        let token = accepted(auth.login("admin", "long enough").unwrap());
+        auth.set_account("admin", "another one").unwrap();
         assert!(!auth.valid(&token));
     }
 
     #[test]
     fn too_many_wrong_passwords_are_refused() {
         let (_dir, auth) = auth();
-        auth.set_account("admin", "pw").unwrap();
+        auth.set_account("admin", "long enough").unwrap();
         for _ in 0..FAILURE_LIMIT {
             assert_eq!(auth.login("admin", "wrong").unwrap(), Login::WrongPassword);
         }
-        assert_eq!(auth.login("admin", "pw").unwrap(), Login::Throttled);
+        assert_eq!(
+            auth.login("admin", "long enough").unwrap(),
+            Login::Throttled
+        );
     }
 
     #[test]
-    fn empty_names_and_passwords_are_refused() {
+    fn empty_names_and_short_passwords_are_refused() {
         let (_dir, auth) = auth();
-        assert!(auth.set_account("  ", "pw").is_err());
-        assert!(auth.set_account("admin", "   ").is_err());
+        assert!(auth.set_account("  ", "long enough").is_err());
+        assert!(auth.set_account("admin", "         ").is_err());
+        assert!(auth.set_account("admin", "7 chars").is_err());
+    }
+
+    #[test]
+    fn the_forced_change_refuses_the_default_password() {
+        let (_dir, auth) = auth();
+        auth.bootstrap_admin().unwrap();
+        assert!(auth.set_account("admin", "admin").is_err());
+        assert!(auth.status().default_account);
     }
 
     #[test]

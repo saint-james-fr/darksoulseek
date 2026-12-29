@@ -78,8 +78,7 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     }
     anyhow::ensure!(
         auth.is_configured(),
-        "no account yet: start with --bootstrap-admin for the first sign-in, open the daemon in a browser to \
-         create one, or run `darksoulseekd passwd --data-dir {}`",
+        "no account yet: start with --bootstrap-admin for the first sign-in, or run `darksoulseekd passwd --data-dir {}`",
         paths.data_dir().display()
     );
     let api = DaemonApi {

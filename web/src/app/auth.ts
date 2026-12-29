@@ -40,6 +40,12 @@ const failure = async (response: Response): Promise<Error> => {
   );
 };
 
+/** What to show when a request failed. The browser reports a server that cannot be reached as a `TypeError`. */
+export const failureText = (error: unknown): string =>
+  error instanceof Error && !(error instanceof TypeError)
+    ? error.message
+    : "The server did not answer. Check that darksoulseek is running, then try again.";
+
 /** What a login attempt did. */
 type SignIn = "ok" | "wrong" | "throttled";
 
@@ -82,8 +88,26 @@ export const register = async (username: string, password: string): Promise<Regi
   throw await failure(response);
 };
 
+/** The daemon's own rule for a new password; it refuses a shorter one whatever the form says. */
+export const MIN_PASSWORD_LENGTH = 8;
+
+const EXPIRED_KEY = "session-ended";
+
+/** Back to the sign-in page, which says why: the session ended, nothing the user typed was wrong. */
+export const endSession = (): void => {
+  sessionStorage.setItem(EXPIRED_KEY, "1");
+  window.location.reload();
+};
+
+/** Whether the page was just sent to sign in by `endSession`. Reading it clears it. */
+export const takeSessionEnded = (): boolean => {
+  const ended = sessionStorage.getItem(EXPIRED_KEY) !== null;
+  sessionStorage.removeItem(EXPIRED_KEY);
+  return ended;
+};
+
 /** What changing the signed-in account did. `wrong` means the current password did not match. */
-type Change = "ok" | "wrong" | "invalid";
+type Change = "ok" | "wrong" | "invalid" | "expired";
 
 /**
  * Replaces the signed-in account. Used by the forced first-run setup and by Settings → Profile. The daemon ends every
@@ -103,10 +127,17 @@ export const changeCredentials = async (
     return "ok";
   }
   if (response.status === 401) {
-    return "wrong";
+    return "expired";
   }
   if (response.status === 400) {
     return "invalid";
+  }
+  const refusal = (await response
+    .clone()
+    .json()
+    .catch(() => ({}))) as { code?: string };
+  if (refusal.code === "wrong_password") {
+    return "wrong";
   }
   throw await failure(response);
 };

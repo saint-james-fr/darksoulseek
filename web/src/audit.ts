@@ -28,7 +28,7 @@ import type {
   TrackRow,
 } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
-import { extraFixtures, internalFailures } from "./audit-fixtures";
+import { extraFixtures, internalFailures, nothingSaved } from "./audit-fixtures";
 import "./shared/ui/tokens.css";
 
 /**
@@ -517,9 +517,12 @@ const maintenanceView: MaintenanceDto = {
 
 mockCommands({
   ...extraFixtures,
-  // `#/setup?audit-onboarding=1` renders onboarding after it is done, so the setup screen can be audited too.
-  getSettings: () =>
-    location.hash.includes("audit-onboarding") ? { ...auditSettings, onboardingDone: false } : auditSettings,
+  // `#/setup?audit-onboarding=1` renders onboarding after it is done; `=fresh` and `=import` start with nothing saved.
+  getSettings: () => ({
+    ...auditSettings,
+    ...(location.hash.includes("audit-onboarding") ? { onboardingDone: false } : {}),
+    ...(/audit-onboarding=(fresh|import)/.test(location.hash) ? nothingSaved : {}),
+  }),
   getEngineStatus: () => ({
     ready: true,
     severity: "ok",
@@ -634,7 +637,6 @@ mockCommands({
     onlyOnDiscogs: [],
   }),
   refreshTracklist: () => null,
-  getLegacyStatus: () => ({ found: false, releases: 0, files: 0, hasEnv: false }),
   renameTracks: () => ({ done: [], failed: [], logError: null }),
   fileTracks: () => ({ done: [], failed: [], logError: null }),
   saveLibraryReport: () => ({ markdown: "/tmp/library-report.md", json: "/tmp/library-report.json" }),

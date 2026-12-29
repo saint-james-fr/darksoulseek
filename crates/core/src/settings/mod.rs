@@ -121,6 +121,9 @@ impl Folders {
                 return Err(SettingsError::FolderNotAbsolute(folder));
             }
         }
+        if self.library == self.downloads || self.library == self.incomplete {
+            return Err(SettingsError::LibraryNotSeparate);
+        }
         Ok(())
     }
 }
@@ -198,6 +201,8 @@ impl std::fmt::Display for Folder {
 pub enum SettingsError {
     #[error("the {0} folder must be a full path")]
     FolderNotAbsolute(Folder),
+    #[error("the Library folder must be different from the two download folders")]
+    LibraryNotSeparate,
     #[error("a Discogs token is required")]
     TokenRequired,
     #[error("Discogs refused this token")]

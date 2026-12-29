@@ -74,7 +74,7 @@ const { layout = "inline" } = defineProps<{
 .hint {
   max-width: 58ch;
   margin: 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
 }

@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
 import { listLink } from "@/app/list-memory";
 import { settingsQuery } from "@/app/queries";
-import { commands } from "@/shared/ipc";
+import { commands, inShell } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
 import DiscogsSection from "@/shared/settings/DiscogsSection.vue";
@@ -27,12 +29,18 @@ const legacy = useQuery({
   retry: false,
 });
 
+/** The forms are open although an old library is here: the user asked for them, or the import left something out. */
+const byHand = ref(false);
+
 const imported = useMutation({
   mutationFn: () => commands.importLegacy(),
-  onSuccess: () => {
-    // The import adopts the account and marks setup done, so the settings the shell gates on are stale now.
-    void client.invalidateQueries({ queryKey: settingsQuery.queryKey });
+  onSuccess: async () => {
     void client.invalidateQueries({ queryKey: ["library"] });
+    // The import adopts the account and marks setup done, so the settings the shell gates on are stale now.
+    await client.invalidateQueries({ queryKey: settingsQuery.queryKey });
+    if (missing.value.length > 0) {
+      byHand.value = true;
+    }
   },
 });
 
@@ -41,32 +49,34 @@ const errorMessage = (error: unknown): string =>
 
 const importError = computed(() => (imported.error.value ? errorMessage(imported.error.value) : undefined));
 
-/**
- * What the import could not bring over, in the user's words. Read from the settings as they are *after* the import
- * rather than from its counts: the point is what is still missing, not what was attempted.
- */
-const missingAfterImport = computed(() => {
+/** What setup still needs, in the user's words. */
+const missing = computed(() => {
   const current = settings.data.value;
-  if (!current || !imported.data.value) {
+  if (!current) {
     return [];
   }
-  const missing: string[] = [];
+  const names: string[] = [];
   if (!current.folders) {
-    missing.push("folders");
+    names.push("your folders");
   }
   if (!current.discogsConnected) {
-    missing.push("Discogs connection");
+    names.push("your Discogs account");
   }
-  if (!current.soulseekReady) {
-    missing.push("Soulseek account");
+  // A server cannot run the built-in engine, so an account saved for it does not count there.
+  if (!current.soulseekReady || (!inShell() && current.engine.kind === "bundled")) {
+    names.push(inShell() ? "your Soulseek account" : "your slskd");
   }
-  return missing;
+  return names;
 });
+const missingText = computed(() => new Intl.ListFormat("en").format(missing.value));
 
-const ready = computed(() => {
-  const current = settings.data.value;
-  return Boolean(current?.folders && current.discogsConnected && current.soulseekReady);
-});
+/** A finished install only lands here when its settings could not be read: once they can, it has no business staying. */
+const retry = async () => {
+  const { data } = await settings.refetch();
+  if (data?.onboardingDone) {
+    await router.replace(listLink("library"));
+  }
+};
 
 const finish = useSettingsMutation(() => commands.finishOnboarding());
 
@@ -85,14 +95,10 @@ const done = () => {
       eyebrow="Welcome"
       title="Set up darksoulseek"
       title-id="setup-title"
-      description="Connect the folders and accounts the app needs. Everything can be changed later in Settings."
+      :description="`Three things are needed: your folders, a Discogs account and ${inShell() ? 'a Soulseek account' : 'your own slskd'}. The rest is optional, and you can change everything later in Settings.`"
     />
-    <UiSkeleton v-if="settings.isPending.value" shape="text" :lines="6" />
-    <UiLoadError
-      v-else-if="!settings.data.value"
-      title="Could not read the settings"
-      @retry="settings.refetch()"
-    />
+    <UiSkeleton v-if="settings.isPending.value || legacy.isPending.value" shape="text" :lines="6" />
+    <UiLoadError v-else-if="!settings.data.value" title="Could not read the settings" @retry="retry" />
     <template v-else>
       <!--
         Today's app left a database here: the import supplies the folders, the accounts and the collection, so setup
@@ -107,7 +113,10 @@ const done = () => {
           is new.
         </p>
         <p v-if="importError" role="alert">{{ importError }}</p>
-        <div>
+        <div class="actions">
+          <UiButton v-if="!byHand && !imported.isSuccess.value" @click="byHand = true"
+            >Set up by hand</UiButton
+          >
           <UiButton
             variant="primary"
             :busy="imported.isPending.value"
@@ -133,31 +142,42 @@ const done = () => {
             {{ imported.data.value.secrets.length }} accounts.
           </p>
           <!-- Only what the old app could not supply is worth the user's attention. -->
-          <p v-if="missingAfterImport.length > 0" role="alert">
-            The old app had no {{ missingAfterImport.join(", ") }}. Set
-            {{ missingAfterImport.length === 1 ? "it" : "them" }} in Settings after finishing.
+          <p v-if="missing.length > 0" role="alert">
+            Still needed: {{ missingText }}. Add what is missing below.
           </p>
-          <div>
-            <UiButton variant="primary" :busy="finish.isPending.value" @click="done"> Finish setup </UiButton>
-          </div>
+          <template v-if="!byHand">
+            <p v-if="finish.message()" role="alert">{{ finish.message() }}</p>
+            <div class="actions">
+              <UiButton variant="primary" :busy="finish.isPending.value" @click="done">Finish setup</UiButton>
+            </div>
+          </template>
         </template>
       </section>
-      <!-- Nothing to import: ask for the folders and accounts by hand, as a first install does. -->
-      <template v-else>
+      <!-- Nothing to import, or not everything came over: ask for the folders and accounts by hand. -->
+      <template v-if="!legacy.data.value?.found || byHand">
         <FoldersSection :saved="settings.data.value.folders" />
         <DiscogsSection
           :connected="settings.data.value.discogsConnected"
           :username="settings.data.value.discogsUsername"
         />
         <SoulseekSection :settings="settings.data.value" />
-        <PreferencesSection :preferences="settings.data.value.preferences" />
+        <UiSettingsGroup>
+          <UiFaqItem question="Quality and automation" tag="Optional">
+            <PreferencesSection :preferences="settings.data.value.preferences" />
+          </UiFaqItem>
+        </UiSettingsGroup>
         <section class="section" aria-labelledby="finish-title">
           <h2 id="finish-title">Finish</h2>
-          <p v-if="!ready">Save the folders, connect Discogs and set up Soulseek to continue.</p>
+          <p v-if="missing.length > 0">Still needed: {{ missingText }}.</p>
           <p v-else>Finishing starts a full sync of your Discogs collection and wantlist.</p>
           <p v-if="finish.message()" role="alert">{{ finish.message() }}</p>
-          <div>
-            <UiButton variant="primary" :disabled="!ready" :busy="finish.isPending.value" @click="done">
+          <div class="actions">
+            <UiButton
+              variant="primary"
+              :disabled="missing.length > 0"
+              :busy="finish.isPending.value"
+              @click="done"
+            >
               Finish setup
             </UiButton>
           </div>
@@ -170,6 +190,7 @@ const done = () => {
 <style scoped>
 .setup {
   display: grid;
+  align-content: start;
   outline: none;
   gap: var(--space-2xl);
   max-width: 640px;
@@ -181,5 +202,12 @@ const done = () => {
 .section {
   display: grid;
   gap: var(--space-md);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-sm);
 }
 </style>

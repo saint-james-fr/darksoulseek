@@ -5,7 +5,7 @@ import { createWebHashHistory } from "vue-router";
 import AccountSetupView from "./app/AccountSetupView.vue";
 import App from "./app/App.vue";
 import LoginView from "./app/LoginView.vue";
-import { authStatus, inBrowser, signedIn } from "./app/auth";
+import { authStatus, endSession, inBrowser, signedIn } from "./app/auth";
 import { bridgeNotices } from "./app/notices";
 import { registerPwa } from "./app/pwa";
 import { createQueryClient } from "./app/queries";
@@ -42,9 +42,7 @@ if (inBrowser() && !(await signedIn())) {
     },
   });
 } else {
-  window.addEventListener("session-expired", () => {
-    window.location.reload();
-  });
+  window.addEventListener("session-expired", endSession);
   const { queryClient, router } = mount();
   // Listening before the first query runs, so no change between that fetch and the listener goes unseen. The router
   // is passed in because the menu asks for a page through this same notice stream.

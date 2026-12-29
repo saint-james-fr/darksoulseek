@@ -45,7 +45,7 @@ path on either side breaks filing silently.
    ```sh
    docker compose run --rm darksoulseek passwd --data-dir /data --username <name>
    ```
-   and the app opens signed-in normally. Change credentials later in **Settings → Danger zone → Profile** (current
+   and the app opens signed-in normally. Change credentials later in **Settings → Profile** (current
    password required; every other session is signed out).
 4. Open `http://127.0.0.1:6767` (or the host's URL), sign in (or `admin`/`admin` on a brand-new store), and finish
    onboarding **with the container paths**: folders `/library`, `/downloads`, `/incomplete`; the Discogs token; the
@@ -169,7 +169,7 @@ again, which the timer leaves alone until `SOULSEEK_IMAGE` names a registry tag.
 **Credentials:** a fresh store is started with `--bootstrap-admin`, so the first sign-in is **admin/admin** (only
 when no account exists). The browser then shows **Set up your account** and the daemon refuses every API command
 except the setup ones until you choose your own username and password. Change them later in
-**Settings → Danger zone → Profile**.
+**Settings → Profile**.
 
 **Install as an app:** the manifest/service worker need a secure context. Use the HTTPS tailnet URL (or localhost);
 a plain-HTTP LAN name is deliberately not registered.
