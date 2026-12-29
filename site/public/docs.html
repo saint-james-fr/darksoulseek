@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>darksoulseek docs: install, hunt, maintain</title>
+<meta name="description" content="How to install darksoulseek on macOS, Windows or a Linux server, connect Discogs and Soulseek, set your quality rules, and fix what goes wrong.">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#d9ceb6">
+<link rel="canonical" href="https://darksoulseek.maxencerobinet.fr/docs.html">
+<link rel="alternate" type="text/markdown" href="https://darksoulseek.maxencerobinet.fr/llms.txt" title="llms.txt">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="darksoulseek">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://darksoulseek.maxencerobinet.fr/docs.html">
+<meta property="og:title" content="darksoulseek docs: install, hunt, maintain">
+<meta property="og:description" content="How to install darksoulseek on macOS, Windows or a Linux server, connect Discogs and Soulseek, set your quality rules, and fix what goes wrong.">
+<meta property="og:image" content="https://darksoulseek.maxencerobinet.fr/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="darksoulseek: a sword in blue ASCII flames on a black page.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="darksoulseek docs: install, hunt, maintain">
+<meta name="twitter:description" content="How to install darksoulseek on macOS, Windows or a Linux server, connect Discogs and Soulseek, set your quality rules, and fix what goes wrong.">
+<meta name="twitter:image" content="https://darksoulseek.maxencerobinet.fr/img/og.png">
+<meta name="twitter:image:alt" content="darksoulseek: a sword in blue ASCII flames on a black page.">
+<link rel="icon" href="img/icon.png">
+<link rel="preload" href="fonts/jacquard-24.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://darksoulseek.maxencerobinet.fr/docs.html#article",
+      "headline": "How to use darksoulseek",
+      "description": "How to install darksoulseek on macOS, Windows or a Linux server, connect Discogs and Soulseek, set your quality rules, and fix what goes wrong.",
+      "url": "https://darksoulseek.maxencerobinet.fr/docs.html",
+      "mainEntityOfPage": "https://darksoulseek.maxencerobinet.fr/docs.html",
+      "inLanguage": "en",
+      "isPartOf": { "@id": "https://darksoulseek.maxencerobinet.fr/#website" },
+      "author": { "@type": "Organization", "name": "darksoulseek", "url": "https://darksoulseek.maxencerobinet.fr/" },
+      "publisher": { "@type": "Organization", "name": "darksoulseek", "url": "https://darksoulseek.maxencerobinet.fr/" }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "darksoulseek", "item": "https://darksoulseek.maxencerobinet.fr/" },
+        { "@type": "ListItem", "position": 2, "name": "Docs", "item": "https://darksoulseek.maxencerobinet.fr/docs.html" }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body class="vellum">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top docs-top">
+  <a class="mark" href="./">darksoulseek</a>
+  <nav aria-label="Main">
+    <a href="demo/">Demo</a>
+    <a href="./#install" class="wide">Install</a>
+    <a href="docs.html" aria-current="page">Docs</a>
+    <a href="https://github.com/saint-james-fr/discogs_slskd">GitHub</a>
+  </nav>
+</header>
+
+<div class="docs">
+<nav class="toc" aria-label="On this page">
+  <a href="#desktop">Desktop</a>
+  <a href="#first-run">First run</a>
+  <a href="#hunting">Hunting</a>
+  <a href="#quality">Quality rules</a>
+  <a href="#retries">Waits and retries</a>
+  <a href="#needs-you">Needs you</a>
+  <a href="#auto">Auto</a>
+  <a href="#library">Library upkeep</a>
+  <a href="#server">Server</a>
+  <a href="#data">Data and backups</a>
+  <a href="#trouble">Troubleshooting</a>
+</nav>
+
+<main id="main">
+<article>
+<h1>How to use it</h1>
+<p>This page covers version {{VERSION}}. You need a <a href="https://www.discogs.com/">Discogs</a> account with some records in it, a Soulseek username, and a folder for the music. To look around first, <a href="demo/">open the demo</a>: same screens, made-up records, nothing to install.</p>
+
+<h2 id="desktop">Desktop</h2>
+<div class="scroll"><table>
+<tr><th>Computer</th><th>File</th></tr>
+<tr><td>macOS 11 or later, Apple silicon</td><td><a href="https://github.com/saint-james-fr/discogs_slskd/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_aarch64.dmg">darksoulseek_{{VERSION}}_aarch64.dmg</a></td></tr>
+<tr><td>macOS 11 or later, Intel</td><td><a href="https://github.com/saint-james-fr/discogs_slskd/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_x64.dmg">darksoulseek_{{VERSION}}_x64.dmg</a></td></tr>
+<tr><td>Windows 10 or 11, one user</td><td><a href="https://github.com/saint-james-fr/discogs_slskd/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_x64-setup.exe">darksoulseek_{{VERSION}}_x64-setup.exe</a></td></tr>
+<tr><td>Windows 10 or 11, whole machine</td><td><a href="https://github.com/saint-james-fr/discogs_slskd/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_x64_en-US.msi">darksoulseek_{{VERSION}}_x64_en-US.msi</a></td></tr>
+</table></div>
+<p>The app includes slskd, which speaks to Soulseek, and FFmpeg, which handles artwork. If you already run slskd, point the app at it in <b>Settings → Soulseek</b>.</p>
+
+<h3 id="first-launch">Opening it the first time</h3>
+<p>The builds are not signed, so your system asks for confirmation once.</p>
+<ul>
+<li><b>macOS:</b> right-click the app and choose <b>Open</b>. If macOS still refuses, run the command below.</li>
+<li><b>Windows:</b> in the SmartScreen window, choose <b>More info</b>, then <b>Run anyway</b>.</li>
+</ul>
+<pre class="code"><code>xattr -dr com.apple.quarantine /Applications/darksoulseek.app</code></pre>
+<p>There is no automatic update. The Help page tells you when a new version is out. Download it and replace the app. Your library and settings stay.</p>
+
+<h2 id="first-run">First run</h2>
+<ol>
+<li><b>Folders.</b> Pick one for downloads, one for incomplete downloads, and one for the library. Albums are filed as <code>Artist - Album</code> inside the library.</li>
+<li><b>Discogs.</b> Paste a personal access token. You create it on Discogs under <b>Settings → Developers</b>.</li>
+<li><b>Soulseek.</b> Enter a username and password. Give the app its own account: if you sign in to the same one elsewhere, one of the two gets disconnected.</li>
+</ol>
+<p>The app then reads your whole collection from Discogs. It never writes back.</p>
+
+<h3 id="port">Open the port</h3>
+<p>Forward <b>TCP 50300</b> on your router to the machine that runs the app. While it is closed, other users cannot reach you: searches return fewer results and some transfers never start. <b>Settings → Connections</b> tests it from outside.</p>
+
+<h2 id="hunting">Hunting</h2>
+<p>Start a hunt on one record, on a filtered part of your collection, or let <a href="#auto">Auto</a> do it. Hunts run in the background and pick up where they stopped after a restart.</p>
+<p>Results are ranked in this order:</p>
+<ol>
+<li>Folders at or above your quality floor come before folders below it.</li>
+<li>More tracks from the Discogs tracklist wins.</li>
+<li>If two folders cover the same tracks, your format order decides.</li>
+<li>After that: the size check, the peer's record, name match, speed and queue.</li>
+</ol>
+<h3>Searching by hand</h3>
+<p>Use <b>Manual search</b> for another spelling, a catalog number or a compilation. Link what you find to a Discogs release and it is filed like the rest. If the app refuses a file because its name or length does not match, it says why. <b>Download anyway</b> skips that one check.</p>
+
+<h2 id="quality">Quality rules</h2>
+<p>Two settings under <b>Settings → Quality</b>:</p>
+<ul>
+<li><b>Format order.</b> WAV, FLAC, ALAC, MP3 320, Low MP3, then any other format. You can reorder it. MP3 320 also covers MP3s that average 220 kbps or more.</li>
+<li><b>Quality floor.</b> The lowest format the app may download by itself.</li>
+</ul>
+<p>A track that only turns up under the floor is not downloaded. The record shows under <b>Needs you → Under your floor</b>. Click <b>Take anyway</b> if you want that copy. To search for a better one, stop the hunt on the record page and start it again.</p>
+
+<h2 id="retries">Waits and retries</h2>
+<div class="scroll"><table>
+<tr><th>What happened</th><th>Next tries</th></tr>
+<tr><td>A search found nothing for a track</td><td>After 15 minutes, 1 hour, 3 hours, 12 hours, 24 hours, then every week</td></tr>
+<tr><td>A download failed or stalled</td><td>Another source first. Then after 30 minutes, 1 hour, 2 hours and 4 hours, up to 5 tries</td></tr>
+</table></div>
+<p>Quitting the app does not reset the waits. <b>Search now</b> and <b>Try now</b> skip them. After 3 empty searches the record also shows under <b>Needs you → No source</b>, and the searches go on.</p>
+
+<h2 id="needs-you">Needs you</h2>
+<p>This page lists the records that want a look from you, by reason.</p>
+<div class="scroll"><table>
+<tr><th>Lane</th><th>What it means</th></tr>
+<tr><td>Errored</td><td>A write failed in a way that trying again will not fix, such as a folder permission.</td></tr>
+<tr><td>Sources disagree</td><td>The best-sounding folder and the most complete one are different. Open the record, then <b>Sources</b>, and pick track by track.</td></tr>
+<tr><td>Incomplete tracklist</td><td>Part of the album is filed, the rest is missing and not downloading.</td></tr>
+<tr><td>Out of retries</td><td>Five download tries and one last search did not work.</td></tr>
+<tr><td>Search stopped</td><td>A search was cut off, for example because Soulseek disconnected.</td></tr>
+<tr><td>Under your floor</td><td>Only copies below your quality floor exist right now.</td></tr>
+<tr><td>Unverified match</td><td>The title only loosely matches, or the length is more than five seconds off. Auto never takes these.</td></tr>
+<tr><td>No source</td><td>Three or more searches found nothing. For information, the hunt continues.</td></tr>
+</table></div>
+
+<h2 id="auto">Auto</h2>
+<p>Auto has two switches, both off at first. <b>Hunt releases in the collection that nobody has hunted</b> does the searching. <b>Download the best source of a release that has sources</b> takes the best copy at or above your floor, with up to 8 records downloading at a time. You can hunt automatically and still download by hand.</p>
+<p>Limit it by genre, style, decade, first letter or search text, and choose the days and hours it may start work. Your wantlist is left out until you include it. Auto pauses when less than 50 GB is free or a folder cannot be read. Downloads you start by hand also wait for that space.</p>
+
+<h2 id="library">Library upkeep</h2>
+<p><b>Library → Maintenance</b> scans your filed music once and sorts what it finds: wrong names and tags, broken paths, missing files that are on disk after all, untracked files, orphan folders, extra files and duplicates. Fix one row, or a batch.</p>
+<ul>
+<li>Renames and deletes are recorded in <code>library-renames.tsv</code> and <code>library-deletes.tsv</code> in the data folder.</li>
+<li>A bulk change does only what the saved report lists. It does not scan again first.</li>
+<li>Deleting is permanent. There is no undo.</li>
+</ul>
+<h3>Moving the library</h3>
+<p>Move the album folders yourself first. Then set the new path in <b>Settings → Folders</b> and save. The app rewrites every stored path. It does not move files.</p>
+
+<h2 id="server">Server</h2>
+<p>The server runs the same app without a window. You use it from a browser. The image is for linux/amd64 and runs beside an slskd container.</p>
+<ol>
+<li>Create the folders. The user the containers run as must own them.</li>
+</ol>
+<pre class="code"><code>mkdir darksoulseek &amp;&amp; cd darksoulseek
+mkdir -p config library downloads incomplete slskd
+sudo chown -R 1000:1000 config library downloads incomplete slskd</code></pre>
+<ol start="2">
+<li>Get the compose file and set the image.</li>
+</ol>
+<pre class="code"><code>curl -fsSLo compose.yml https://raw.githubusercontent.com/saint-james-fr/discogs_slskd/v{{VERSION}}/deploy/compose.yml
+sed -i 's#ghcr.io/OWNER/darksoulseek:latest#ghcr.io/saint-james-fr/darksoulseek:{{VERSION}}#' compose.yml</code></pre>
+<ol start="3">
+<li>Create <code>.env</code> with your Soulseek account and a random key, and keep it private.</li>
+</ol>
+<pre class="code"><code>printf 'SLSKD_USER=%s\nSLSKD_PASS=%s\nSLSKD_API_KEY=%s\n' 'your-user' 'your-password' "$(openssl rand -hex 24)" &gt; .env
+chmod 600 .env</code></pre>
+<ol start="4">
+<li>Start it, then open <code>http://127.0.0.1:6767</code> on that machine.</li>
+</ol>
+<pre class="code"><code>docker compose up -d</code></pre>
+<p>On an empty install the first sign-in is <code>admin</code> / <code>admin</code>, and the app makes you replace it at once. In the setup screen, use the container paths <code>/library</code>, <code>/downloads</code> and <code>/incomplete</code>, the engine address <code>http://slskd:5030</code>, and the key from <code>.env</code>. Forward TCP 50300 to this machine.</p>
+<h3 id="agent">With a coding agent</h3>
+<p>An agent with a shell on your server, such as Claude Code or Cursor, can follow the steps above. Give it this:</p>
+<pre class="code"><code>Install darksoulseek on this server with Docker.
+Follow https://darksoulseek.maxencerobinet.fr/docs.html#server
+I will fill in .env myself, so don't ask for my passwords.
+When it runs, show me what "darksoulseekd doctor" says.</code></pre>
+<p>These commands tell you, or the agent, how the server is doing: what it holds, whether its data is sound, and whether it answers.</p>
+<pre class="code"><code>docker exec darksoulseek darksoulseekd status --data-dir /data
+docker exec darksoulseek darksoulseekd doctor --data-dir /data
+docker exec darksoulseek darksoulseekd health --data-dir /data</code></pre>
+<p>The command line looks after the server. Hunting and downloading are done in the browser.</p>
+<h3>Reaching it from other devices</h3>
+<p>The server has no HTTPS of its own and the compose file only opens it to the machine itself. Put a proxy with HTTPS in front, such as Caddy, nginx or Traefik, before you use it over a network. Over HTTPS you can also install it on a phone from the browser's share menu.</p>
+<h3>Upgrading</h3>
+<p>Change the version in <code>compose.yml</code>, then:</p>
+<pre class="code"><code>docker compose pull &amp;&amp; docker compose up -d</code></pre>
+<p>The database is backed up before its format changes. To go back, use the previous version and restore that backup. The <a href="https://github.com/saint-james-fr/discogs_slskd/blob/develop/deploy/README.md">deploy guide</a> has the details on proxies, logs and rollback.</p>
+
+<h2 id="data">Data and backups</h2>
+<ul>
+<li><b>macOS:</b> <code>~/Library/Application Support/com.darksoulseek.rebuild/</code>. On Windows, the matching app-data folder. Quit the app and copy that folder.</li>
+<li><b>Server:</b> the <code>config</code> folder. This command writes a consistent copy while it runs:</li>
+</ul>
+<pre class="code"><code>docker exec darksoulseek darksoulseekd backup --data-dir /data</code></pre>
+<p>On the desktop, your Discogs token and Soulseek password are in the system keychain, so a restored copy may ask for them again. On a server they are in <code>secrets.json</code>, readable only by its owner, and are never sent to the browser.</p>
+<p>The app contacts Discogs, Soulseek, GitHub to check for a new version, and ifconfig.co to test your port. Nothing else.</p>
+
+<h2 id="trouble">Troubleshooting</h2>
+<h3>Searches find little or nothing</h3>
+<p>Check the port in <b>Settings → Connections</b>. A closed port is the usual cause.</p>
+<h3>Automation stopped by itself</h3>
+<p>Look at the Auto page for the reason. It pauses when a drive is unplugged or less than 50 GB is free, and starts again when that is fixed.</p>
+<h3>Soulseek keeps disconnecting</h3>
+<p>Another client is probably using the same account. Give darksoulseek its own.</p>
+<h3>Server: “permission denied” on the first write</h3>
+<p>The user the container runs as does not own the mounted folder. Run the <code>chown</code> from the setup again.</p>
+<h3>Server: downloads finish but are not filed</h3>
+<p>darksoulseek and slskd must see the downloads at the same path. Mount the same host folder at <code>/downloads</code> in both.</p>
+<h3>Something else looks stuck</h3>
+<p><b>Settings → Diagnostics</b> runs health checks and saves a bundle. Attach it to a <a href="https://github.com/saint-james-fr/discogs_slskd/issues">bug report</a>.</p>
+</article>
+</main>
+</div>
+<footer class="ink">
+  <a class="mark" href="./">darksoulseek</a>
+  <p>Something wrong or missing here? <a href="https://github.com/saint-james-fr/discogs_slskd/issues">Open an issue</a>.</p>
+</footer>
+</body>
+</html>
