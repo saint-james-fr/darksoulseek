@@ -351,7 +351,8 @@ jobs:
 
   container:
     name: server image
-    needs: [prepare, verify]
+    # Pushing :latest updates people's servers, so it waits for the apps: 2.2.2's image went out before them.
+    needs: [prepare, verify, desktop, daemon]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
