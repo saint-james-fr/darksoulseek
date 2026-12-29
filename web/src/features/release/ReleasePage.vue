@@ -761,7 +761,9 @@ const errors = computed(() =>
           beforeSkip.downloading ? "Skipped. The cancelled download will not restart." : "Skipped."
         }}</span>
         <UiButton
+          variant="plain"
           size="sm"
+          class="max-shell:min-h-(--size-tap)"
           aria-describedby="skip-note"
           :busy="undoSkip.isPending.value"
           @click="undoSkip.mutate(beforeSkip)"
