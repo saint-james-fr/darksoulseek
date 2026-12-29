@@ -229,11 +229,8 @@ const filteredEntries = computed(() => {
 .help {
   --help-logo: 56px;
 
-  /* ponytail: 48px between major blocks; add --space-4xl if reused elsewhere */
-  --help-section-gap: 48px;
-
   display: grid;
-  gap: var(--help-section-gap);
+  gap: var(--space-3xl);
   align-content: start;
 }
 
@@ -265,7 +262,7 @@ const filteredEntries = computed(() => {
 .update-status,
 .update-detail {
   margin: 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
 }
@@ -301,8 +298,8 @@ const filteredEntries = computed(() => {
 
 .step-body {
   display: grid;
+  grid-template-rows: auto 1fr auto;
   gap: var(--space-sm);
-  align-content: start;
   height: 100%;
   padding: var(--space-lg);
   border: var(--border-hairline) solid var(--color-hairline);

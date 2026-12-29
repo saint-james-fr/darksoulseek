@@ -388,7 +388,7 @@ const error = computed(() => {
 .panel-note {
   max-width: 60ch;
   margin: 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
 }
@@ -408,7 +408,7 @@ const error = computed(() => {
 .stage-note,
 .window-line {
   margin: 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
 }
@@ -482,12 +482,6 @@ const error = computed(() => {
   .day {
     min-height: var(--size-tap);
     min-inline-size: var(--size-tap);
-  }
-}
-
-@media (width < 56.25rem) {
-  .hero {
-    padding: var(--space-md) var(--space-lg);
   }
 }
 </style>

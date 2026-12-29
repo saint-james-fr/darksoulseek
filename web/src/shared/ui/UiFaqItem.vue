@@ -81,6 +81,11 @@ defineProps<{
   .trigger {
     min-block-size: var(--size-tap);
   }
+
+  /* The question needs the line; the topic chips above already sort by topic. */
+  .tag {
+    display: none;
+  }
 }
 
 .answer {

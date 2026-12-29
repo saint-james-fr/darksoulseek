@@ -116,7 +116,7 @@ const enrichmentChart = computed((): { labels: string[]; datasets: StatsChartDat
       {
         label: "Releases",
         data: [info.withGenres, info.withCover, info.withDiscogs],
-        colors: [colors.info, colors.accent, colors.ok],
+        colors: [colors.accent, colors.accent, colors.accent],
       },
     ],
   };
@@ -266,6 +266,7 @@ const scopes = computed(() =>
           </p>
           <StatsChart
             type="bar"
+            horizontal
             chart-label="Enrichment coverage"
             :labels="enrichmentChart.labels"
             :datasets="enrichmentChart.datasets"
@@ -279,6 +280,7 @@ const scopes = computed(() =>
           <h2><UiIcon name="library" /> By status</h2>
           <StatsChart
             type="bar"
+            horizontal
             chart-label="Releases by status"
             :labels="funnelChart.labels"
             :datasets="funnelChart.datasets"
@@ -397,9 +399,6 @@ const scopes = computed(() =>
 
   /* A canvas has a 300px intrinsic width; the card must be allowed to be narrower than it. */
   min-width: 0;
-
-  /* One dashboard tile height (layout), so every row bottoms out on the same line. */
-  min-height: 376px;
   padding: var(--space-lg);
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);
@@ -408,7 +407,7 @@ const scopes = computed(() =>
 
 .section-note {
   margin: 0 0 var(--space-sm);
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
 }
@@ -450,7 +449,7 @@ const scopes = computed(() =>
 
 .note {
   margin: 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
 }
