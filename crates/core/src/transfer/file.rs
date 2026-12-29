@@ -16,7 +16,7 @@ use crate::volumes::{VolumeOffline, Volumes, folders_listable};
 const VOLUME_RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
-#[error("release {0:?} not found")]
+#[error("release {0} not found")]
 struct UnknownRelease(domain::ReleaseId);
 
 #[derive(Debug, thiserror::Error)]

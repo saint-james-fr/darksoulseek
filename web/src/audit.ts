@@ -28,7 +28,7 @@ import type {
   TrackRow,
 } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
-import { extraFixtures } from "./audit-fixtures";
+import { extraFixtures, internalFailures } from "./audit-fixtures";
 import "./shared/ui/tokens.css";
 
 /**
@@ -685,47 +685,48 @@ mockCommands({
       {
         id: "rollup",
         name: "Track counts",
-        detail: "110 releases disagree",
-        hint: "The counts and statuses in your library are out of date. Repairing recalculates them from each release's tracklist — nothing is downloaded, moved or deleted.",
+        detail: "110 releases show the wrong counts",
+        hint: "The track counts and statuses in your library are out of date. Recalculate counts reads each release's tracklist again. Nothing is downloaded, moved or deleted.",
         ok: false,
       },
       {
         id: "filed-tracks",
         name: "Filed tracks",
-        detail: "2 without a file id",
-        hint: "A filed track with no file is a half-written save: it cannot be opened or replaced.",
+        detail: "2 tracks are marked as in your library but have no file",
+        hint: "A track like this shows as in your library, but there is nothing to open. This cannot be fixed here: save a diagnostics bundle and report it.",
         ok: false,
       },
       {
         id: "stuck-hunts",
-        name: "no hunt with nothing missing",
-        detail: "0 releases hunting with nothing missing",
-        hint: "A hunt whose wanted tracks are all filed should have ended.",
-        ok: true,
+        name: "Hunts",
+        detail: "3 releases are still hunting with no track missing",
+        hint: "A hunt should end once every wanted track is filed. Your library is fine, but the hunt takes the place of another search. Stop it from the release page.",
+        ok: false,
       },
       {
         id: "stale-jobs",
-        name: "no abandoned running jobs",
-        detail: "0 running jobs past their lease",
-        hint: "A run past its lease is reclaimed by the queue.",
-        ok: true,
+        name: "Background jobs",
+        detail: "1 job stopped without finishing",
+        hint: "The app picks a stopped job up again on its own, and one is normal after a crash. If the number keeps growing, restart the app.",
+        ok: false,
       },
       {
         id: "job-payloads",
-        name: "job payloads are readable",
-        detail: "0 jobs failed on an unreadable payload",
-        hint: "A payload that cannot be decoded is a version mismatch.",
+        name: "Saved jobs",
+        detail: "0 jobs could not be read by this version",
+        hint: "A job the app cannot read does not run. Update the app. If this stays, save a diagnostics bundle and report it.",
         ok: true,
       },
     ],
   }),
   clearFailedJobs: () => 0,
   getJobs: () => ({
-    total: 8,
-    failed: 4,
+    total: 11,
+    failed: 7,
     running: 2,
     queued: 2,
     groups: [
+      ...internalFailures,
       {
         state: "failed",
         severity: "warning",

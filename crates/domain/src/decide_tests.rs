@@ -1,12 +1,13 @@
 use std::time::Duration;
 
 use super::*;
-use crate::ReleaseStatus;
 use crate::builder::ReleaseBuilder;
 use crate::input::{FetchedTrack, PickedFolder};
 use crate::release::{Catalog, TransferState};
 use crate::source::{FoundBy, Source, SourceFile};
+use crate::values::DiscogsId;
 use crate::values::{FileId, ReleaseId, Timestamp, TransferId};
+use crate::{DownloadBlocked, MatchProblem, ReleaseStatus};
 
 fn now_ctx() -> Context {
     Context {
@@ -942,6 +943,51 @@ fn each_filing_moves_last_filed_at_on_an_album_still_missing_tracks() {
         Some(Timestamp(200)),
         "an incomplete album keeps the time its newest file landed"
     );
+}
+
+#[test]
+fn a_rejected_command_names_values_the_way_a_person_reads_them() {
+    let a1 = || Position("A1".into());
+    let cases = [
+        (
+            Rejected::UnknownTrack(a1()),
+            "release has no track at position A1",
+        ),
+        (Rejected::TrackNotWanted(a1()), "track A1 is not wanted"),
+        (
+            Rejected::TrackTransferring(a1()),
+            "track A1 still has an active transfer",
+        ),
+        (
+            Rejected::DiscogsMismatch {
+                expected: DiscogsId(1),
+                got: DiscogsId(2),
+            },
+            "sync for Discogs release 2 sent to release linked to 1",
+        ),
+        (
+            Rejected::DuplicatePosition(a1()),
+            "tracklist has position A1 twice",
+        ),
+        (
+            Rejected::UnknownTransfer(TransferId("9f1c".into())),
+            "that transfer is no longer on this release",
+        ),
+        (
+            Rejected::NothingToDownload(DownloadBlocked::NoFileForTrack(a1())),
+            "cannot download: no source folder holds track A1",
+        ),
+        (
+            Rejected::NothingToDownload(DownloadBlocked::UnverifiedFile {
+                position: a1(),
+                problem: MatchProblem::Title,
+            }),
+            "cannot download: the file for track A1 is not a confident match (the name does not match the title)",
+        ),
+    ];
+    for (rejected, message) in cases {
+        assert_eq!(rejected.to_string(), message);
+    }
 }
 
 #[path = "decide_tests/folders.rs"]

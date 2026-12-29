@@ -13,9 +13,9 @@ const QUEUE: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WriterError {
-    #[error("the store writer has stopped")]
+    #[error("the database writer has stopped")]
     Stopped,
-    #[error("a store write panicked: {0}")]
+    #[error("a database write panicked: {0}")]
     Panicked(String),
 }
 

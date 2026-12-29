@@ -398,7 +398,7 @@ const confirmDeleteFiledTrack = (track: TrackRow) => {
     : "";
   const confirmed = window.confirm(
     `Permanently delete “${track.title}” from the library?\n\n${path}\n\n` +
-      `The file is unlinked and appended to library-deletes.tsv; there is no undo. The track stays on the release, missing.${hunting}`,
+      `The file is deleted from disk and noted in the deletion log; there is no undo. The track stays on the release, missing.${hunting}`,
   );
   if (confirmed) {
     deleteFiledTrack.mutate(track.position);
@@ -458,7 +458,7 @@ const confirmDeleteFiles = () => {
     : "";
   const confirmed = window.confirm(
     `Permanently delete ${String(filed)} ${filed === 1 ? "file" : "files"} of “${current.release.artist} — ${current.release.title}”?\n\n` +
-      `Folder: ${folder}\n\nThe files are unlinked and appended to library-deletes.tsv; there is no undo. ` +
+      `Folder: ${folder}\n\nThe files are deleted from disk and noted in the deletion log; there is no undo. ` +
       `The tracks stay on the release, missing.${hunting}`,
   );
   if (confirmed) {

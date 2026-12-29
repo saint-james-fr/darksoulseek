@@ -17,7 +17,7 @@ export type AuthStatus = { configured: boolean; username: string | null; default
 export const authStatus = async (): Promise<AuthStatus> => {
   const response = await fetch("/auth/status");
   if (!response.ok) {
-    throw new Error(`the daemon answered ${String(response.status)}`);
+    throw new Error(`The server answered with an error (${String(response.status)}). Try again.`);
   }
   return (await response.json()) as AuthStatus;
 };
@@ -35,7 +35,9 @@ export const signedIn = async (): Promise<boolean> => {
 /** The daemon's own sentence for a refusal, when it sent one. */
 const failure = async (response: Response): Promise<Error> => {
   const body = (await response.json().catch(() => ({}))) as { message?: string };
-  return new Error(body.message ?? `the daemon answered ${String(response.status)}`);
+  return new Error(
+    body.message ?? `The server answered with an error (${String(response.status)}). Try again.`,
+  );
 };
 
 /** What a login attempt did. */

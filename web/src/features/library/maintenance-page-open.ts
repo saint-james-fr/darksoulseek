@@ -53,7 +53,7 @@ export const openLibraryPathLog = async (
     const text = await commands.readLibraryPathLog(kind);
     const name = kind === "deletes" ? "library-deletes.tsv" : "library-renames.tsv";
     if (text === "") {
-      return `${name} is empty — nothing logged yet.`;
+      return kind === "deletes" ? "Nothing has been deleted yet." : "Nothing has been renamed yet.";
     }
     openTextBlob(text, "text/tab-separated-values;charset=utf-8", name);
     return undefined;

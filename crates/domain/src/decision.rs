@@ -181,17 +181,17 @@ pub enum History {
 /// A command that doesn't apply to this release. Nothing is written.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Rejected {
-    #[error("release has no track at position {0:?}")]
+    #[error("release has no track at position {0}")]
     UnknownTrack(Position),
     #[error("no wanted track is missing from the library")]
     NothingToHunt,
-    #[error("track {0:?} is not wanted")]
+    #[error("track {0} is not wanted")]
     TrackNotWanted(Position),
-    #[error("track {0:?} still has an active transfer")]
+    #[error("track {0} still has an active transfer")]
     TrackTransferring(Position),
-    #[error("sync for Discogs release {got:?} sent to release linked to {expected:?}")]
+    #[error("sync for Discogs release {got} sent to release linked to {expected}")]
     DiscogsMismatch { expected: DiscogsId, got: DiscogsId },
-    #[error("tracklist has position {0:?} twice")]
+    #[error("tracklist has position {0} twice")]
     DuplicatePosition(Position),
     #[error("tracklist has a track without a position")]
     BlankPosition,
@@ -199,7 +199,7 @@ pub enum Rejected {
     NothingToDownload(DownloadBlocked),
     #[error("the best source is below the quality floor")]
     BelowQualityFloor,
-    #[error("no transfer {0:?} on this release")]
+    #[error("that transfer is no longer on this release")]
     UnknownTransfer(TransferId),
     #[error("no download on this release is running")]
     NothingToCancel,
@@ -214,9 +214,9 @@ pub enum DownloadBlocked {
     NoSources,
     #[error("every wanted track is already filed or downloading")]
     NothingMissing,
-    #[error("no source folder holds track {0:?}")]
+    #[error("no source folder holds track {0}")]
     NoFileForTrack(Position),
-    #[error("the file for track {position:?} is not a confident match ({problem})")]
+    #[error("the file for track {position} is not a confident match ({problem})")]
     UnverifiedFile {
         position: Position,
         problem: MatchProblem,

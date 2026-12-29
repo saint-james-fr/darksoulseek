@@ -112,7 +112,7 @@ const plural = (count: number, one: string, many: string): string =>
     <UiSettingsGroup>
       <UiSettingsRow
         label="Maintenance"
-        description="Scan the filed library, fix rows lane by lane, apply bulk changes from the saved JSON."
+        description="Scan the library, fix findings tab by tab, then apply bulk changes from the saved report."
       >
         <RouterLink class="link-btn" :to="{ name: 'library-maintenance' }">
           <UiButton size="sm" variant="primary">Open Maintenance</UiButton>

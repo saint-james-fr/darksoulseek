@@ -61,7 +61,10 @@ const submit = async () => {
     error.value =
       outcome === "throttled" ? "Too many attempts. Wait a few minutes." : "Wrong name or password.";
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : "The daemon did not answer.";
+    error.value =
+      failure instanceof Error
+        ? failure.message
+        : "The server did not answer. Check that darksoulseek is running, then try again.";
   } finally {
     busy.value = false;
   }
@@ -75,7 +78,7 @@ const submit = async () => {
         <img class="logo" src="/logo.png" alt="" width="44" height="44" />
         <h1>Dark Soulseek</h1>
         <p class="lede">
-          {{ mode === "signup" ? "Create the account for this daemon." : "Sign in to this daemon." }}
+          {{ mode === "signup" ? "Create the account for this server." : "Sign in to this server." }}
         </p>
       </div>
       <UiTextField v-model="username" label="Username" autocomplete="username" />

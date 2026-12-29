@@ -75,7 +75,7 @@ export const runSelectedNameActions = (args: {
   }
   if (args.kind === "rename") {
     const ok = window.confirm(
-      `Rename ${maintenanceFilesLabel(targets.length)} to their Discogs titles?\n\nMoves are logged in library-renames.tsv.`,
+      `Rename ${maintenanceFilesLabel(targets.length)} to their Discogs titles?\n\nEach rename is noted in the rename log.`,
     );
     if (!ok) {
       return;
@@ -158,7 +158,7 @@ export const runSelectedUntrackedActions = (args: {
   if (
     targets.length === 0 ||
     !window.confirm(
-      `Delete ${String(targets.length)} untracked file(s)?\n\nPaths are appended to library-deletes.tsv.`,
+      `Delete ${String(targets.length)} untracked file(s)?\n\nEach deletion is noted in the deletion log.`,
     )
   ) {
     return;

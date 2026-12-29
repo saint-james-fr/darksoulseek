@@ -15,7 +15,7 @@ use crate::store::StoreError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum TracklistError {
-    #[error("release {0:?} not found")]
+    #[error("release {0} not found")]
     UnknownRelease(ReleaseId),
     #[error("the release is not linked to a Discogs pressing")]
     NotLinked,

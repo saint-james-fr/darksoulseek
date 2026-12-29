@@ -68,7 +68,10 @@ const save = async () => {
         ? "The current password is wrong."
         : "Pick a username and a password (neither can be empty).";
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : "The daemon did not answer.";
+    error.value =
+      failure instanceof Error
+        ? failure.message
+        : "The server did not answer. Check that darksoulseek is running, then try again.";
   } finally {
     busy.value = false;
   }
@@ -80,12 +83,12 @@ const save = async () => {
     <header class="section-head">
       <h2 id="profile-title">Profile</h2>
       <p class="section-note">
-        The one account used to sign in to this daemon. Changing it signs out every other browser.
+        The one account used to sign in to this server. Changing it signs out every other browser.
       </p>
     </header>
 
     <UiSettingsGroup>
-      <UiSettingsRow label="Signed in as" description="The id this daemon asks for on the login page.">
+      <UiSettingsRow label="Signed in as" description="The name you type on the sign-in page.">
         <code class="account-id">{{ accountId }}</code>
       </UiSettingsRow>
 

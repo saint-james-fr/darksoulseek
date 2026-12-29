@@ -21,7 +21,7 @@ use crate::store::StoreError;
 pub enum HandleError {
     #[error(transparent)]
     Rejected(#[from] Rejected),
-    #[error("no release {0:?}")]
+    #[error("release {0} not found")]
     UnknownRelease(ReleaseId),
     #[error(transparent)]
     Store(#[from] StoreError),

@@ -5,7 +5,7 @@ import { computed } from "vue";
 import { appInfoQuery, releaseKeys } from "@/app/queries";
 import { commands, errorMessage } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
-import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
@@ -51,7 +51,7 @@ const repair = useMutation({
   },
 });
 
-/** The result names the part a user sees: a repair can relabel rows, not only fix invisible counts. */
+/** The result names the part a user sees: recalculating can relabel rows, not only fix invisible counts. */
 const repairLine = computed(() => {
   const repaired = repair.data.value;
   if (repaired === undefined) {
@@ -60,8 +60,8 @@ const repairLine = computed(() => {
   const releases = repaired.releases.toLocaleString();
   const noun = repaired.releases === 1 ? "release" : "releases";
   return repaired.statuses === 0
-    ? `Repaired ${releases} ${noun}.`
-    : `Repaired ${releases} ${noun} — ${repaired.statuses.toLocaleString()} changed status.`;
+    ? `Recalculated counts for ${releases} ${noun}.`
+    : `Recalculated counts for ${releases} ${noun} — ${repaired.statuses.toLocaleString()} changed status.`;
 });
 
 const repairError = computed(() => {
@@ -91,19 +91,18 @@ const repairError = computed(() => {
     </UiSettingsGroup>
 
     <UiSkeleton v-if="diagnostics.isPending.value" shape="text" :lines="4" />
-    <UiEmptyState
+    <UiLoadError
       v-else-if="diagnostics.isError.value"
-      icon="alert"
-      role="alert"
-      title="Could not read the store"
-      body="That is itself worth reporting: restart the app and save a bundle."
+      title="Could not run the checks"
+      body="Try again. If it keeps failing, restart the app, then save a diagnostics bundle below and report it."
+      @retry="diagnostics.refetch()"
     />
 
     <template v-if="view">
       <UiSettingsGroup
         title="Checks"
         title-id="checks-title"
-        description="Integrity checks run against your database, folders, and background services."
+        description="Looks for problems in what the app has saved about your library and its background jobs."
       >
         <!-- The verdict counts the failing checks instead of hinting at them, and sits on the group it judges. -->
         <template #header>
@@ -117,7 +116,7 @@ const repairError = computed(() => {
               <div class="check-line">
                 <UiPill :tone="check.ok ? 'ok' : 'bad'">{{ check.ok ? "OK" : "Attention" }}</UiPill>
                 <span class="check-name">{{ check.name }}</span>
-                <span class="check-detail">{{ check.detail }}</span>
+                <span v-if="!check.ok" class="check-detail">{{ check.detail }}</span>
                 <!-- The one action a failing check has, on the row it belongs to and at its trailing edge. -->
                 <UiButton
                   v-if="!check.ok && check.id === 'rollup'"
@@ -127,7 +126,7 @@ const repairError = computed(() => {
                   :busy="repair.isPending.value"
                   @click="repair.mutate()"
                 >
-                  Repair rollups
+                  Recalculate counts
                 </UiButton>
               </div>
               <!-- A failing check says what it means and what can be done, instead of leaving the reader stuck. -->

@@ -46,7 +46,7 @@ it("creates the first account, with confirmation", async () => {
   const signedIn = vi.fn();
   render(LoginView, { props: { onSignedIn: signedIn } });
 
-  expect(await screen.findByText("Create the account for this daemon.")).toBeTruthy();
+  expect(await screen.findByText("Create the account for this server.")).toBeTruthy();
   await userEvent.type(screen.getByLabelText("Password"), "admin");
   await userEvent.type(screen.getByLabelText("Confirm password"), "admin");
   await userEvent.click(screen.getByRole("button", { name: "Create account" }));

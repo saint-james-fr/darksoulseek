@@ -13,9 +13,9 @@ pub enum LibraryError {
     Io(#[from] io::Error),
     #[error("folders are not configured")]
     NoFolders,
-    #[error("release {0:?} not found")]
+    #[error("release {0} not found")]
     UnknownRelease(domain::ReleaseId),
-    #[error("track {0:?} not found on release")]
+    #[error("track {0} not found on release")]
     UnknownTrack(domain::Position),
     /// Row S2's download half: the bytes that arrived contradict the quality they claim, so the file is not filed.
     #[error("the downloaded file is too small for the length it claims")]

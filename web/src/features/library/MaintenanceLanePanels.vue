@@ -163,14 +163,16 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
 
   <template v-if="lane === 'broken'">
     <div :class="LANE_HEAD">
-      <h2 id="broken-title">Broken filed paths</h2>
-      <p :class="NOTE">The store points at a path that is missing or unreadable on disk.</p>
+      <h2 id="broken-title">Broken files</h2>
+      <p :class="NOTE">
+        These tracks are marked as in your library, but their file is missing or cannot be read.
+      </p>
     </div>
     <UiEmptyState
       v-if="page.brokenRows.value.length === 0"
       icon="check"
-      title="No broken paths"
-      body="Every filed path in this scan is readable on disk."
+      title="No broken files"
+      body="Every filed track in this scan has a file that can be read."
     />
     <div v-if="page.brokenRows.value.length > 0" :class="[ROW_HEAD, PICK_COVER_HEAD]">
       <span class="pick flex justify-center">
@@ -549,9 +551,9 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
     <div :class="LANE_HEAD">
       <h2 id="plan-title">Bulk plan</h2>
       <p :class="NOTE">
-        Bulk reads the <strong>saved scan JSON</strong> from your last library scan. It retags or deletes only
-        what that file lists; rescue, dupes, and orphans stay on their own tabs. Apply updates the catalog and
-        this session’s counts — it does not rewrite the report until you <strong>Scan again</strong>.
+        Bulk changes come from the report of your last library scan. They retag or delete only what that
+        report lists; rescue, dupes, and orphans stay on their own tabs. Apply updates the library and this
+        session’s counts — the report stays as it was until you <strong>Scan again</strong>.
       </p>
     </div>
     <UiSettingsGroup>
@@ -587,8 +589,8 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         label="Clear broken references"
         :description="
           page.bulkStaleClears.value > 0
-            ? `${String(page.bulkStaleClears.value)} ghost or unreadable filed paths in this report`
-            : 'No broken filed paths in this report.'
+            ? `Missing or unreadable files in this report: ${String(page.bulkStaleClears.value)}`
+            : 'No broken files in this report.'
         "
       >
         <UiCheckbox

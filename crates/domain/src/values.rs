@@ -1,3 +1,4 @@
+use std::fmt;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,18 @@ impl Timestamp {
         Self(self.0.saturating_add(millis))
     }
 }
+
+/// How a person reads these values: the value itself, never the Rust type around it.
+macro_rules! display_value {
+    ($($name:ty),+) => {$(
+        impl fmt::Display for $name {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.fmt(formatter)
+            }
+        }
+    )+};
+}
+display_value!(ReleaseId, DiscogsId, Position, TransferId);
 
 impl From<&str> for Position {
     fn from(value: &str) -> Self {

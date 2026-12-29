@@ -4,7 +4,7 @@
  * the release's own memory of a track that did not arrive.
  */
 import type { JobFailureDto } from "@/shared/ipc";
-import { jobKindLabel, jobOriginLabel } from "@/shared/job-text";
+import { jobKindLabel, jobOriginLabel, jobReason } from "@/shared/job-text";
 import UiPill from "@/shared/ui/UiPill.vue";
 
 const { failures } = defineProps<{ failures: readonly JobFailureDto[] }>();
@@ -36,7 +36,11 @@ const when = (at: number | null): string =>
           <span class="kind">{{ jobKindLabel(failure.kind) }}</span>
           <span class="meta">{{ jobOriginLabel(failure.origin) }} · attempt {{ failure.attempts }}</span>
         </div>
-        <p class="reason" :title="failure.reason">{{ failure.reason }}</p>
+        <p class="reason">{{ jobReason(failure.reason).summary }}</p>
+        <details v-if="jobReason(failure.reason).detail" class="detail">
+          <summary class="max-shell:py-md">{{ jobReason(failure.reason).detailLabel }}</summary>
+          <pre class="reason">{{ jobReason(failure.reason).detail }}</pre>
+        </details>
       </li>
     </ul>
   </section>
@@ -113,5 +117,15 @@ const when = (at: number | null): string =>
   line-height: var(--line-height-callout);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.detail {
+  color: var(--color-fg-3);
+  font-size: var(--font-size-caption);
+}
+
+.detail summary {
+  width: fit-content;
+  cursor: pointer;
 }
 </style>

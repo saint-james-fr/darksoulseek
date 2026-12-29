@@ -96,6 +96,77 @@ fn a_hunt_with_nothing_missing_is_caught() {
     assert!(!stuck.ok, "{:?}", report.checks);
 }
 
+/// A store with `count` releases wrong in every way the doctor looks for. The schema refuses some of these, which is
+/// the point: the checks are for a store something else wrote.
+fn broken_store(count: i64) -> Connection {
+    let conn = open_in_memory().unwrap();
+    conn.execute_batch("PRAGMA ignore_check_constraints = ON")
+        .unwrap();
+    for id in 1..=count {
+        let release = ReleaseBuilder::new(ReleaseId(id))
+            .tracks(&["1"])
+            .filed("1", domain::FileId(id))
+            .build()
+            .unwrap();
+        save_release(&conn, None, &release).unwrap();
+        conn.execute_batch(&format!(
+            "UPDATE releases SET filed_count = 5, hunt = 'hunting', hunting_since = 1 WHERE id = {id};
+             UPDATE tracks SET filed_file_id = NULL WHERE release_id = {id};
+             INSERT INTO jobs (kind, payload, origin, priority, slot_group, state, run_after, lease_until,
+                               max_attempts, last_error)
+             VALUES ('cover_art', '{{}}', 'user', 0, 'x', 'running', 0, 0, 1, NULL),
+                    ('cover_art', '{{}}', 'user', 0, 'x', 'failed', 0, NULL, 1, 'unreadable payload: x');"
+        ))
+        .unwrap();
+    }
+    conn
+}
+
+#[test]
+fn each_check_reads_right_for_none_one_and_several() {
+    let cases = [
+        (
+            0,
+            [
+                "0 releases show the wrong counts",
+                "0 tracks are marked as in your library but have no file",
+                "0 releases are still hunting with no track missing",
+                "0 jobs stopped without finishing",
+                "0 jobs could not be read by this version",
+            ],
+        ),
+        (
+            1,
+            [
+                "1 release shows the wrong counts",
+                "1 track is marked as in your library but has no file",
+                "1 release is still hunting with no track missing",
+                "1 job stopped without finishing",
+                "1 job could not be read by this version",
+            ],
+        ),
+        (
+            2,
+            [
+                "2 releases show the wrong counts",
+                "2 tracks are marked as in your library but have no file",
+                "2 releases are still hunting with no track missing",
+                "2 jobs stopped without finishing",
+                "2 jobs could not be read by this version",
+            ],
+        ),
+    ];
+    for (count, expected) in cases {
+        let details: Vec<String> = health(&broken_store(count))
+            .unwrap()
+            .checks
+            .into_iter()
+            .map(|check| check.detail)
+            .collect();
+        assert_eq!(details, expected, "{count} of each");
+    }
+}
+
 #[test]
 fn log_excerpt() {
     let dir = temp_dir();

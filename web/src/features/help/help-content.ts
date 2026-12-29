@@ -222,9 +222,9 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
   {
     id: "needs-you-lanes",
     topic: "needs-you",
-    question: "Why is a release in Needs you, and what does each lane mean?",
+    question: "Why is a release in Needs you, and what do its lists mean?",
     paragraphs: [
-      "Needs you collects releases where automatic work deliberately stopped so you can make the call. Lanes are ordered by urgency; the first 7 count toward the sidebar badge, while No source is informational only.",
+      "Needs you collects releases where automatic work deliberately stopped so you can make the call. The lists are ordered by urgency; the first 7 count toward the sidebar badge, while No source is informational only.",
     ],
     bullets: [
       "Errored: a download or library write failed in a way retrying cannot fix (for example, a folder permission or path error).",
@@ -295,9 +295,9 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "library",
     question: "What is Library Maintenance?",
     paragraphs: [
-      "Maintenance is one library scan, then tabs to work through findings: Names & tags, Broken files (clear stale catalog paths), Rescue missing, Untracked, Orphan folders (map a whole folder to Discogs), Extra in folder, Duplicates (pick a keeper and drop copies), and Bulk plan (optional retags, duplicate deletes, and clearing broken references from the saved JSON). Row and lane actions update the catalog right away; the page reloads your last completed scan when you return.",
-      "Each finished scan saves maintenance-*.md and .json under the data folder. Bulk apply never rescans — it only runs what that JSON lists. After apply, scan again when you want a fresh report. The hub Report cell opens .md / .json for the latest run; click the count for Settings → Scan reports.",
-      "Deletes and renames append to library-deletes.tsv and library-renames.tsv in the data folder. Open them from the Maintenance page (DJ / agent path logs) or reveal them on desktop. Bulk apply also appends deleted duplicate paths to the delete log. Release → Check files opens Maintenance for one album only.",
+      "Maintenance is one library scan, then tabs to work through findings: Names & tags, Broken files (tracks whose file is missing), Rescue missing, Untracked, Orphan folders (map a whole folder to Discogs), Extra in folder, Duplicates (pick a keeper and drop copies), and Bulk plan (optional retags, duplicate deletes, and clearing broken references, all from the saved report). Row and tab actions update the library right away; the page reloads your last completed scan when you return.",
+      "Each finished scan saves maintenance-*.md and .json under the data folder. Bulk apply never rescans — it only runs what that report lists. After apply, scan again when you want a fresh report. The hub Report cell opens .md / .json for the latest run; click the count for Settings → Scan reports.",
+      "Deletes and renames are noted in the deletion log and the rename log (library-deletes.tsv and library-renames.tsv in the data folder). Open them from the Maintenance page or reveal them on desktop. Bulk apply also notes deleted duplicates in the deletion log. Release → Check files opens Maintenance for one album only.",
       "On a release page, each track row's … menu can permanently delete that copy from the library (file plus a delete-log row) or remove the row from the release; the release's own … menu can delete every filed file. There is no undo. Manual search starts from either menu with the artist and track (or release) already in the fields.",
     ],
     links: [

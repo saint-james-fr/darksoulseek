@@ -1,6 +1,6 @@
 /**
- * Dev-only fixtures for the audit harness that would otherwise keep growing `audit.ts`: the cover-art compare lanes
- * and the Discogs link popover. Kept out of the page fixtures so the harness entry stays under the file-size gate.
+ * Dev-only fixtures for the audit harness that would otherwise keep growing `audit.ts`: the cover-art compare lanes,
+ * the Discogs link popover and the jobs that failed inside the app. Kept out of the page fixtures so the harness entry stays under the file-size gate.
  */
 import type { MatchDto } from "@/shared/ipc";
 
@@ -55,3 +55,54 @@ export const extraFixtures = {
     },
   ],
 };
+
+const brokenJob = (
+  kind: string,
+  release: number | null,
+  releaseArtist: string | null,
+  releaseTitle: string | null,
+  lastError: string,
+  lastAttemptAt: number,
+) => ({
+  state: "failed",
+  severity: "error",
+  kind,
+  origin: "auto",
+  release,
+  releaseArtist,
+  releaseTitle,
+  count: 1,
+  attempts: 3,
+  maxAttempts: 3,
+  lastError,
+  lastAttemptAt,
+  runAfter: 0,
+});
+
+/** Errors only the app's code can explain, as the backend stores them, so the Jobs page's sentences can be judged. */
+export const internalFailures = [
+  brokenJob(
+    "file_track",
+    9,
+    "Stereolab",
+    "Dots and Loops",
+    "lease expired on the last attempt",
+    1_796_072_800_000,
+  ),
+  brokenJob(
+    "release_search",
+    7,
+    "Moodymann",
+    "Silentintroduction",
+    "unreadable payload: missing field `release` at line 1 column 24",
+    1_796_072_700_000,
+  ),
+  brokenJob(
+    "discogs_sync",
+    null,
+    null,
+    null,
+    'panicked: task 42 panicked with message "index out of bounds"',
+    1_796_072_600_000,
+  ),
+];
