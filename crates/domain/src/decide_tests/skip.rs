@@ -77,3 +77,20 @@ fn undo_skip_is_refused_when_the_release_is_not_skipped() {
         Rejected::NotSkipped
     );
 }
+
+#[test]
+fn a_track_nobody_wants_stops_waiting_for_its_retry() {
+    let mut release = synced(&["A1"]);
+    release.tracks[0].retry = Some(crate::TrackRetry {
+        attempts: 1,
+        next_try_at: Some(Timestamp(9)),
+    });
+    let untick = Input::SetTrackWanted {
+        position: "A1".into(),
+        wanted: false,
+    };
+    for input in [Input::SkipRelease, untick] {
+        let decision = decide(&release, input, &now_ctx()).unwrap();
+        assert_eq!(decision.release.tracks[0].retry, None);
+    }
+}

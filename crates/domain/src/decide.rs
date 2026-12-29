@@ -438,6 +438,7 @@ fn set_track_wanted(
             track.wanted = wanted;
             // An unticked track is never searched, so it stops waiting too (P8).
             track.hunt = None;
+            track.retry = None;
         }
     }
 
@@ -701,6 +702,7 @@ fn skip_release(release: &Release, ctx: &Context) -> Decision {
     for track in &mut next.tracks {
         track.wanted = false;
         track.hunt = None;
+        track.retry = None;
     }
     let transfers: Vec<_> = release
         .transfers

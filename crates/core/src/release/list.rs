@@ -301,8 +301,8 @@ pub(crate) fn retrying(conn: &Connection, query: &ListQuery) -> Result<Vec<Retry
          {}
          ORDER BY t.retry_next_try_at, r.artist COLLATE NOCASE, t.ordinal",
         match filter.where_clause() {
-            clause if clause.is_empty() => "WHERE t.retry_next_try_at IS NOT NULL".to_owned(),
-            clause => format!("{clause} AND t.retry_next_try_at IS NOT NULL"),
+            clause if clause.is_empty() => "WHERE t.wanted = 1 AND t.retry_next_try_at IS NOT NULL".to_owned(),
+            clause => format!("{clause} AND t.wanted = 1 AND t.retry_next_try_at IS NOT NULL"),
         }
     ))?;
     let rows = statement
