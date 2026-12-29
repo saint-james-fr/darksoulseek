@@ -1,6 +1,6 @@
 //! Reading today's app's database into the rebuild (M6-U1). The old app is read **read-only**, through its own
-//! schema (`tests/fixtures/legacy-schema.sql` is generated from `src/db/schema.ts`, so this cannot drift from the app
-//! it migrates), and everything is written through the rebuild's own store.
+//! schema (`tests/fixtures/legacy-schema.sql` is the one its last version creates, generated from `src/db/schema.ts`),
+//! and everything is written through the rebuild's own store.
 //!
 //! Three things about the old app shape the whole of this module:
 //!
@@ -80,12 +80,35 @@ pub struct GuessedTrack {
 }
 
 /// Reads every release the old app holds, with its library files.
+///
+/// The old app added these five columns over its life and only when it started, so a database last opened by an older
+/// version lacks some of them (every one before 1.0.60 does). A missing column reads as NULL: no cover, no tracklist,
+/// not wanted. For `in_collection` that means owned, which is what the old app's own upgrade assumed.
 pub fn read_legacy(conn: &Connection) -> Result<Vec<LegacyRelease>, StoreError> {
-    let mut statement = conn.prepare_cached(
-        "SELECT release_id, artist, title, catalog_number, label, format, released_year, date_added,
-                in_collection, wantlist_added_at, status, cover_url, thumb_url, tracklist
-         FROM releases ORDER BY release_id",
-    )?;
+    let present = conn
+        .prepare("SELECT name FROM pragma_table_info('releases')")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<std::collections::HashSet<String>, _>>()?;
+    let added_later = [
+        "in_collection",
+        "wantlist_added_at",
+        "cover_url",
+        "thumb_url",
+        "tracklist",
+    ]
+    .map(|column| {
+        if present.contains(column) {
+            column
+        } else {
+            "NULL"
+        }
+    })
+    .join(", ");
+    let mut statement = conn.prepare(&format!(
+        "SELECT release_id, artist, title, catalog_number, label, format, released_year, date_added, status,
+                {added_later}
+         FROM releases ORDER BY release_id"
+    ))?;
     let rows = statement
         .query_map([], |row| {
             Ok(LegacyRelease {
@@ -102,12 +125,12 @@ pub fn read_legacy(conn: &Connection) -> Result<Vec<LegacyRelease>, StoreError> 
                     .get::<_, Option<String>>(7)?
                     .as_deref()
                     .and_then(parse_time),
-                in_collection: row.get::<_, i64>(8).unwrap_or(1) != 0,
+                status: row.get(8)?,
+                in_collection: row.get::<_, Option<i64>>(9)?.unwrap_or(1) != 0,
                 wanted_at: row
-                    .get::<_, Option<String>>(9)?
+                    .get::<_, Option<String>>(10)?
                     .as_deref()
                     .and_then(parse_time),
-                status: row.get(10)?,
                 cover_url: row.get(11)?,
                 thumb_url: row.get(12)?,
                 tracklist: row
