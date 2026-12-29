@@ -9,7 +9,7 @@ import { RouterLink } from "vue-router";
 
 import { jobsQuery } from "@/app/queries";
 import { commands, errorMessage, type JobGroupDto } from "@/shared/ipc";
-import { jobKindLabel, jobOriginLabel } from "@/shared/job-text";
+import { jobKindLabel, jobOriginLabel, jobReason } from "@/shared/job-text";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
@@ -97,6 +97,7 @@ const matches = (group: JobGroupDto): boolean => {
     group.severity,
     group.release === null ? "Not tied to a release" : releaseLabel(group.releaseArtist, group.releaseTitle),
     group.lastError,
+    group.lastError === null ? null : jobReason(group.lastError).summary,
   ]
     .filter((value): value is string => typeof value === "string")
     .some((value) => value.toLowerCase().includes(needle));
@@ -211,18 +212,6 @@ const confirmClear = () => {
 };
 
 const busy = computed(() => jobs.isFetching.value);
-
-/**
- * A job error is a sentence and often a raw request body. Keep the sentence; fold the payload so one long JSON
- * blob cannot turn the queue into a wall of text.
- */
-const reasonParts = (error: string): { summary: string; detail: string | undefined } => {
-  const marker = "Request body:";
-  const at = error.indexOf(marker);
-  return at === -1
-    ? { summary: error, detail: undefined }
-    : { summary: error.slice(0, at).trim(), detail: error.slice(at + marker.length).trim() };
-};
 </script>
 
 <template>
@@ -231,7 +220,7 @@ const reasonParts = (error: string): { summary: string; detail: string | undefin
       <h2 id="jobs-title">Jobs</h2>
       <p class="section-note">
         Background work the app has queued, is running, or has given up on. One row is one problem — a release
-        and a kind of work — not one row per attempt, and only the ten most recent show at a time. The monitor
+        and a kind of work — not one row per attempt, and only the ten most recent show at a time. This page
         keeps the last 100 failures; clearing it does not clear a release's own failure history.
       </p>
     </header>
@@ -327,10 +316,10 @@ const reasonParts = (error: string): { summary: string; detail: string | undefin
           </div>
           <div v-if="group.lastError" class="reason" :data-severity="group.severity">
             <span class="reason-label">Latest reason</span>
-            <p class="reason-text" :title="group.lastError">{{ reasonParts(group.lastError).summary }}</p>
-            <details v-if="reasonParts(group.lastError).detail" class="reason-detail">
-              <summary class="max-shell:py-md">Request details</summary>
-              <pre class="reason-payload">{{ reasonParts(group.lastError).detail }}</pre>
+            <p class="reason-text">{{ jobReason(group.lastError).summary }}</p>
+            <details v-if="jobReason(group.lastError).detail" class="reason-detail">
+              <summary class="max-shell:py-md">{{ jobReason(group.lastError).detailLabel }}</summary>
+              <pre class="reason-payload">{{ jobReason(group.lastError).detail }}</pre>
             </details>
           </div>
         </li>
@@ -350,7 +339,7 @@ const reasonParts = (error: string): { summary: string; detail: string | undefin
       <RouterLink :to="{ name: 'settings', query: { section: 'diagnostics' } }">
         Save a diagnostics bundle
       </RouterLink>
-      — it includes this queue, the checks, and both log tails.
+      — it includes this queue, the checks, and recent log lines.
     </p>
   </section>
 </template>

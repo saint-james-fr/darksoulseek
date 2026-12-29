@@ -242,3 +242,24 @@ it("calls an expected hunt outcome a warning, not an error", async () => {
   expect(screen.getByText(/expected hunt outcomes/)).toBeTruthy();
   expect(screen.getByText(/2 are errors/)).toBeTruthy();
 });
+
+it("says what happened before the technical text of an internal error", async () => {
+  mockApp({
+    getJobs: () =>
+      view([
+        group({ lastError: "lease expired on the last attempt" }),
+        group({ kind: "release_search", lastError: "unreadable payload: missing field `release`" }),
+        group({ kind: "discogs_sync", lastError: 'panicked: task 4 panicked with message "boom"' }),
+        group({ kind: "file_track", lastError: 'retry in 60s: track Position("A1") not found on release' }),
+      ]),
+  });
+  await renderApp("/settings?section=jobs");
+
+  const jobs = await screen.findByRole("list", { name: "Jobs" });
+  const [lease, unreadable, bug, stored] = within(jobs).getAllByRole("listitem");
+  expect(lease?.querySelector(".reason-text")?.textContent).toContain("The app closed or froze");
+  expect(unreadable?.querySelector(".reason-text")?.textContent).toContain("cannot read this saved job");
+  expect(bug?.querySelector(".reason-text")?.textContent).toContain("The app hit a bug");
+  expect(bug?.querySelector("details pre")?.textContent).toContain("panicked: task 4");
+  expect(stored?.querySelector(".reason-text")?.textContent).toBe("track A1 not found on release");
+});

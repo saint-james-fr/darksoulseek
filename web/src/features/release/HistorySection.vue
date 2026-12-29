@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 
 import type { JobFailureDto, TimelineRowDto } from "@/shared/ipc";
+import { plainIds } from "@/shared/job-text";
 import UiButton from "@/shared/ui/UiButton.vue";
 
 import ReleaseFailures from "./ReleaseFailures.vue";
@@ -64,8 +65,10 @@ const showMore = () => {
       <li v-for="(row, index) in rows" :key="`${String(row.at)}-${String(index)}`">
         <span class="dot" :data-kind="row.kind === 'compacted' ? 'warn' : 'neutral'" aria-hidden="true" />
         <span class="what">
-          <template v-if="row.kind === 'compacted'"> {{ row.attempts }} attempts · {{ row.line }} </template>
-          <template v-else>{{ row.line }}</template>
+          <template v-if="row.kind === 'compacted'">
+            {{ row.attempts }} attempts · {{ plainIds(row.line) }}
+          </template>
+          <template v-else>{{ plainIds(row.line) }}</template>
         </span>
         <time class="at">{{ when(row.at) }}</time>
       </li>
