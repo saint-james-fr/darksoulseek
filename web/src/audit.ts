@@ -28,7 +28,7 @@ import type {
   TrackRow,
 } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
-import { extraFixtures } from "./audit-fixtures";
+import { extraFixtures, internalFailures } from "./audit-fixtures";
 import "./shared/ui/tokens.css";
 
 /**
@@ -726,51 +726,7 @@ mockCommands({
     running: 2,
     queued: 2,
     groups: [
-      {
-        state: "failed",
-        severity: "error",
-        kind: "file_track",
-        origin: "auto",
-        release: 9,
-        releaseArtist: "Stereolab",
-        releaseTitle: "Dots and Loops",
-        count: 1,
-        attempts: 3,
-        maxAttempts: 3,
-        lastError: "lease expired on the last attempt",
-        lastAttemptAt: 1_796_072_800_000,
-        runAfter: 0,
-      },
-      {
-        state: "failed",
-        severity: "error",
-        kind: "release_search",
-        origin: "auto",
-        release: 7,
-        releaseArtist: "Moodymann",
-        releaseTitle: "Silentintroduction",
-        count: 1,
-        attempts: 3,
-        maxAttempts: 3,
-        lastError: "unreadable payload: missing field `release` at line 1 column 24",
-        lastAttemptAt: 1_796_072_700_000,
-        runAfter: 0,
-      },
-      {
-        state: "failed",
-        severity: "error",
-        kind: "discogs_sync",
-        origin: "auto",
-        release: null,
-        releaseArtist: null,
-        releaseTitle: null,
-        count: 1,
-        attempts: 3,
-        maxAttempts: 3,
-        lastError: 'panicked: task 42 panicked with message "index out of bounds"',
-        lastAttemptAt: 1_796_072_600_000,
-        runAfter: 0,
-      },
+      ...internalFailures,
       {
         state: "failed",
         severity: "warning",
