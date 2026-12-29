@@ -577,8 +577,11 @@ onBeforeUnmount(() => {
 
   /* Search, close and every destination are finger-sized in the drawer. */
   .rail-close {
-    display: inline-flex;
-    margin-inline-start: auto;
+    display: inline-grid;
+
+    /* Level with the brand, and the glyph in line with the branch chevrons below. */
+    margin-block: var(--space-sm) var(--space-2xs);
+    margin-inline: auto calc(-1 * var(--space-xs));
   }
 
   .brand {
