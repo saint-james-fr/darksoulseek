@@ -82,7 +82,7 @@ const open = () => {
 }
 
 .go {
-  color: var(--color-accent);
+  color: var(--color-link);
 }
 
 /* Narrow: full width, a finger-sized row, and clear of the home indicator. The selection bar stacks above this. */

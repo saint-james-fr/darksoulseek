@@ -200,14 +200,15 @@ const buildChart = (): void => {
         padding: { left: 0, top: 0, bottom: 0, right: props.horizontal ? 6 : 0 },
       },
       plugins: {
-        legend,
+        // One series is already named by the chart's title and its axis.
+        legend: { ...legend, display: props.datasets.length > 1 },
         tooltip: { ...tooltipBase, callbacks: { label: barTooltipLabel } },
       },
       scales: {
         x: {
           stacked: props.stacked,
           grace: props.horizontal ? valueAxisGrace : undefined,
-          ticks: { color: palette.muted, font: { family: font, size: 11 } },
+          ticks: { color: palette.muted, font: { family: font, size: 11 }, precision: 0 },
           grid: { color: palette.grid },
           border: { display: false },
         },
@@ -217,6 +218,7 @@ const buildChart = (): void => {
           ticks: {
             color: palette.muted,
             font: { family: font, size: 11 },
+            precision: 0,
             autoSkip: props.horizontal ? false : true,
           },
           grid: { color: palette.grid },

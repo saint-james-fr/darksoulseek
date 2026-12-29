@@ -2,16 +2,28 @@
 import type { IconName } from "./icons";
 import UiIcon from "./UiIcon.vue";
 
-const { variant = "plain", size = "md" } = defineProps<{
+const {
+  variant = "plain",
+  size = "md",
+  busy,
+} = defineProps<{
   icon: IconName;
   /** The accessible name. Required: the icon alone says nothing to a screen reader. */
   label: string;
   variant?: "default" | "danger" | "plain";
   size?: "sm" | "md";
+  /** Work started by this button is running: it stays focusable but ignores clicks, like `UiButton`. */
+  busy?: boolean;
   disabled?: boolean;
 }>();
 
 const emit = defineEmits<{ click: [event: MouseEvent] }>();
+
+const onClick = (event: MouseEvent) => {
+  if (!busy) {
+    emit("click", event);
+  }
+};
 </script>
 
 <template>
@@ -21,9 +33,11 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>();
     :data-variant="variant"
     :data-size="size"
     :disabled="disabled"
+    :aria-disabled="busy ? 'true' : undefined"
+    :data-busy="busy ? 'true' : undefined"
     :aria-label="label"
     :title="label"
-    @click="emit('click', $event)"
+    @click="onClick"
   >
     <UiIcon :name="icon" :size="size === 'sm' ? 'md' : 'lg'" />
   </button>
@@ -46,8 +60,13 @@ const emit = defineEmits<{ click: [event: MouseEvent] }>();
     background-color var(--duration-fast) var(--ease-out);
 }
 
-.icon-button:disabled {
+.icon-button:disabled,
+.icon-button[data-busy] {
   opacity: var(--opacity-dimmed);
+}
+
+.icon-button[data-busy] {
+  cursor: progress;
 }
 
 .icon-button:hover:enabled {

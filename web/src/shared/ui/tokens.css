@@ -20,6 +20,7 @@
   --font-size-body: 13px;
   --font-size-callout: 12px;
   --font-size-caption: 11px;
+  --font-size-field-touch: 16px;
   --line-height-title-1: 28px;
   --line-height-title-2: 22px;
   --line-height-title-3: 20px;
@@ -115,7 +116,7 @@
   --color-placeholder: light-dark(#6e6e73, #aeaeb2);
 
   /* Link text, not a fill: the light accent is 4.0:1 on white, so light links take the darker blue. */
-  --color-link: light-dark(#0059bc, #0a84ff);
+  --color-link: light-dark(#0059bc, #64b5ff);
 
   /* Accent: highlights and interactive elements only, never large areas. White text clears 4.5:1 on both
      fills; it doesn't on --color-accent, which is why buttons don't use it. */

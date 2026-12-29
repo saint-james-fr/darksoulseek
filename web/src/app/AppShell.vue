@@ -201,7 +201,7 @@ const SECTION: Readonly<Record<string, string>> = {
   "library-maintenance": "Maintenance",
   release: "Release",
   hunts: "Active hunts",
-  "manual-search": "Search",
+  "manual-search": "Manual search",
   transfers: "Transfers",
   handling: "Handling",
   auto: "Auto",

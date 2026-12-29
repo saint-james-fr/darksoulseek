@@ -74,6 +74,14 @@ a {
   color: var(--color-link);
 }
 
+/* A refusal under a list or a form is one voice, whichever page says it. */
+p[role="alert"] {
+  margin: 0;
+  color: var(--color-bad);
+  font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
+}
+
 /* Data tables and term lists read left to right with the list's cell padding; features add layout only. */
 table {
   border-collapse: collapse;

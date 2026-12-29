@@ -402,7 +402,7 @@ const onKeydown = (event: KeyboardEvent) => {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--color-accent);
+  color: var(--color-link);
   font: inherit;
   cursor: pointer;
 }
@@ -415,6 +415,10 @@ const onKeydown = (event: KeyboardEvent) => {
   .control,
   .field[data-size="sm"] .control {
     min-height: var(--size-tap);
+  }
+
+  .search {
+    font-size: var(--font-size-field-touch);
   }
 
   .popover {

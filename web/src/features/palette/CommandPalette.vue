@@ -295,6 +295,15 @@ watch(rows, () => {
     min-height: var(--size-tap);
   }
 
+  .field input {
+    font-size: var(--font-size-field-touch);
+  }
+
+  /* No Escape key on a phone: a tap outside closes. */
+  .field :deep(.kbd) {
+    display: none;
+  }
+
   .hits li {
     min-height: var(--size-tap);
   }

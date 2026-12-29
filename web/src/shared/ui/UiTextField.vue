@@ -70,6 +70,7 @@ const errorId = `${id}-error`;
 .label {
   color: var(--color-fg-2);
   font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
 }
 
 .label[data-hidden] {
@@ -138,6 +139,7 @@ const errorId = `${id}-error`;
   .input,
   .field[data-size="sm"] .input {
     min-height: var(--size-tap);
+    font-size: var(--font-size-field-touch);
   }
 }
 </style>
