@@ -93,10 +93,25 @@ it("fills a folder from the native dialog and saves all three", async () => {
         downloads: "/music/downloads",
         incomplete: "/music/incomplete",
         library: "/Volumes/Music/library",
+        shared: null,
       },
     });
   });
   expect(await screen.findByText("Saved")).toBeTruthy();
+});
+
+it("shares only a folder chosen in the optional field", async () => {
+  vi.mocked(pickFolder).mockResolvedValue("/music/shared");
+  const saved = vi.fn(() => freshInstall);
+  mockApp({ getSettings: () => ({ ...freshInstall, folders }), saveFolders: saved });
+  await renderApp("/setup");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Choose… the shared folder" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save folders" }));
+
+  await waitFor(() => {
+    expect(saved).toHaveBeenCalledWith({ folders: { ...folders, shared: "/music/shared" } });
+  });
 });
 
 it("says why a folder can't be used", async () => {

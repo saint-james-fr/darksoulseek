@@ -16,6 +16,7 @@ fn folders() -> Folders {
         downloads: PathBuf::from("/music/downloads"),
         incomplete: PathBuf::from("/music/incomplete"),
         library: PathBuf::from("/music/library"),
+        shared: None,
     }
 }
 

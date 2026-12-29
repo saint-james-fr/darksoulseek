@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import { commands, errorMessage, inShell, type FoldersDto, pickFolder } from "@/shared/ipc";
+import {
+  commands,
+  errorMessage,
+  type EngineModeDto,
+  type FoldersDto,
+  inShell,
+  pickFolder,
+} from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
@@ -10,7 +17,7 @@ import UiVisuallyHidden from "@/shared/ui/UiVisuallyHidden.vue";
 
 import { useSettingsMutation } from "./settings-mutation";
 
-const { saved } = defineProps<{ saved: FoldersDto | null }>();
+const { saved, engine } = defineProps<{ saved: FoldersDto | null; engine: EngineModeDto["kind"] }>();
 
 /** Folder pickers are desktop-only; the browser form is path fields. */
 const canPickFolder = inShell();
@@ -38,20 +45,21 @@ const fields = [
     placeholder: "/path/to/library",
   },
 ] as const satisfies readonly {
-  key: keyof FoldersDto;
+  key: Exclude<keyof FoldersDto, "shared">;
   label: string;
   description: string;
   hint: string;
   placeholder: string;
 }[];
 
-const folders = ref<FoldersDto>({ downloads: "", incomplete: "", library: "" });
+/** The form's copy: an empty shared field is "share nothing", which travels as `null`. */
+const folders = ref({ downloads: "", incomplete: "", library: "", shared: "" });
 
 watch(
   () => saved,
   (current) => {
     if (current) {
-      folders.value = { ...current };
+      folders.value = { ...current, shared: current.shared ?? "" };
     }
   },
   { immediate: true },
@@ -93,7 +101,7 @@ const submit = () => {
   rewriteLine.value = undefined;
   rewriteError.value = undefined;
   save.mutate(
-    { ...folders.value },
+    { ...folders.value, shared: folders.value.shared.trim() || null },
     {
       onSuccess: () => {
         if (!shouldRewrite) {
@@ -117,7 +125,10 @@ const submit = () => {
 };
 
 const unchanged = computed(
-  () => saved !== null && fields.every((field) => folders.value[field.key] === saved[field.key]),
+  () =>
+    saved !== null &&
+    fields.every((field) => folders.value[field.key] === saved[field.key]) &&
+    folders.value.shared === (saved.shared ?? ""),
 );
 
 const saving = computed(() => save.isPending.value || rewriting.value);
@@ -128,8 +139,9 @@ const saving = computed(() => save.isPending.value || rewriting.value);
     <header class="section-head">
       <h2 id="folders-title">Folders</h2>
       <p class="section-note">
-        Where Soulseek writes incoming transfers and where darksoulseek files finished albums. Missing folders
-        are created when you save. Changing Library also rewrites filed album paths to that root.
+        Where Soulseek writes incoming transfers, where darksoulseek files finished albums, and what you
+        share. Missing folders are created when you save. Changing Library also rewrites filed album paths to
+        that root.
         <template v-if="!canPickFolder">
           Type absolute paths on this server — folder pickers need the desktop app.</template
         >
@@ -161,8 +173,35 @@ const saving = computed(() => save.isPending.value || rewriting.value);
         </UiSettingsRow>
 
         <UiSettingsRow
+          v-if="engine === 'external'"
+          label="Shared folder"
+          description="Your own slskd decides what it shares: set SLSKD_SHARED_DIR or shares.directories there, then restart it."
+          layout="stacked"
+        />
+        <UiSettingsRow
+          v-else
+          label="Shared folder (optional)"
+          description="Other Soulseek users can browse and download everything in it, subfolders included. Leave empty to share nothing."
+          hint="Some users only let sharers download from them. Saving restarts the Soulseek engine."
+          layout="stacked"
+        >
+          <div class="folder" :data-pick="canPickFolder ? 'true' : undefined">
+            <UiTextField
+              v-model="folders.shared"
+              class="path"
+              label="Shared folder"
+              hide-label
+              placeholder="Nothing is shared"
+            />
+            <UiButton v-if="canPickFolder" size="sm" @click="choose('shared', 'Shared')">
+              Choose… <UiVisuallyHidden>the shared folder</UiVisuallyHidden>
+            </UiButton>
+          </div>
+        </UiSettingsRow>
+
+        <UiSettingsRow
           label="Apply folder paths"
-          description="Saves all three folder locations, creates any missing directories, and rewrites filed paths when Library changed."
+          description="Saves the folder locations, creates any missing directories, and rewrites filed paths when Library changed."
         >
           <span role="status" class="done">{{
             unchanged && !saving && !save.message() && !rewriteLine ? "Saved" : ""

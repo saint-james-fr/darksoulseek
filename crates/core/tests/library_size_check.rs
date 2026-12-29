@@ -29,6 +29,7 @@ fn folders(root: &std::path::Path) -> Folders {
         downloads: root.join("downloads"),
         incomplete: root.join("incomplete"),
         library: root.join("library"),
+        shared: None,
     }
 }
 

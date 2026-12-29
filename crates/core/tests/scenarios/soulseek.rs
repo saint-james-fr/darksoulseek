@@ -1,6 +1,6 @@
 use dss_core::engine::{BUNDLED_PORTS, EnginePlan, Missing, SidecarSpec, SoulseekAccount};
 use dss_core::secrets::SecretKey;
-use dss_core::settings::{EngineMode, SettingsError};
+use dss_core::settings::{EngineMode, Folders, SettingsError};
 use dss_core::slskd::{SlskdApiKey, SlskdError};
 use dss_testkit::World;
 
@@ -215,4 +215,46 @@ fn an_external_slskd_is_checked_before_it_is_kept() {
         .use_external_engine("http://nas:5030", "nas-key")
         .unwrap();
     assert!(matches!(w.engine_plan(), EnginePlan::External { .. }));
+}
+
+/// Sharing is opt-in: the bundled slskd is given the chosen folder and nothing else, and clearing it stops.
+#[test]
+fn only_the_chosen_folder_is_shared() {
+    let mut w = World::before_soulseek();
+    let shared = w.folders().library;
+    let chosen = Folders {
+        shared: Some(shared.clone()),
+        ..w.folders()
+    };
+    let saved = w.user().save_folders(chosen).unwrap();
+    assert_eq!(saved.settings.folders.unwrap().shared, Some(shared.clone()));
+    w.user()
+        .save_soulseek_account("digger", PASSWORD, false)
+        .unwrap();
+    assert_eq!(bundled(w.engine_plan()).shared, Some(shared));
+
+    let none = w.folders();
+    let cleared = w.user().save_folders(none).unwrap();
+    assert_eq!(cleared.settings.folders.unwrap().shared, None);
+    assert_eq!(bundled(w.engine_plan()).shared, None);
+}
+
+#[test]
+fn a_shared_folder_slskd_would_misread_is_refused() {
+    let mut w = World::fresh_install();
+    for path in ["music", "/", "/music;/private", "/music/../private"] {
+        let folders = Folders {
+            shared: Some(path.into()),
+            ..w.folders()
+        };
+        let refused = w.user().save_folders(folders);
+        assert!(
+            matches!(
+                refused,
+                Err(SettingsError::SharedFolderRefused | SettingsError::FolderNotAbsolute(_))
+            ),
+            "{path}: {refused:?}"
+        );
+    }
+    assert_eq!(w.settings().settings.folders, None);
 }

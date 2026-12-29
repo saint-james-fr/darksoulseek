@@ -4,6 +4,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 const PID_FILE: &str = "sidecar.pid";
+/// Removed from the inherited environment before a start, so only the user's choice is ever shared.
+pub(super) const SHARED_DIR: &str = "SLSKD_SHARED_DIR";
 
 /// The ports the bundled slskd uses. Its API is not today's 5030, so the two apps never answer for each other.
 pub const BUNDLED_PORTS: Ports = Ports {
@@ -43,6 +45,8 @@ pub struct SidecarSpec {
     pub app_dir: PathBuf,
     pub downloads: PathBuf,
     pub incomplete: PathBuf,
+    /// Offered to peers. slskd shares nothing without it.
+    pub shared: Option<PathBuf>,
     pub ports: Ports,
     pub api_key: String,
     /// Without one slskd still serves its API; it just never logs in to Soulseek.
@@ -58,6 +62,7 @@ impl fmt::Debug for SidecarSpec {
             .field("app_dir", &self.app_dir)
             .field("downloads", &self.downloads)
             .field("incomplete", &self.incomplete)
+            .field("shared", &self.shared)
             .field("ports", &self.ports)
             .field("account", &self.account)
             .field("parent", &self.parent)
@@ -81,6 +86,9 @@ impl SidecarSpec {
             ("SLSKD_REMOTE_FILE_MANAGEMENT", "false".to_owned()),
             ("SLSKD_NO_VERSION_CHECK", "true".to_owned()),
         ];
+        if let Some(shared) = &self.shared {
+            env.push((SHARED_DIR, path_text(shared)));
+        }
         if let Some(account) = &self.account {
             env.push(("SLSKD_SLSK_USERNAME", account.username.clone()));
             env.push(("SLSKD_SLSK_PASSWORD", account.password.clone()));
@@ -118,6 +126,7 @@ mod tests {
             app_dir: PathBuf::from("/data/slskd"),
             downloads: PathBuf::from("/Volumes/storage/downloads"),
             incomplete: PathBuf::from("/Volumes/storage/incomplete"),
+            shared: None,
             ports: Ports {
                 http: 5130,
                 https: 5131,
@@ -175,6 +184,20 @@ mod tests {
         assert_eq!(value(&env, "SLSKD_DOWNLOADS_HOST_DIR"), None);
         assert_eq!(value(&env, "SLSKD_REMOTE_FILE_MANAGEMENT"), Some("false"));
         assert_eq!(value(&env, "SLSKD_API_KEY"), Some("key"));
+    }
+
+    #[test]
+    fn only_a_chosen_folder_is_shared() {
+        assert_eq!(value(&spec(None).environment(), SHARED_DIR), None);
+
+        let shared = SidecarSpec {
+            shared: Some(PathBuf::from("/Volumes/storage/library")),
+            ..spec(None)
+        };
+        assert_eq!(
+            value(&shared.environment(), SHARED_DIR),
+            Some("/Volumes/storage/library")
+        );
     }
 
     #[test]

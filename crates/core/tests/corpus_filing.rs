@@ -138,6 +138,7 @@ fn run(case: Case) -> Result<(), String> {
         downloads: PathBuf::from("/music/downloads"),
         incomplete: PathBuf::from("/music/incomplete"),
         library: PathBuf::from("/music/library"),
+        shared: None,
     };
     library
         .write_bytes(&folders.downloads.join(&name), b"audio")

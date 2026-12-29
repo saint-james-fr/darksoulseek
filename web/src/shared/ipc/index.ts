@@ -15,6 +15,7 @@ export type {
   DecadeDto,
   DuplicateCopyDto,
   DuplicateDto,
+  EngineModeDto,
   FoldersDto,
   HealthDto,
   HealthRowDto,

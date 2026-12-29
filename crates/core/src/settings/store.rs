@@ -14,6 +14,7 @@ use crate::store::{StoreError, text_column};
 const DOWNLOADS: &str = "folders.downloads";
 const INCOMPLETE: &str = "folders.incomplete";
 const LIBRARY: &str = "folders.library";
+const SHARED: &str = "folders.shared";
 const DISCOGS_USERNAME: &str = "discogs.username";
 const ONBOARDING_DONE: &str = "onboarding.done";
 const QUALITY_FLOOR: &str = "preferences.quality_floor";
@@ -97,6 +98,7 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
             downloads: PathBuf::from(downloads),
             incomplete: PathBuf::from(incomplete),
             library: PathBuf::from(library),
+            shared: text(SHARED).map(PathBuf::from),
         }),
         _ => None,
     };
@@ -253,12 +255,13 @@ pub(crate) fn write(
 }
 
 /// `save_folders` refuses a path that is not UTF-8 before it gets here.
-pub(super) fn folder_changes(folders: &Folders) -> [Change; 3] {
+pub(super) fn folder_changes(folders: &Folders) -> [Change; 4] {
     let text = |path: &PathBuf| path.to_str().map(str::to_owned);
     [
         (DOWNLOADS, text(&folders.downloads)),
         (INCOMPLETE, text(&folders.incomplete)),
         (LIBRARY, text(&folders.library)),
+        (SHARED, folders.shared.as_ref().and_then(text)),
     ]
 }
 

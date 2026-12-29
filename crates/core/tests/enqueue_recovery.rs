@@ -44,6 +44,7 @@ async fn request_transfer_job_is_idempotent_when_retried() {
         downloads,
         incomplete,
         library,
+        shared: None,
     })
     .await
     .unwrap();

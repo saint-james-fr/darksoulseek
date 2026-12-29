@@ -33,6 +33,7 @@ fn folders() -> Folders {
         downloads: PathBuf::from("/tmp/downloads"),
         incomplete: PathBuf::from("/tmp/incomplete"),
         library: PathBuf::from("/tmp/library"),
+        shared: None,
     }
 }
 

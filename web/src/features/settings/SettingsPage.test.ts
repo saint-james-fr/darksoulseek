@@ -158,3 +158,24 @@ it("lists past maintenance reports, saves one where the user chooses, and clears
   expect(clearLibraryReports).toHaveBeenCalled();
   expect(await screen.findByText(/Cleared 1 report/)).toBeTruthy();
 });
+
+it("points at the user's own slskd for shares, and keeps the stored folder", async () => {
+  const folders = {
+    downloads: "/music/downloads",
+    incomplete: "/music/incomplete",
+    library: "/music/library",
+    shared: "/music/shared",
+  };
+  const settings = { ...onboarded, folders, engine: { kind: "external" as const, url: "http://nas:5030/" } };
+  const saveFolders = vi.fn(() => settings);
+  mockApp({ getSettings: () => settings, saveFolders });
+  await renderApp("/settings?section=folders");
+
+  expect(await screen.findByText(/Your own slskd decides what it shares/)).toBeTruthy();
+  expect(screen.queryByRole("textbox", { name: "Shared folder" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Save folders" }));
+
+  await waitFor(() => {
+    expect(saveFolders).toHaveBeenCalledWith({ folders });
+  });
+});

@@ -47,6 +47,9 @@ pub struct FoldersDto {
     pub downloads: String,
     pub incomplete: String,
     pub library: String,
+    /// The one folder offered to Soulseek peers; absent or blank shares nothing.
+    #[serde(default)]
+    pub shared: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -106,10 +109,22 @@ pub async fn save_folders<D, S, C>(
         downloads: PathBuf::from(folders.downloads),
         incomplete: PathBuf::from(folders.incomplete),
         library: PathBuf::from(folders.library),
+        shared: folders
+            .shared
+            .filter(|path| !path.trim().is_empty())
+            .map(PathBuf::from),
     };
     folders.check()?;
     for path in [&folders.downloads, &folders.incomplete, &folders.library] {
         prepare_folder(path).await?;
+    }
+    // Only created, never write-checked: a folder that is only shared may be read-only.
+    if let Some(shared) = &folders.shared {
+        tokio::fs::create_dir_all(shared)
+            .await
+            .map_err(|error| CommandError::Invalid {
+                message: format!("could not create {}: {error}", shared.display()),
+            })?;
     }
     Ok(settings_dto(api.app.save_folders(folders).await?))
 }
@@ -246,6 +261,7 @@ pub fn settings_dto(view: SettingsView) -> SettingsDto {
             downloads: folders.downloads.display().to_string(),
             incomplete: folders.incomplete.display().to_string(),
             library: folders.library.display().to_string(),
+            shared: folders.shared.map(|path| path.display().to_string()),
         }),
         discogs_username: settings.discogs_username,
         discogs_connected,

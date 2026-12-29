@@ -608,6 +608,8 @@ export type FoldersDto = {
 	downloads: string,
 	incomplete: string,
 	library: string,
+	/**  The one folder offered to Soulseek peers; absent or blank shares nothing. */
+	shared?: string | null,
 };
 
 export type FoundByDto = { kind: "release_search" } | { kind: "track_search"; position: string };
