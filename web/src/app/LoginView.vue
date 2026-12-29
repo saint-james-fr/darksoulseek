@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { nextTick, onMounted, ref, useTemplateRef } from "vue";
 
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
-import { authStatus, register, signIn } from "./auth";
+import { authStatus, failureText, MIN_PASSWORD_LENGTH, register, signIn, takeSessionEnded } from "./auth";
 
 const emit = defineEmits<{ signedIn: [] }>();
 
@@ -14,11 +14,16 @@ const password = ref("");
 const confirm = ref("");
 const error = ref<string>();
 const busy = ref(false);
+/** Nobody has replaced the first account yet, so the page says how to get in. */
+const firstStart = ref(false);
+const sessionEnded = takeSessionEnded();
+const form = useTemplateRef<HTMLFormElement>("form");
 
 onMounted(async () => {
   try {
     const status = await authStatus();
     mode.value = status.configured ? "signin" : "signup";
+    firstStart.value = status.defaultAccount;
     if (status.username !== null) {
       username.value = status.username;
     }
@@ -26,6 +31,8 @@ onMounted(async () => {
     // A daemon that cannot answer still needs a form; sign-in is the safe guess.
     mode.value = "signin";
   }
+  await nextTick();
+  form.value?.querySelector<HTMLInputElement>('input[type="password"]')?.focus();
 });
 
 const submit = async () => {
@@ -33,6 +40,14 @@ const submit = async () => {
     return;
   }
   error.value = undefined;
+  if (password.value === "") {
+    error.value = "Enter the password.";
+    return;
+  }
+  if (mode.value === "signup" && password.value.trim().length < MIN_PASSWORD_LENGTH) {
+    error.value = `Use at least ${String(MIN_PASSWORD_LENGTH)} characters.`;
+    return;
+  }
   if (mode.value === "signup" && password.value !== confirm.value) {
     error.value = "The two passwords do not match.";
     return;
@@ -61,10 +76,7 @@ const submit = async () => {
     error.value =
       outcome === "throttled" ? "Too many attempts. Wait a few minutes." : "Wrong name or password.";
   } catch (failure) {
-    error.value =
-      failure instanceof Error
-        ? failure.message
-        : "The server did not answer. Check that darksoulseek is running, then try again.";
+    error.value = failureText(failure);
   } finally {
     busy.value = false;
   }
@@ -73,12 +85,17 @@ const submit = async () => {
 
 <template>
   <main class="login">
-    <form v-if="mode !== 'checking'" class="card" @submit.prevent="submit">
+    <form v-if="mode !== 'checking'" ref="form" class="card" @submit.prevent="submit">
       <div class="head">
         <img class="logo" src="/logo.png" alt="" width="44" height="44" />
         <h1>Dark Soulseek</h1>
         <p class="lede">
           {{ mode === "signup" ? "Create the account for this server." : "Sign in to this server." }}
+        </p>
+        <p v-if="sessionEnded" class="lede" role="status">Your session ended. Sign in again.</p>
+        <p v-if="firstStart" class="lede">
+          First start: the username and the password are both <strong>admin</strong>. You choose your own
+          next.
         </p>
       </div>
       <UiTextField v-model="username" label="Username" autocomplete="username" />

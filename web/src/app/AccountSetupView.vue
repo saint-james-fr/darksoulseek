@@ -9,7 +9,7 @@ import { ref } from "vue";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
-import { changeCredentials, signOut } from "./auth";
+import { changeCredentials, endSession, failureText, MIN_PASSWORD_LENGTH, signOut } from "./auth";
 
 const emit = defineEmits<{ done: [] }>();
 
@@ -17,7 +17,12 @@ const username = ref("");
 const currentPassword = ref("");
 const password = ref("");
 const confirm = ref("");
-const error = ref<string>();
+type Field = "current" | "username" | "password" | "confirm" | "form";
+const error = ref<{ field: Field; message: string }>();
+const errorFor = (field: Field) => (error.value?.field === field ? error.value.message : undefined);
+const refuse = (field: Field, message: string) => {
+  error.value = { field, message };
+};
 const busy = ref(false);
 
 const submit = async () => {
@@ -26,19 +31,19 @@ const submit = async () => {
   }
   error.value = undefined;
   if (username.value.trim() === "") {
-    error.value = "Pick a username.";
+    refuse("username", "Pick a username.");
     return;
   }
   if (currentPassword.value === "") {
-    error.value = "Enter the current password (admin on a fresh install).";
+    refuse("current", "Enter the current password (admin on a fresh install).");
     return;
   }
-  if (password.value === "") {
-    error.value = "Pick a password.";
+  if (password.value.trim().length < MIN_PASSWORD_LENGTH) {
+    refuse("password", `Use at least ${String(MIN_PASSWORD_LENGTH)} characters.`);
     return;
   }
   if (password.value !== confirm.value) {
-    error.value = "The two passwords do not match.";
+    refuse("confirm", "The two passwords do not match.");
     return;
   }
   busy.value = true;
@@ -48,15 +53,17 @@ const submit = async () => {
       emit("done");
       return;
     }
-    error.value =
-      outcome === "wrong"
-        ? "The current password is wrong."
-        : "Pick a username and a password (neither can be empty).";
+    if (outcome === "expired") {
+      endSession();
+      return;
+    }
+    if (outcome === "wrong") {
+      refuse("current", "The current password is wrong.");
+    } else {
+      refuse("password", `Use at least ${String(MIN_PASSWORD_LENGTH)} characters.`);
+    }
   } catch (failure) {
-    error.value =
-      failure instanceof Error
-        ? failure.message
-        : "The server did not answer. Check that darksoulseek is running, then try again.";
+    refuse("form", failureText(failure));
   } finally {
     busy.value = false;
   }
@@ -69,23 +76,38 @@ const submit = async () => {
       <h1>Set up your account</h1>
       <p class="lede">
         This server starts with <strong>admin</strong> / <strong>admin</strong> so you can reach it. Choose
-        the name and password you will use from now on.
+        the name and password you will use from now on, with at least {{ MIN_PASSWORD_LENGTH }} characters in
+        the password.
       </p>
       <UiTextField
         v-model="currentPassword"
         label="Current password"
         type="password"
         autocomplete="current-password"
+        :error="errorFor('current')"
       />
-      <UiTextField v-model="username" label="Your username" autocomplete="username" spellcheck="false" />
+      <UiTextField
+        v-model="username"
+        label="Your username"
+        autocomplete="username"
+        spellcheck="false"
+        :error="errorFor('username')"
+      />
       <UiTextField
         v-model="password"
         label="New password"
         type="password"
         autocomplete="new-password"
-        :error="error"
+        :error="errorFor('password')"
       />
-      <UiTextField v-model="confirm" label="Confirm password" type="password" autocomplete="new-password" />
+      <UiTextField
+        v-model="confirm"
+        label="Confirm password"
+        type="password"
+        autocomplete="new-password"
+        :error="errorFor('confirm')"
+      />
+      <p v-if="errorFor('form')" role="alert">{{ errorFor("form") }}</p>
       <UiButton type="submit" variant="primary" :busy="busy">Save account</UiButton>
       <button type="button" class="signout" @click="signOut()">Sign out</button>
     </form>
@@ -129,7 +151,8 @@ h1 {
 
 .signout {
   justify-self: center;
-  padding: 0;
+  min-height: var(--size-tap);
+  padding: 0 var(--space-md);
   border: 0;
   background: transparent;
   color: var(--color-link);

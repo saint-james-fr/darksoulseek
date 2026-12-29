@@ -367,7 +367,13 @@ async fn change_credentials(
     match ctx.auth.verify_current(&current) {
         Ok(true) => {}
         Ok(false) => {
-            return ApiError::unauthorized("the current password is wrong").into_response();
+            // Not a 401: that one means the session ended, and the page answers it by asking to sign in again.
+            return ApiError::new(
+                StatusCode::FORBIDDEN,
+                "wrong_password",
+                "the current password is wrong",
+            )
+            .into_response();
         }
         Err(error) => return ApiError::internal(error.to_string()).into_response(),
     }
