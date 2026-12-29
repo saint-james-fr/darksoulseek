@@ -79,12 +79,13 @@ defineProps<{
 
 @media (width < 56.25rem) {
   .trigger {
+    row-gap: var(--space-2xs);
     min-block-size: var(--size-tap);
   }
 
-  /* The question needs the line; the topic chips above already sort by topic. */
+  /* The question needs the line: its tag goes under it instead of squeezing it. */
   .tag {
-    display: none;
+    grid-column: 2;
   }
 }
 
