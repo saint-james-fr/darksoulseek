@@ -182,7 +182,7 @@ const page = useMaintenancePage();
   flex-wrap: wrap;
   gap: var(--space-xs);
   margin: 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
 }
 
@@ -223,7 +223,7 @@ const page = useMaintenancePage();
 
 .note {
   margin: 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
 }
 

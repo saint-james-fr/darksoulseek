@@ -26,7 +26,7 @@ export const retagPlanLine = (count: number): string =>
       : `Retag up to ${String(count)} files to match the catalog.`;
 
 export const maintenanceClassLabel = (cls: string): string =>
-  cls.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  cls.replaceAll("_", " ").replace(/^\w/, (letter) => letter.toUpperCase());
 
 export const maintenanceClassTone = (cls: string): PillTone => {
   switch (cls) {
