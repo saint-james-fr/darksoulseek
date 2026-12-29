@@ -18,8 +18,8 @@ You need:
 - **Docker** — only for `just dev-web`, which runs slskd in a container.
 
 ```bash
-git clone https://github.com/saint-james-fr/discogs_slskd.git
-cd discogs_slskd
+git clone https://github.com/saint-james-fr/darksoulseek.git
+cd darksoulseek
 yarn --cwd web install --frozen-lockfile
 just dev-desktop
 ```

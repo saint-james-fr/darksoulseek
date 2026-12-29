@@ -5,7 +5,7 @@ use specta::Type;
 
 /// Where the latest manifest lives. Shells fetch this; the UI never talks to GitHub.
 pub const MANIFEST_URL: &str =
-    "https://github.com/saint-james-fr/discogs_slskd/releases/latest/download/dist-manifest.json";
+    "https://github.com/saint-james-fr/darksoulseek/releases/latest/download/dist-manifest.json";
 
 const COMPOSE_HINT: &str = "docker compose pull && docker compose up -d";
 
@@ -219,10 +219,10 @@ mod tests {
 
     const FIXTURE: &str = r#"{
       "version": "2.2.0",
-      "notes_url": "https://github.com/saint-james-fr/discogs_slskd/releases/tag/v2.2.0",
+      "notes_url": "https://github.com/saint-james-fr/darksoulseek/releases/tag/v2.2.0",
       "channels": {
         "desktop-macos-aarch64": {
-          "url": "https://github.com/saint-james-fr/discogs_slskd/releases/download/v2.2.0/darksoulseek_2.2.0_aarch64.dmg",
+          "url": "https://github.com/saint-james-fr/darksoulseek/releases/download/v2.2.0/darksoulseek_2.2.0_aarch64.dmg",
           "sha256": "abc"
         },
         "server-ghcr": {
@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(
             result.action,
             Some(UpdateActionDto::OpenUrl {
-                url: "https://github.com/saint-james-fr/discogs_slskd/releases/download/v2.2.0/darksoulseek_2.2.0_aarch64.dmg"
+                url: "https://github.com/saint-james-fr/darksoulseek/releases/download/v2.2.0/darksoulseek_2.2.0_aarch64.dmg"
                     .to_owned()
             })
         );

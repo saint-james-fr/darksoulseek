@@ -5,7 +5,7 @@
 
 [Unit]
 Description=Pull the soulseekd image and recreate the daemon when it changed
-Documentation=https://github.com/saint-james-fr/discogs_slskd
+Documentation=https://github.com/saint-james-fr/darksoulseek
 After=docker.service network-online.target
 Requires=docker.service
 Wants=network-online.target

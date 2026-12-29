@@ -63,7 +63,7 @@
     <a href="demo/">Demo</a>
     <a href="./#install" class="wide">Install</a>
     <a href="docs.html" aria-current="page">Docs</a>
-    <a href="https://github.com/saint-james-fr/discogs_slskd">GitHub</a>
+    <a href="https://github.com/saint-james-fr/darksoulseek">GitHub</a>
   </nav>
 </header>
 
@@ -91,10 +91,10 @@
 <h2 id="desktop">Desktop</h2>
 <div class="scroll"><table>
 <tr><th>Computer</th><th>File</th></tr>
-<tr><td>macOS 11 or later, Apple silicon</td><td><a href="https://github.com/saint-james-fr/discogs_slskd/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_aarch64.dmg">darksoulseek_{{VERSION}}_aarch64.dmg</a></td></tr>
-<tr><td>macOS 11 or later, Intel</td><td><a href="https://github.com/saint-james-fr/discogs_slskd/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_x64.dmg">darksoulseek_{{VERSION}}_x64.dmg</a></td></tr>
-<tr><td>Windows 10 or 11, one user</td><td><a href="https://github.com/saint-james-fr/discogs_slskd/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_x64-setup.exe">darksoulseek_{{VERSION}}_x64-setup.exe</a></td></tr>
-<tr><td>Windows 10 or 11, whole machine</td><td><a href="https://github.com/saint-james-fr/discogs_slskd/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_x64_en-US.msi">darksoulseek_{{VERSION}}_x64_en-US.msi</a></td></tr>
+<tr><td>macOS 11 or later, Apple silicon</td><td><a href="https://github.com/saint-james-fr/darksoulseek/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_aarch64.dmg">darksoulseek_{{VERSION}}_aarch64.dmg</a></td></tr>
+<tr><td>macOS 11 or later, Intel</td><td><a href="https://github.com/saint-james-fr/darksoulseek/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_x64.dmg">darksoulseek_{{VERSION}}_x64.dmg</a></td></tr>
+<tr><td>Windows 10 or 11, one user</td><td><a href="https://github.com/saint-james-fr/darksoulseek/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_x64-setup.exe">darksoulseek_{{VERSION}}_x64-setup.exe</a></td></tr>
+<tr><td>Windows 10 or 11, whole machine</td><td><a href="https://github.com/saint-james-fr/darksoulseek/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_x64_en-US.msi">darksoulseek_{{VERSION}}_x64_en-US.msi</a></td></tr>
 </table></div>
 <p>The app includes slskd, which speaks to Soulseek, and FFmpeg, which handles artwork. If you already run slskd, point the app at it in <b>Settings → Soulseek</b>.</p>
 
@@ -185,7 +185,7 @@ sudo chown -R 1000:1000 config library downloads incomplete slskd</code></pre>
 <ol start="2">
 <li>Get the compose file and set the image.</li>
 </ol>
-<pre class="code"><code>curl -fsSLo compose.yml https://raw.githubusercontent.com/saint-james-fr/discogs_slskd/v{{VERSION}}/deploy/compose.yml
+<pre class="code"><code>curl -fsSLo compose.yml https://raw.githubusercontent.com/saint-james-fr/darksoulseek/v{{VERSION}}/deploy/compose.yml
 sed -i 's#ghcr.io/OWNER/darksoulseek:latest#ghcr.io/saint-james-fr/darksoulseek:{{VERSION}}#' compose.yml</code></pre>
 <ol start="3">
 <li>Create <code>.env</code> with your Soulseek account and a random key, and keep it private.</li>
@@ -213,7 +213,7 @@ docker exec darksoulseek darksoulseekd health --data-dir /data</code></pre>
 <h3>Upgrading</h3>
 <p>Change the version in <code>compose.yml</code>, then:</p>
 <pre class="code"><code>docker compose pull &amp;&amp; docker compose up -d</code></pre>
-<p>The database is backed up before its format changes. To go back, use the previous version and restore that backup. The <a href="https://github.com/saint-james-fr/discogs_slskd/blob/develop/deploy/README.md">deploy guide</a> has the details on proxies, logs and rollback.</p>
+<p>The database is backed up before its format changes. To go back, use the previous version and restore that backup. The <a href="https://github.com/saint-james-fr/darksoulseek/blob/develop/deploy/README.md">deploy guide</a> has the details on proxies, logs and rollback.</p>
 
 <h2 id="data">Data and backups</h2>
 <ul>
@@ -242,13 +242,13 @@ docker exec darksoulseek darksoulseekd health --data-dir /data</code></pre>
 <h3>Server: downloads finish but are not filed</h3>
 <p>darksoulseek and slskd must see the downloads at the same path. Mount the same host folder at <code>/downloads</code> in both.</p>
 <h3>Something else looks stuck</h3>
-<p><b>Settings → Diagnostics</b> runs health checks and saves a bundle. Attach it to a <a href="https://github.com/saint-james-fr/discogs_slskd/issues">bug report</a>.</p>
+<p><b>Settings → Diagnostics</b> runs health checks and saves a bundle. Attach it to a <a href="https://github.com/saint-james-fr/darksoulseek/issues">bug report</a>.</p>
 </article>
 </main>
 </div>
 <footer class="ink">
   <a class="mark" href="./">darksoulseek</a>
-  <p>Something wrong or missing here? <a href="https://github.com/saint-james-fr/discogs_slskd/issues">Open an issue</a>.</p>
+  <p>Something wrong or missing here? <a href="https://github.com/saint-james-fr/darksoulseek/issues">Open an issue</a>.</p>
 </footer>
 </body>
 </html>

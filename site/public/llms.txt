@@ -4,7 +4,7 @@
 
 Key facts:
 
-- License: MIT. Source: https://github.com/saint-james-fr/discogs_slskd
+- License: MIT. Source: https://github.com/saint-james-fr/darksoulseek
 - Stack: Rust, Tauri, Vue, SQLite, slskd.
 - Discogs access is read-only: it never writes back to your Discogs account.
 - No telemetry, no cloud account. It talks to Discogs and Soulseek, asks GitHub for new versions and asks ifconfig.co whether the Soulseek port is open.
@@ -15,23 +15,23 @@ Key facts:
 
 - [Live demo](https://darksoulseek.maxencerobinet.fr/demo/): the real interface in your browser over a made-up collection. Nothing to install, nothing downloaded.
 - [Website](https://darksoulseek.maxencerobinet.fr/): what it does, three workflows, install links.
-- [Download](https://github.com/saint-james-fr/discogs_slskd/releases/latest): macOS and Windows builds, server tarballs and checksums.
+- [Download](https://github.com/saint-james-fr/darksoulseek/releases/latest): macOS and Windows builds, server tarballs and checksums.
 
 ## Docs
 
 - [User docs](https://darksoulseek.maxencerobinet.fr/docs.html): install, first run, hunting, quality rules, waits and retries, Needs you, Auto, library upkeep, server, data and backups, copyright and safety, troubleshooting.
-- [Deploy guide](https://github.com/saint-james-fr/discogs_slskd/blob/develop/deploy/README.md): Docker compose, TLS, backups, upgrades and rollback for the headless server.
+- [Deploy guide](https://github.com/saint-james-fr/darksoulseek/blob/develop/deploy/README.md): Docker compose, TLS, backups, upgrades and rollback for the headless server.
 
 ## Source and contributing
 
-- [GitHub repository](https://github.com/saint-james-fr/discogs_slskd)
-- [README](https://github.com/saint-james-fr/discogs_slskd/blob/develop/README.md)
-- [AGENTS.md](https://github.com/saint-james-fr/discogs_slskd/blob/develop/AGENTS.md): commands, invariants and layout for coding agents.
-- [Issues](https://github.com/saint-james-fr/discogs_slskd/issues): bug reports and feature requests.
-- [Pull requests](https://github.com/saint-james-fr/discogs_slskd/pulls): welcome; open an issue first for anything larger than a fix.
-- [Releases](https://github.com/saint-james-fr/discogs_slskd/releases)
+- [GitHub repository](https://github.com/saint-james-fr/darksoulseek)
+- [README](https://github.com/saint-james-fr/darksoulseek/blob/develop/README.md)
+- [AGENTS.md](https://github.com/saint-james-fr/darksoulseek/blob/develop/AGENTS.md): commands, invariants and layout for coding agents.
+- [Issues](https://github.com/saint-james-fr/darksoulseek/issues): bug reports and feature requests.
+- [Pull requests](https://github.com/saint-james-fr/darksoulseek/pulls): welcome; open an issue first for anything larger than a fix.
+- [Releases](https://github.com/saint-james-fr/darksoulseek/releases)
 
 ## Optional
 
-- [GLOSSARY.md](https://github.com/saint-james-fr/discogs_slskd/blob/develop/GLOSSARY.md): product language (release, track, hunt, source, pick, transfer, filing, surfaces).
-- [Architecture decisions](https://github.com/saint-james-fr/discogs_slskd/tree/develop/docs/adr)
+- [GLOSSARY.md](https://github.com/saint-james-fr/darksoulseek/blob/develop/GLOSSARY.md): product language (release, track, hunt, source, pick, transfer, filing, surfaces).
+- [Architecture decisions](https://github.com/saint-james-fr/darksoulseek/tree/develop/docs/adr)
