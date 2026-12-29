@@ -43,7 +43,7 @@ const PLAIN_ERRORS: readonly (readonly [RegExp, string])[] = [
     "This version of the app cannot read this saved job, so it did not run. Update the app.",
   ],
   [
-    /panicked|^wrong payload|^unexpected value .* in |stored value|store writer|read task stopped/,
+    /panicked|^wrong payload|^unexpected value .* in |stored value|writer has stopped|read task stopped/,
     "The app hit a bug while doing this. Save a diagnostics bundle and report it.",
   ],
 ];
