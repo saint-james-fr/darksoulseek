@@ -49,7 +49,7 @@ it("names each status in the funnel the way the library does", async () => {
   expect(await screen.findByRole("img", { name: "Releases by status" })).toBeTruthy();
 });
 
-it("repairs the rollups from the failing check and says what changed", async () => {
+it("recalculates the counts from the failing check and says what changed", async () => {
   const repairRollups = vi.fn(() => ({ releases: 2, statuses: 1 }));
   mockApp({
     getDiagnostics: () => ({
@@ -58,8 +58,8 @@ it("repairs the rollups from the failing check and says what changed", async () 
         {
           id: "rollup",
           name: "Track counts",
-          detail: "2 releases disagree",
-          hint: "Repairing recalculates them from each release's tracklist.",
+          detail: "2 releases show the wrong counts",
+          hint: "Recalculate counts reads each release's tracklist again.",
           ok: false,
         },
       ],
@@ -68,10 +68,10 @@ it("repairs the rollups from the failing check and says what changed", async () 
   });
   await renderApp("/settings?section=diagnostics");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Repair rollups" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Recalculate counts" }));
 
   expect(repairRollups).toHaveBeenCalled();
-  expect(await screen.findByText("Repaired 2 releases — 1 changed status.")).toBeTruthy();
+  expect(await screen.findByText("Recalculated counts for 2 releases — 1 changed status.")).toBeTruthy();
 });
 
 it("shows genre completion, enrichment coverage and failure reasons", async () => {
@@ -115,15 +115,15 @@ it("lists the doctor's checks and saves a bundle", async () => {
         {
           id: "rollup",
           name: "Track counts",
-          detail: "2 releases disagree",
-          hint: "Repairing recalculates them from each release's tracklist.",
+          detail: "2 releases show the wrong counts",
+          hint: "Recalculate counts reads each release's tracklist again.",
           ok: false,
         },
         {
           id: "job-payloads",
-          name: "Job payloads",
-          detail: "0 jobs failed",
-          hint: "A payload that cannot be decoded is a version mismatch.",
+          name: "Saved jobs",
+          detail: "0 jobs could not be read by this version",
+          hint: "The job did not run.",
           ok: true,
         },
       ],
@@ -136,11 +136,13 @@ it("lists the doctor's checks and saves a bundle", async () => {
   expect(await screen.findByText("1 failing")).toBeTruthy();
   const checks = await screen.findByRole("list", { name: "Checks" });
   expect(within(checks).getAllByRole("listitem")).toHaveLength(2);
-  expect(checks.textContent).toContain("2 releases disagree");
+  expect(checks.textContent).toContain("2 releases show the wrong counts");
+  // A passing check shows only its name.
+  expect(checks.textContent).not.toContain("0 jobs");
 
   // A failing check explains itself instead of leaving a dead end.
-  expect(checks.textContent).toContain("Repairing recalculates");
-  expect(screen.getByRole("button", { name: "Repair rollups" })).toBeTruthy();
+  expect(checks.textContent).toContain("reads each release's tracklist again");
+  expect(screen.getByRole("button", { name: "Recalculate counts" })).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Save a bundle" }));
   expect(writeDiagnostics).toHaveBeenCalled();
@@ -155,8 +157,8 @@ it("says a healthy store passes every check", async () => {
         {
           id: "rollup",
           name: "Track counts",
-          detail: "0 releases disagree",
-          hint: "Repairing recalculates them from each release's tracklist.",
+          detail: "0 releases show the wrong counts",
+          hint: "Recalculate counts reads each release's tracklist again.",
           ok: true,
         },
       ],
@@ -165,6 +167,21 @@ it("says a healthy store passes every check", async () => {
   await renderApp("/settings?section=diagnostics");
 
   expect(await screen.findByText("All pass")).toBeTruthy();
+});
+
+it("offers to try again when the checks cannot run", async () => {
+  const getDiagnostics = vi.fn(() => {
+    throw new Error("disk I/O error");
+  });
+  mockApp({ getDiagnostics });
+  await renderApp("/settings?section=diagnostics");
+
+  const calls = getDiagnostics.mock.calls.length;
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+  await waitFor(() => {
+    expect(getDiagnostics.mock.calls.length).toBeGreaterThan(calls);
+  });
 });
 
 it("shows what the app is doing right now, then what it has been doing", async () => {
