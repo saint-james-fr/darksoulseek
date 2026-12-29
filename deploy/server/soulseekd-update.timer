@@ -1,0 +1,10 @@
+[Unit]
+Description=Follow the soulseekd image tag every two minutes
+
+[Timer]
+OnCalendar=*:0/2
+AccuracySec=30s
+RandomizedDelaySec=20s
+
+[Install]
+WantedBy=timers.target

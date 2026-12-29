@@ -107,6 +107,7 @@ const facetCounts = (rows: ReleaseRow[], total: number) => {
   return {
     scopes: countBy((row) => row.scope),
     statuses: countBy((row) => row.status),
+    neverHunted: rows.filter((row) => row.status === "not_hunted" && row.filed === 0).length,
     genres: [{ value: "Electronic", count: total }],
     styles: [{ value: "IDM", count: total }],
     decades: [{ value: { kind: "of" as const, start: 2000 }, count: total }],

@@ -589,6 +589,8 @@ export type ExtraCopyDto = {
 export type FacetsDto = {
 	scopes: Count<ScopeDto>[],
 	statuses: Count<StatusDto>[],
+	/**  Stored `NotHunted` releases with nothing filed yet: the "Never hunted" tab, split from partly filed albums. */
+	neverHunted: number,
 	genres: Count<string>[],
 	/**  The finer Discogs axis, most common first: what the chip row in the reference app filters by. */
 	styles: Count<string>[],

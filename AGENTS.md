@@ -41,6 +41,7 @@ just deploy-server [flags]  # build linux/amd64 here, stream the image, compose 
 just deploy-server-seed     # one-time desktop-store migration into the target's data dir
 just deploy-server-host     # one-time nginx + mDNS + Tailscale Service exposure
 just deploy-server-backup   # one-time backup units (needs /etc/soulseekd-backup/env first)
+just deploy-server-update   # two-minute timer that pulls SOULSEEK_IMAGE (follows :develop)
 ```
 
 App semver: edit **`VERSION`** at repo root, then **`just sync-version`**. Plan: `docs/plans/2026-12-02-versioning-and-release-plan.md`.
@@ -132,7 +133,7 @@ is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, ra
 
 ### Issue tracker
 
-GitHub Issues on `saint-james-fr/discogs_slskd` via `gh`. See `docs/agents/issue-tracker.md`.
+GitHub Issues on `saint-james-fr/darksoulseek` via `gh`. See `docs/agents/issue-tracker.md`.
 
 **`/ticketing`** — end-to-end bug loop (issue, triage, fix, test, PR, close): skill [`.cursor/skills/ticketing/`](.cursor/skills/ticketing/).
 

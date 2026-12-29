@@ -1,6 +1,6 @@
 # Branch protection and repo safety
 
-Repo: **saint-james-fr/discogs_slskd** (private, personal account). Default branch: **`develop`** (integration trunk; `main` reserved for releases).
+Repo: **saint-james-fr/darksoulseek** (private, personal account). Default branch: **`develop`** (integration trunk; `main` reserved for releases).
 
 ## Branch protection on `main` (required — blocked today)
 

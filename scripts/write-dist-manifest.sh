@@ -7,6 +7,8 @@ version="${1:?version}"
 assets="${2:?assets dir}"
 out="${3:?output path}"
 sums="$assets/SHA256SUMS.txt"
+# The repository's name before it became saint-james-fr/darksoulseek; GitHub redirects it. Desktop apps up to 2.2.1 may
+# only open release links under this name, so the new one here would break their update button.
 repo="saint-james-fr/discogs_slskd"
 base="https://github.com/$repo/releases/download/v${version}"
 notes="https://github.com/$repo/releases/tag/v${version}"

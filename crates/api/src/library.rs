@@ -134,6 +134,8 @@ pub struct LibraryPage {
 pub struct FacetsDto {
     pub scopes: Vec<Count<ScopeDto>>,
     pub statuses: Vec<Count<StatusDto>>,
+    /// Stored `NotHunted` releases with nothing filed yet: the "Never hunted" tab, split from partly filed albums.
+    pub never_hunted: u32,
     pub genres: Vec<Count<String>>,
     /// The finer Discogs axis, most common first: what the chip row in the reference app filters by.
     pub styles: Vec<Count<String>>,
@@ -218,6 +220,7 @@ fn library_page(page: ListPage) -> Result<LibraryPage, CommandError> {
     let Facets {
         scopes,
         statuses,
+        never_hunted,
         genres,
         styles,
         decades,
@@ -232,6 +235,7 @@ fn library_page(page: ListPage) -> Result<LibraryPage, CommandError> {
         facets: FacetsDto {
             scopes: counts(scopes, scope_dto),
             statuses: counts(statuses, status_dto),
+            never_hunted,
             genres: counts(genres, |genre| genre),
             styles: counts(styles, |style| style),
             decades: counts(decades, |decade| match decade {

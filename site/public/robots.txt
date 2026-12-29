@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /stats
+
+# LLM-friendly index: https://darksoulseek.maxencerobinet.fr/llms.txt
+Sitemap: https://darksoulseek.maxencerobinet.fr/sitemap.xml

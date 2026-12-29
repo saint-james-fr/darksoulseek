@@ -1,0 +1,37 @@
+# darksoulseek
+
+> darksoulseek is a free, open source, local-first app that mirrors a Discogs collection, hunts missing records on Soulseek through slskd, and files finished albums into a tagged library with cover art. It runs as a macOS and Windows desktop app or as a headless Linux server with the same browser UI.
+
+Key facts:
+
+- License: MIT. Source: https://github.com/saint-james-fr/darksoulseek
+- Stack: Rust, Tauri, Vue, SQLite, slskd.
+- Discogs access is read-only: it never writes back to your Discogs account.
+- No telemetry, no cloud account. It talks to Discogs and Soulseek, asks GitHub for new versions and asks ifconfig.co whether the Soulseek port is open.
+- The desktop bundles slskd 0.26.2 and FFmpeg 9.1. The server ships as a container and tarballs.
+- Soulseek itself is legal, but most music shared on it is copyrighted: downloading or sharing it without permission is infringement in most countries, and the app does not change that. It only downloads files with an audio extension. Peers can see your IP address. See https://darksoulseek.maxencerobinet.fr/docs.html#legal
+
+## Try it
+
+- [Live demo](https://darksoulseek.maxencerobinet.fr/demo/): the real interface in your browser over a made-up collection. Nothing to install, nothing downloaded.
+- [Website](https://darksoulseek.maxencerobinet.fr/): what it does, three workflows, install links.
+- [Download](https://github.com/saint-james-fr/darksoulseek/releases/latest): macOS and Windows builds, server tarballs and checksums.
+
+## Docs
+
+- [User docs](https://darksoulseek.maxencerobinet.fr/docs.html): install, first run, hunting, quality rules, waits and retries, Needs you, Auto, library upkeep, server, data and backups, copyright and safety, troubleshooting.
+- [Deploy guide](https://github.com/saint-james-fr/darksoulseek/blob/develop/deploy/README.md): Docker compose, TLS, backups, upgrades and rollback for the headless server.
+
+## Source and contributing
+
+- [GitHub repository](https://github.com/saint-james-fr/darksoulseek)
+- [README](https://github.com/saint-james-fr/darksoulseek/blob/develop/README.md)
+- [AGENTS.md](https://github.com/saint-james-fr/darksoulseek/blob/develop/AGENTS.md): commands, invariants and layout for coding agents.
+- [Issues](https://github.com/saint-james-fr/darksoulseek/issues): bug reports and feature requests.
+- [Pull requests](https://github.com/saint-james-fr/darksoulseek/pulls): welcome; open an issue first for anything larger than a fix.
+- [Releases](https://github.com/saint-james-fr/darksoulseek/releases)
+
+## Optional
+
+- [GLOSSARY.md](https://github.com/saint-james-fr/darksoulseek/blob/develop/GLOSSARY.md): product language (release, track, hunt, source, pick, transfer, filing, surfaces).
+- [Architecture decisions](https://github.com/saint-james-fr/darksoulseek/tree/develop/docs/adr)

@@ -41,10 +41,10 @@ it("offers a download when a newer desktop release is available", async () => {
       status: "available",
       current: "2.1.0",
       latest: "2.2.0",
-      notesUrl: "https://github.com/saint-james-fr/discogs_slskd/releases/tag/v2.2.0",
+      notesUrl: "https://github.com/saint-james-fr/darksoulseek/releases/tag/v2.2.0",
       action: {
         kind: "open_url",
-        url: "https://github.com/saint-james-fr/discogs_slskd/releases/download/v2.2.0/darksoulseek_2.2.0_aarch64.dmg",
+        url: "https://github.com/saint-james-fr/darksoulseek/releases/download/v2.2.0/darksoulseek_2.2.0_aarch64.dmg",
       },
       detail: null,
     }),
@@ -64,7 +64,7 @@ it("shows the GHCR image when a server update is available", async () => {
       status: "available",
       current: "2.1.0",
       latest: "2.2.0",
-      notesUrl: "https://github.com/saint-james-fr/discogs_slskd/releases/tag/v2.2.0",
+      notesUrl: "https://github.com/saint-james-fr/darksoulseek/releases/tag/v2.2.0",
       action: {
         kind: "show_pull",
         image: "ghcr.io/saint-james-fr/darksoulseek:2.2.0",
@@ -97,4 +97,19 @@ it("filters FAQ items by topic and search query", async () => {
 
   expect(within(help).getByText(/Why does Port forwarding matter/)).toBeTruthy();
   expect(within(help).queryByText(/What keyboard shortcuts are available/)).toBeNull();
+});
+
+it("answers whether Soulseek is safe and legal, for the words people search", async () => {
+  mockApp();
+  await renderApp("/help");
+
+  const help = await screen.findByRole("region", { name: "Help & FAQ" });
+  await userEvent.click(within(help).getByRole("button", { name: "Legal & safety" }));
+  const search = within(help).getByRole("searchbox", { name: "Search help topics" });
+
+  for (const word of ["legal", "copyright", "IP address"]) {
+    await userEvent.clear(search);
+    await userEvent.type(search, word);
+    expect(within(help).getByText("Is Soulseek safe and legal?")).toBeTruthy();
+  }
 });

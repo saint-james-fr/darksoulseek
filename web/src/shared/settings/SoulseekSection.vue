@@ -6,6 +6,7 @@ import { engineLight } from "@/app/engine-light";
 import { engineStatusQuery } from "@/app/queries";
 import { commands, errorMessage, type SettingsDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
@@ -13,6 +14,7 @@ import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
 import { useSettingsMutation } from "./settings-mutation";
+import { SOULSEEK_SAFETY } from "./soulseek-safety";
 
 const { settings } = defineProps<{ settings: SettingsDto }>();
 
@@ -231,6 +233,15 @@ const {
     </UiSettingsGroup>
 
     <p v-if="portCheckError" class="error" role="alert">{{ errorMessage(portCheckError) }}</p>
+
+    <UiSettingsGroup title="Copyright and safety" title-id="safety-title">
+      <UiSettingsRow
+        description="Soulseek is peer-to-peer: the people you connect with can see your IP address. Downloading copyrighted music without permission is infringement in most countries."
+      />
+      <UiFaqItem :question="SOULSEEK_SAFETY.question">
+        <p v-for="paragraph in SOULSEEK_SAFETY.paragraphs" :key="paragraph">{{ paragraph }}</p>
+      </UiFaqItem>
+    </UiSettingsGroup>
   </section>
 </template>
 

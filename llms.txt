@@ -1,0 +1,16 @@
+# darksoulseek
+
+> darksoulseek is a free, open source, local-first app that mirrors a Discogs collection, hunts missing records on Soulseek through slskd, and files finished albums into a tagged library with cover art. It runs as a macOS and Windows desktop app or as a headless Linux server with the same browser UI.
+
+Start here:
+
+- [Website](https://darksoulseek.maxencerobinet.fr/)
+- [Live demo](https://darksoulseek.maxencerobinet.fr/demo/): the real interface over a made-up collection.
+- [User docs](https://darksoulseek.maxencerobinet.fr/docs.html)
+- [Full LLM-friendly index](https://darksoulseek.maxencerobinet.fr/llms.txt)
+- [README](README.md): what it does, highlights, install and development.
+- [AGENTS.md](AGENTS.md): commands, invariants and layout for coding agents.
+- [Deploy guide](deploy/README.md): Docker compose, TLS, backups, upgrades and rollback.
+- [GLOSSARY.md](GLOSSARY.md): product language.
+
+Source, issues and releases: https://github.com/saint-james-fr/darksoulseek

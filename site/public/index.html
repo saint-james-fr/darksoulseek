@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>darksoulseek: hunt your Discogs collection on Soulseek</title>
+<meta name="description" content="Free, open source app for macOS, Windows and Linux servers. It reads your Discogs collection, finds the records on Soulseek and files the albums on your disk, named and tagged.">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#0b0a09">
+<link rel="canonical" href="https://darksoulseek.maxencerobinet.fr/">
+<link rel="alternate" type="text/markdown" href="https://darksoulseek.maxencerobinet.fr/llms.txt" title="llms.txt">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="darksoulseek">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://darksoulseek.maxencerobinet.fr/">
+<meta property="og:title" content="darksoulseek: hunt your Discogs collection on Soulseek">
+<meta property="og:description" content="Free, open source app that reads your Discogs collection, hunts the missing records on Soulseek and files the albums on your disk, named and tagged.">
+<meta property="og:image" content="https://darksoulseek.maxencerobinet.fr/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="darksoulseek: a sword in blue ASCII flames on a black page.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="darksoulseek: hunt your Discogs collection on Soulseek">
+<meta name="twitter:description" content="Free, open source app that reads your Discogs collection, hunts the missing records on Soulseek and files the albums on your disk, named and tagged.">
+<meta name="twitter:image" content="https://darksoulseek.maxencerobinet.fr/img/og.png">
+<meta name="twitter:image:alt" content="darksoulseek: a sword in blue ASCII flames on a black page.">
+<link rel="icon" href="img/icon.png">
+<link rel="preload" href="fonts/jacquard-24.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/plex-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://darksoulseek.maxencerobinet.fr/#website",
+      "name": "darksoulseek",
+      "url": "https://darksoulseek.maxencerobinet.fr/",
+      "description": "Free, open source app that reads your Discogs collection, finds the records on Soulseek and files the albums on your disk, named and tagged.",
+      "inLanguage": "en"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://darksoulseek.maxencerobinet.fr/#app",
+      "name": "darksoulseek",
+      "applicationCategory": "MultimediaApplication",
+      "operatingSystem": "macOS 11+, Windows 10/11, Linux (server, amd64)",
+      "softwareVersion": "{{VERSION}}",
+      "description": "Local-first Discogs to Soulseek to library manager. Hunts missing records through slskd, ranks sources against the release tracklist, and files finished albums with Discogs tags and cover art.",
+      "url": "https://darksoulseek.maxencerobinet.fr/",
+      "downloadUrl": "https://github.com/saint-james-fr/darksoulseek/releases/latest",
+      "codeRepository": "https://github.com/saint-james-fr/darksoulseek",
+      "license": "https://opensource.org/license/mit",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "sameAs": ["https://github.com/saint-james-fr/darksoulseek"],
+      "featureList": [
+        "Read-only Discogs collection and wantlist sync",
+        "Soulseek hunting through bundled slskd",
+        "Tracklist-aware source ranking with a quality floor",
+        "Tagged album filing with cover art",
+        "Library maintenance: names, tags, duplicates, orphans",
+        "Auto hunt and Auto download with scope and time window",
+        "Desktop app for macOS and Windows, headless server for Linux"
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="mark" href="./">darksoulseek</a>
+  <nav aria-label="Main">
+    <a href="demo/">Demo</a>
+    <a href="#install" class="wide">Install</a>
+    <a href="docs.html">Docs</a>
+    <a href="https://github.com/saint-james-fr/darksoulseek">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero ink">
+  <canvas id="fire" aria-hidden="true"></canvas>
+  <div class="hero-words">
+    <h1>Hunt your Discogs collection on Soulseek</h1>
+    <p>You bought the record. Now you want the files, with the right names. darksoulseek reads your Discogs collection, finds the albums on Soulseek and puts them on your disk, tagged and with the cover. Free and open source.</p>
+    <div class="actions">
+      <a class="button" href="#install">Get darksoulseek</a>
+      <a class="button quiet" href="demo/">Try the demo</a>
+    </div>
+  </div>
+</section>
+
+<section class="ink shelf">
+  <div class="head split">
+    <h2 data-initial="Y" data-field="stars">Your mission is to catch them all</h2>
+    <p>Your collection and wantlist, copied from Discogs. Each record shows what is on your disk, what is downloading and what is still missing.</p>
+  </div>
+  <div class="viewer auto" style="--hold: 5s">
+    <div class="tabs" role="tablist" aria-label="Screens">
+      <button role="tab" aria-selected="true" aria-controls="screen" data-shot="library" data-alt="The Collection page: a list of records with a progress bar for each one.">Collection</button>
+      <button role="tab" aria-selected="false" aria-controls="screen" tabindex="-1" data-shot="release" data-alt="A record page: sleeve, label, sources found, best quality and the tracklist.">One record</button>
+      <button role="tab" aria-selected="false" aria-controls="screen" tabindex="-1" data-shot="transfers" data-alt="The Transfers page: downloads in progress with their speed.">Transfers</button>
+      <button role="tab" aria-selected="false" aria-controls="screen" tabindex="-1" data-shot="auto" data-alt="The Auto page: a master switch, a scope, two stages and a weekly time window.">Auto</button>
+    </div>
+    <button class="pause" type="button">[ pause ]</button>
+    <figure class="kindle" id="screen" role="tabpanel" aria-label="Collection">
+      <img src="img/screens/library.webp" width="2480" height="1560" alt="The Collection page: a list of records with a progress bar for each one.">
+      <canvas aria-hidden="true"></canvas>
+    </figure>
+  </div>
+  <div class="invite">
+    <a class="button" href="demo/">Open the live demo</a>
+    <p>It is the real interface, running in your browser on made-up records. Hunt one, turn on Auto, break things. Nothing to install and nothing is downloaded.</p>
+  </div>
+</section>
+
+<section class="vellum steps">
+  <div class="head">
+    <h2 data-initial="F" data-field="vine">From Discogs to your disk</h2>
+  </div>
+  <ol class="strips">
+    <li>
+      <canvas data-scene="shelf" aria-hidden="true"></canvas>
+      <div><h3>Sync</h3><p>Paste a Discogs token. Your records arrive with their tracklists and covers. New ones follow each time the app starts.</p></div>
+    </li>
+    <li>
+      <canvas data-scene="radar" aria-hidden="true"></canvas>
+      <div><h3>Hunt</h3><p>Pick one record, select a few, or leave it to Auto. You see which tracks each person has, and in which format.</p></div>
+    </li>
+    <li>
+      <canvas data-scene="river" aria-hidden="true"></canvas>
+      <div><h3>Download</h3><p>One click takes the best copy your rules allow. If the other person goes offline or keeps you in the queue for five minutes, the app tries the next one.</p></div>
+    </li>
+    <li>
+      <canvas data-scene="file" aria-hidden="true"></canvas>
+      <div><h3>File</h3><p>The album lands in <code>Artist - Album</code>, with titles, year, label and styles from Discogs, and its cover.</p></div>
+    </li>
+  </ol>
+</section>
+
+<section class="ink boss" id="hunt">
+  <div class="head split">
+    <h2 data-initial="L" data-field="fire">Light the fire of Auto</h2>
+    <p>Then go to bed. Auto goes through your collection record by record, hunts what you are missing and downloads what fits. You set the lowest quality, the genres and decades it may touch, and the hours it may work.</p>
+  </div>
+  <div class="arena" id="auto">
+    <canvas id="disc" role="img" aria-label="A record with one groove per track. Its rim burns while Auto is on, and a groove lights up for each track that arrives."></canvas>
+    <div class="deck">
+      <button class="lever" type="button" role="switch" aria-checked="false" id="lever"><span class="slot" aria-hidden="true"></span><b>Auto</b><i>Off. Nothing happens until you ask.</i></button>
+      <fieldset>
+        <legend>Lowest quality you accept</legend>
+        <label><input type="radio" name="floor" value="mp3_320" checked><span>MP3 320</span></label>
+        <label><input type="radio" name="floor" value="flac"><span>FLAC</span></label>
+        <label><input type="radio" name="floor" value="any"><span>No minimum</span></label>
+      </fieldset>
+      <ol class="night" aria-label="Records Auto goes through"></ol>
+      <div class="bossbar">
+        <p><b>What is missing</b> <output id="left">26 tracks missing</output></p>
+        <div class="hp"><i class="lag"></i><i class="now"></i></div>
+      </div>
+    </div>
+    <div class="banner" aria-hidden="true"><span></span></div>
+  </div>
+  <div class="aside">
+    <figure class="kindle">
+      <img src="img/screens/sources.webp" width="2480" height="1560" loading="lazy" alt="The Sources pane: four peers, and for each track a dot showing who has it and which file is picked.">
+      <canvas aria-hidden="true"></canvas>
+    </figure>
+    <div>
+      <p>In the morning, <b>Transfers</b> shows what is still moving and <b>Handling</b> shows what failed and when it tries again. Records that want a decision are in <b>Needs you</b>, with the reason.</p>
+      <p>Prefer to choose yourself? Open <b>Sources</b> on a record and pick track by track. Here five tracks come as FLAC from one person and three as MP3 from another.</p>
+    </div>
+  </div>
+  <p class="foot">Auto is off until you turn it on. On the desktop, keep the app open and the computer awake. It pauses when less than 50 GB is free on the disk.</p>
+</section>
+
+<section class="vellum serpent" id="files">
+  <div class="head split">
+    <h2 data-initial="S" data-field="moon">Soulseek never has the right file?</h2>
+    <p>You wanted the album version and got the radio edit. The “320” sounds like a phone call. Two tracks of eight never came. The right file is often there, three folders down. darksoulseek goes through them for you, and Auto leaves everything that doesn't fit your record.</p>
+  </div>
+  <div class="gate auto" id="gate" style="--hold: 4.2s">
+    <div class="lair">
+      <canvas aria-hidden="true"></canvas>
+      <div class="slip" aria-live="off">
+        <p class="wants">You want <b>Long Coal</b>, 7:24. Somebody offers:</p>
+        <p class="name"></p>
+        <p class="facts"><span class="tier"></span> <span class="time"></span> <span class="size"></span></p>
+        <p class="stamp"></p>
+      </div>
+    </div>
+    <div class="tabs" role="tablist" aria-label="What Auto checks">
+      <button role="tab" aria-selected="true"><b>The right track</b><span>The file name has to carry the title Discogs gives.</span></button>
+      <button role="tab" aria-selected="false" tabindex="-1"><b>The right version</b><span>More than five seconds off, and it is a radio edit or an extended mix.</span></button>
+      <button role="tab" aria-selected="false" tabindex="-1"><b>No fakes</b><span>A true 320 of this track weighs about 17 MB. This one weighs 7, so its whole folder is out.</span></button>
+      <button role="tab" aria-selected="false" tabindex="-1"><b>Your quality</b><span>Real, but under the minimum you set. Only you can say yes to it.</span></button>
+      <button role="tab" aria-selected="false" tabindex="-1"><b>The one</b><span>Everything fits. It lands in your library under its Discogs name, tagged.</span></button>
+    </div>
+    <button class="pause" type="button">[ pause ]</button>
+  </div>
+  <div class="columns after">
+    <p><b>And the whole record.</b> Folders are held against the Discogs tracklist, and a complete one goes first. If nobody has all of it, the missing tracks come from somebody else.</p>
+    <p><b>And if it breaks.</b> The other person goes offline, the queue doesn't move, the file won't open: the app goes to the next person by itself. When nothing fits, the record waits in <b>Needs you</b> and tells you why.</p>
+  </div>
+</section>
+
+<section class="ink ruins" id="maintenance">
+  <div class="head">
+    <h2 data-initial="B" data-field="rain">Build your collection like a castle</h2>
+    <p>Old downloads leave wrong names, empty tags, doubles and dead paths behind. One scan compares your library with Discogs and lists what is off. Fix one row or a whole batch. Every rename and delete goes into a log.</p>
+  </div>
+  <div class="restored">
+  <canvas id="castle" aria-hidden="true"></canvas>
+  <div class="rebuild">
+    <pre class="tree" id="tree"></pre>
+    <button class="button" type="button" id="repair" aria-pressed="false">Repair it</button>
+  </div>
+  <figure class="kindle">
+    <img src="img/screens/maintenance.webp" width="2480" height="1560" loading="lazy" alt="The Maintenance page after a scan: eight findings, 66 tracks that agree, and a list of files to rename or retag.">
+    <canvas aria-hidden="true"></canvas>
+  </figure>
+  </div>
+</section>
+
+<section class="vellum help" id="help">
+  <div class="head">
+    <h2 data-initial="W" data-field="stars">Will this help me if…</h2>
+  </div>
+  <div class="diptych">
+    <div class="yes">
+      <h3>Yes</h3>
+      <dl>
+        <div><dt>I want a digital copy of my whole Discogs collection</dt><dd>That is the whole point. One folder per record, with the tracks Discogs lists, the right names, the tags and the cover. What is still missing stays on the list until you have it.</dd></div>
+        <div><dt>I want it to run while my laptop is shut</dt><dd>Put the server version on a machine that stays on, like a mini PC under the desk. It hunts day and night, and you check on it from your phone.</dd></div>
+        <div><dt>I have 3,000 records and no evenings left</dt><dd>That is what Auto is for. It keeps up to 8 records downloading at a time.</dd></div>
+        <div><dt>I want to self-host it</dt><dd>There is a Docker image and a compose file, and your coding agent can do the setup from the guide. No server at home? The desktop app does the same job on macOS and Windows.</dd></div>
+        <div><dt>I only want a specific high-end format and don't want to spend time on fake files</dt><dd>Set your quality floor to FLAC. Auto never goes under it, and an MP3 that lies about its bitrate is thrown out before you see it.</dd></div>
+        <div><dt>I DJ with Rekordbox</dt><dd>Designed by a DJ and collector, for DJs and collectors. Import the folder and the titles, genre and sleeves are already right.</dd></div>
+        <div><dt>Nobody is sharing this record right now</dt><dd>The app searches again after 15 minutes, then waits longer each time, up to a week. It keeps going until you stop it.</dd></div>
+        <div><dt>I don't want to be tracked</dt><dd>No telemetry and no account. It talks to Discogs and Soulseek, asks GitHub for new versions, and asks ifconfig.co whether your port is open.</dd></div>
+      </dl>
+    </div>
+    <div class="no ink">
+      <h3>No</h3>
+      <dl>
+        <div><dt>I don't use Discogs</dt><dd>The app works from your Discogs collection and wantlist. Catalogue your shelf there first.</dd></div>
+        <div><dt>I don't really know if I have enough space</dt><dd>Count first. An album in FLAC takes around 300 MB, so 1,000 records want about 300 GB. Auto stops when less than 50 GB is free.</dd></div>
+        <div><dt>I want all of it tonight</dt><dd>These are other people's computers. Some are slow, some are asleep, and some have forty people in the queue before you. A big collection takes time.</dd></div>
+        <div><dt>I want a record nobody on Soulseek has</dt><dd>Then there is nothing to find. That white label may stay a white label.</dd></div>
+        <div><dt>I'm looking for a player</dt><dd>It fills your music folder. Listen with whatever you like.</dd></div>
+        <div><dt>I want to be told what to listen to</dt><dd>No recommendations here. It hunts what you put on your lists.</dd></div>
+        <div><dt>My server is a Raspberry Pi</dt><dd>The Docker image is for amd64 only.</dd></div>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section class="vellum" id="legal">
+  <div class="head">
+    <h2 data-initial="I" data-field="moon">Is Soulseek safe and legal?</h2>
+  </div>
+  <div class="columns">
+    <p>Soulseek itself is legal, but most of what people share on it is copyrighted music. Downloading or sharing that without permission is copyright infringement in most countries. darksoulseek automates the search and the filing. It does not make a download lawful, so use your judgment.</p>
+    <p>darksoulseek only downloads files with an audio extension, never an app or a zip claiming to be an album. If you also use another Soulseek client, be wary of anything that isn't audio.</p>
+    <p>Buy the music you end up playing a lot, on Bandcamp or Beatport for example. It supports the artists, and you get a clean, properly tagged file.</p>
+    <p>As on any peer-to-peer network, the people you connect with can see your IP address. Forwarding TCP 50300 also lets them reach the engine on your machine.</p>
+  </div>
+</section>
+
+<section class="ink install" id="install">
+  <div class="head split">
+    <h2 data-initial="C" data-field="vine">Choose where it lives</h2>
+    <p>Take the desktop app for the computer in front of you, or the server for a machine that stays on. Both show the same pages, and so does <a href="demo/">the demo</a>.</p>
+  </div>
+  <div class="gates">
+    <div class="gate">
+      <h3>Desktop</h3>
+      <p>The Soulseek part is included, so there is no other app to install. Bring a Discogs token and a Soulseek username.</p>
+      <ul class="files">
+        <li><a href="https://github.com/saint-james-fr/darksoulseek/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_aarch64.dmg">macOS, Apple silicon</a> <span>.dmg</span></li>
+        <li><a href="https://github.com/saint-james-fr/darksoulseek/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_x64.dmg">macOS, Intel</a> <span>.dmg</span></li>
+        <li><a href="https://github.com/saint-james-fr/darksoulseek/releases/download/v{{VERSION}}/darksoulseek_{{VERSION}}_x64-setup.exe">Windows 10 and 11</a> <span>.exe</span></li>
+      </ul>
+      <p class="small">The builds are not signed, so macOS and Windows will warn you. <a href="docs.html#first-launch">How to open it the first time</a>.</p>
+    </div>
+    <div class="gate">
+      <h3>Server</h3>
+      <p>A Docker image for linux/amd64. Open it in a browser. Once it is behind HTTPS, you can add it to your phone's home screen.</p>
+      <pre class="code"><code>docker pull ghcr.io/saint-james-fr/darksoulseek:{{VERSION}}</code></pre>
+      <p class="small">The image runs next to slskd, the Soulseek engine. <a href="docs.html#server">The full setup, with the compose file</a>.</p>
+      <p><b>Or let your agent do it.</b> The guide goes step by step, and the server can check itself from the command line. Paste this:</p>
+      <pre class="code"><code>Install darksoulseek on this server with Docker.
+Follow https://darksoulseek.maxencerobinet.fr/docs.html#server
+I will fill in .env myself, so don't ask for my passwords.
+When it runs, show me what "darksoulseekd doctor" says.</code></pre>
+    </div>
+  </div>
+  <p class="foot">Version {{VERSION}}. <a href="https://github.com/saint-james-fr/darksoulseek/releases">All releases, checksums and notes</a>.</p>
+</section>
+
+<section class="vellum source">
+  <div class="head">
+    <h2 data-initial="T" data-field="vine">The source is open</h2>
+    <canvas id="code" role="img" aria-label="Pages of code being written, cut and rewritten, with a commit after each change."></canvas>
+    <div class="columns">
+      <p>darksoulseek is free, under the MIT license. If it picks the wrong file or something breaks, open an issue. Pull requests are welcome. For anything bigger than a fix, open an issue first so we can talk about it.</p>
+      <p><b>We're agent friendly.</b> Point your coding agent at <code>AGENTS.md</code>: it has the rules, the commands and what not to touch. One command checks its work, without ever connecting to Soulseek.</p>
+    </div>
+    <ul>
+      <li><a href="https://github.com/saint-james-fr/darksoulseek">Browse the code</a></li>
+      <li><a href="https://github.com/saint-james-fr/darksoulseek/issues">Open an issue</a></li>
+      <li><a href="https://github.com/saint-james-fr/darksoulseek#contributing">How to contribute</a></li>
+      <li><a href="https://github.com/saint-james-fr/darksoulseek/blob/develop/AGENTS.md">Read AGENTS.md</a></li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer class="ink">
+  <a class="mark" href="./">darksoulseek</a>
+  <p>MIT license. Built on <a href="https://github.com/slskd/slskd">slskd</a>, Tauri, Rust and Vue. Not affiliated with Discogs or Soulseek.</p>
+  <p>Set in Jacquard 24 and IBM Plex Mono. Visits are counted with GoatCounter, without cookies.</p>
+  <nav aria-label="Footer"><a href="demo/">Demo</a> <a href="docs.html">Docs</a> <a href="https://github.com/saint-james-fr/darksoulseek">GitHub</a> <a href="https://github.com/saint-james-fr/darksoulseek/releases">Releases</a></nav>
+</footer>
+</body>
+</html>
