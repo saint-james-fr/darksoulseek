@@ -172,7 +172,7 @@ const rowGrid =
         v-else-if="shown.length === 0"
         icon="search"
         title="Nothing matches"
-        body="No release in this lane has that name."
+        body="No release in this list has that name."
       >
         <UiButton size="sm" @click="filter = ''">Clear filter</UiButton>
       </UiEmptyState>

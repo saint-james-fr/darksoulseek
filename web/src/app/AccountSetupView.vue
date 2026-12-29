@@ -53,7 +53,10 @@ const submit = async () => {
         ? "The current password is wrong."
         : "Pick a username and a password (neither can be empty).";
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : "The daemon did not answer.";
+    error.value =
+      failure instanceof Error
+        ? failure.message
+        : "The server did not answer. Check that darksoulseek is running, then try again.";
   } finally {
     busy.value = false;
   }
@@ -65,7 +68,7 @@ const submit = async () => {
     <form class="card" @submit.prevent="submit">
       <h1>Set up your account</h1>
       <p class="lede">
-        This daemon starts with <strong>admin</strong> / <strong>admin</strong> so you can reach it. Choose
+        This server starts with <strong>admin</strong> / <strong>admin</strong> so you can reach it. Choose
         the name and password you will use from now on.
       </p>
       <UiTextField
