@@ -38,13 +38,13 @@ const onClick = (event: MouseEvent) => {
 const variantClass = computed(() => {
   switch (variant) {
     case "default":
-      return "bg-panel text-fg shadow-sm hover:bg-panel-2";
+      return "bg-panel text-fg shadow-sm enabled:hover:bg-panel-2";
     case "primary":
-      return "bg-accent-fill font-semibold text-on-accent shadow-sm hover:bg-accent-fill-hover";
+      return "bg-accent-fill font-semibold text-on-accent shadow-sm enabled:hover:bg-accent-fill-hover";
     case "danger":
-      return "bg-panel text-bad shadow-sm hover:bg-panel-2";
+      return "bg-panel text-bad shadow-sm enabled:hover:bg-panel-2";
     case "plain":
-      return "min-h-0 bg-transparent px-0 text-link shadow-none hover:bg-transparent hover:underline";
+      return "min-h-0 bg-transparent px-0 text-link shadow-none enabled:hover:underline";
     default: {
       const unhandled: never = variant;
       return unhandled;

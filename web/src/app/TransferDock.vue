@@ -71,8 +71,9 @@ const open = () => {
 }
 
 .dot {
-  width: var(--size-icon-sm);
-  height: var(--size-icon-sm);
+  flex: none;
+  width: var(--space-md);
+  height: var(--space-md);
   border-radius: var(--radius-pill);
   background-color: var(--color-accent);
 }

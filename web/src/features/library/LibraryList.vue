@@ -303,7 +303,12 @@ const summary = computed((): SummaryCell[] => {
   const of = (status: (typeof STATUSES)[number]) =>
     current.facets.statuses.find((facet) => facet.value === status)?.count ?? 0;
   const cells: SummaryCell[] = [
-    { label: "Records", value: current.total, icon: "library", tone: "accent" },
+    {
+      label: current.total === 1 ? "Record" : "Records",
+      value: current.total,
+      icon: "library",
+      tone: "accent",
+    },
     // "In library" is the tab's word for the complete status, which a release keeps while a few tracks are still
     // missing, so the strip says what it counts instead.
     { label: "Complete", value: of("complete"), icon: "album", tone: "ok" },
@@ -534,7 +539,6 @@ const emptyBody = computed(() => {
         <SearchSplit
           v-model:letter="letter"
           v-model:text="text"
-          class="flex-[1_1_220px]"
           letter-label="First letter"
           :letter-options="letterOptions"
         />
@@ -610,7 +614,7 @@ const emptyBody = computed(() => {
         <p v-if="huntSelected.error.value" role="alert">{{ errorMessage(huntSelected.error.value) }}</p>
 
         <div
-          class="rows-head grid items-center border-b-[length:var(--border-hairline)] border-line py-xs text-callout text-fg-3"
+          class="rows-head -mb-lg grid items-center border-b-[length:var(--border-hairline)] border-line py-xs text-callout text-fg-3"
           :class="[ROW_GRID, density === 'compact' ? 'gap-sm' : 'gap-md']"
         >
           <span class="pick flex justify-center">
@@ -627,7 +631,7 @@ const emptyBody = computed(() => {
           <span class="act max-shell:hidden" aria-hidden="true" />
         </div>
         <ul
-          class="rows m-0 grid list-none divide-y divide-line p-0"
+          class="rows m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0"
           :data-density="density"
           :aria-labelledby="`${title.toLowerCase()}-title`"
         >

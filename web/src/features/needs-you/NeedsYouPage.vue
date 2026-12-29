@@ -141,11 +141,10 @@ const rowGrid =
       body="Failures the app can retry stay in the library; only decisions land here."
     />
     <template v-else-if="view && current && info">
-      <!-- The same two lines as the collection, in the same order: what the list holds, then how it is ordered. -->
+      <!-- One filter and one order fit one line; narrow, the order takes its own. -->
       <UiFilterRow v-if="rows.length > 0" label="Needs you filters">
         <UiTextField
           v-model="filter"
-          class="flex-[1_1_240px]"
           label="Filter by artist or title"
           hide-label
           type="search"
@@ -155,15 +154,8 @@ const rowGrid =
           autocapitalize="off"
           spellcheck="false"
         />
+        <UiSortControl v-model="order" class="order" label="Sort by" :options="ORDER_OPTIONS" />
       </UiFilterRow>
-
-      <UiSortControl
-        v-if="rows.length > 0"
-        v-model="order"
-        class="order"
-        label="Sort by"
-        :options="ORDER_OPTIONS"
-      />
 
       <p v-if="actError" role="alert">{{ actError }}</p>
       <UiEmptyState v-if="rows.length === 0" icon="check" :title="info.emptyTitle" :body="info.empty" />
@@ -176,7 +168,11 @@ const rowGrid =
       >
         <UiButton size="sm" @click="filter = ''">Clear filter</UiButton>
       </UiEmptyState>
-      <ul v-else class="lane-rows m-0 grid list-none divide-y divide-line p-0" :aria-label="info.label">
+      <ul
+        v-else
+        class="lane-rows m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0"
+        :aria-label="info.label"
+      >
         <li v-for="row in shown" :key="`${String(row.release)}-${row.tracks.join('-')}`">
           <UiListRow
             :to="{ name: 'release', params: { id: row.release } }"

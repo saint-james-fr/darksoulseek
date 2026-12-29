@@ -462,7 +462,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .manual {
   display: grid;
-  gap: var(--space-md);
+  gap: var(--space-lg);
   align-content: start;
 }
 

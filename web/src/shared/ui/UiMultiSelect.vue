@@ -219,6 +219,7 @@ const onKeydown = (event: KeyboardEvent) => {
 .field {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-xs);
   min-width: 0;
 }

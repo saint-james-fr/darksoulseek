@@ -27,7 +27,7 @@ const model = defineModel<T>({ required: true });
       {{ label }}
     </span>
     <UiSelect v-model="model" :label="label" hide-label size="sm" :options="options" />
-    <span class="spacer" />
+    <span v-if="count !== undefined || $slots.default" class="spacer" />
     <UiCount v-if="count !== undefined" :value="count" />
     <span v-if="count !== undefined" class="count-word">{{ countWord ?? "releases" }}</span>
     <slot />
@@ -68,6 +68,11 @@ const model = defineModel<T>({ required: true });
   .order {
     flex-wrap: wrap;
     row-gap: var(--space-sm);
+  }
+
+  /* The select takes the line; a spacer would split it in two. */
+  .spacer {
+    display: none;
   }
 
   .order :deep(.field) {

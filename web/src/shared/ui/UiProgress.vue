@@ -78,7 +78,7 @@ const percent = (): number => {
   height: 3px;
   overflow: hidden;
   border-radius: var(--radius-pill);
-  background-color: var(--color-panel-2);
+  background-color: var(--color-panel-3);
 }
 
 .flame {

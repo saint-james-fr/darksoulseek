@@ -67,7 +67,7 @@ const classes = computed(() => [
   "group list-row relative isolate grid items-center text-body",
   props.density === "compact"
     ? "min-h-(--size-row-compact) gap-sm py-2xs"
-    : "min-h-(--size-row) gap-md py-xs",
+    : "min-h-(--size-row) gap-md py-xs max-shell:py-sm",
   // Only a row that goes somewhere washes under the pointer; Maintenance rows act in place.
   props.to === undefined ? "" : "hover:bg-hover",
 ]);
@@ -75,8 +75,8 @@ const classes = computed(() => [
 /** The action cell keeps its width when empty so rows with and without a verb do not shift. */
 const actClass = computed(() => [
   props.compact
-    ? "act relative z-10 flex items-center justify-end gap-xs pe-md"
-    : "act relative z-10 flex min-w-[5rem] items-center justify-end gap-xs pe-md max-shell:min-w-0",
+    ? "act relative z-10 flex items-center justify-end gap-xs"
+    : "act relative z-10 flex min-w-[5rem] items-center justify-end gap-xs pe-md max-shell:min-w-0 max-shell:pe-0",
   props.revealAction
     ? "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-shell:opacity-100"
     : "",
@@ -173,7 +173,7 @@ const dotTone = computed(() => {
         class="state-line inline-flex items-center gap-sm font-medium"
         :data-tone="stateTone ?? 'neutral'"
       >
-        <span class="dot size-(--size-icon-sm) shrink-0 rounded-pill" :class="dotTone" aria-hidden="true" />
+        <span class="dot size-md shrink-0 rounded-pill" :class="dotTone" aria-hidden="true" />
         {{ stateHeadline }}
       </span>
       <slot name="state">

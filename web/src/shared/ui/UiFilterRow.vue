@@ -24,12 +24,20 @@ defineProps<{
   gap: var(--space-sm);
   min-height: var(--size-control-sm);
   overflow-x: auto;
+
+  /* A scroll box clips at its padding: leave the focus ring its room without moving the controls. */
+  margin: calc(var(--space-xs) * -1);
+  padding: var(--space-xs);
   scrollbar-width: none;
 }
 
-/* A control that is a chip group keeps its own width; everything else is allowed to shrink only at the search. */
+/* A control keeps its own width; the search, first on the line, takes what is left. */
 .filters > * {
   flex: 0 0 auto;
+}
+
+.filters > :first-child {
+  flex: 1 1 14rem;
 }
 
 /* Narrow: the row wraps instead of scrolling sideways, and the search takes the full first line. Touch scrolling a
@@ -51,7 +59,8 @@ defineProps<{
     flex: 1 1 0;
   }
 
-  .filters > :first-child {
+  .filters > :first-child,
+  .filters > :deep(.order) {
     flex: 1 1 100%;
   }
 }

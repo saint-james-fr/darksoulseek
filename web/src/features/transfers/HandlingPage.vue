@@ -63,7 +63,7 @@ const rowGrid =
       title="Nothing to retry"
       :body="HANDLING_EMPTY"
     />
-    <ul v-else class="list m-0 grid list-none divide-y divide-line p-0">
+    <ul v-else class="list m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0">
       <li v-for="row in rows" :key="`${String(row.release)}-${row.track}`">
         <UiListRow
           :to="{ name: 'release', params: { id: row.release } }"
