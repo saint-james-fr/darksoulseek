@@ -191,8 +191,11 @@ fn page(conn: &Connection, query: &ListQuery) -> Result<Vec<ReleaseSummary>, Sto
     let mut params = filter.params();
     params.push(&limit);
     params.push(&query.offset);
+    // The ids first: SQLite works out every selected column of a row it sorts, even one OFFSET then skips.
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT {} FROM releases r {} ORDER BY {order} LIMIT ? OFFSET ?",
+        "SELECT {} FROM releases r
+         WHERE r.id IN (SELECT r.id FROM releases r {} ORDER BY {order} LIMIT ? OFFSET ?)
+         ORDER BY {order}",
         *SUMMARY_COLUMNS,
         filter.where_clause()
     ))?;

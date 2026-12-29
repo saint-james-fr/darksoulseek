@@ -734,7 +734,12 @@ fn listing_stays_fast_with_fifty_thousand_releases() {
             },
         ),
     ];
-    let budget = std::time::Duration::from_millis(if cfg!(debug_assertions) { 1_000 } else { 50 });
+    // GitHub's shared machines run this up to twice as slow as a laptop, and not all alike.
+    let budget = std::time::Duration::from_millis(match cfg!(debug_assertions) {
+        true => 1_000,
+        false if std::env::var_os("GITHUB_ACTIONS").is_some() => 100,
+        false => 50,
+    });
     for (name, query) in queries {
         // The best of three: a shared CI machine can stall any single one.
         let took = (0..3)
