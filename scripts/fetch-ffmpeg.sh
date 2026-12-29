@@ -11,17 +11,17 @@ target="${1:-darwin-arm64}"
 
 case "$target" in
   darwin-arm64)
-    url="https://github.com/saint-james-fr/discogs_slskd/releases/download/ffmpeg-9.1/ffmpeg-9.1-darwin-arm64.zip"
+    url="https://github.com/saint-james-fr/darksoulseek/releases/download/ffmpeg-9.1/ffmpeg-9.1-darwin-arm64.zip"
     sha="2d645bb619ba294ae7a4f7a01aa251d549610bfdcd82c7ec03fc963afcb59d5a"
     binary="ffmpeg"
     ;;
   darwin-x64)
-    url="https://github.com/saint-james-fr/discogs_slskd/releases/download/ffmpeg-9.1/ffmpeg-9.1-darwin-x64.zip"
+    url="https://github.com/saint-james-fr/darksoulseek/releases/download/ffmpeg-9.1/ffmpeg-9.1-darwin-x64.zip"
     sha="9962f7b3c01af9ac89673c91df9ef998343a280ac0857c295e2d2a301820598a"
     binary="ffmpeg"
     ;;
   win32-x64)
-    url="https://github.com/saint-james-fr/discogs_slskd/releases/download/ffmpeg-9.1/ffmpeg-9.1-win32-x64.zip"
+    url="https://github.com/saint-james-fr/darksoulseek/releases/download/ffmpeg-9.1/ffmpeg-9.1-win32-x64.zip"
     sha="b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
     binary="ffmpeg-9.1-essentials_build/bin/ffmpeg.exe"
     ;;

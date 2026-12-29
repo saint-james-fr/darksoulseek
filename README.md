@@ -18,8 +18,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/saint-james-fr/discogs_slskd/actions/workflows/check.yml"><img src="https://github.com/saint-james-fr/discogs_slskd/actions/workflows/check.yml/badge.svg?branch=develop" alt="Check"></a>
-  <a href="https://github.com/saint-james-fr/discogs_slskd/releases/latest"><img src="https://img.shields.io/github/v/release/saint-james-fr/discogs_slskd?sort=semver&filter=v*" alt="Latest release"></a>
+  <a href="https://github.com/saint-james-fr/darksoulseek/actions/workflows/check.yml"><img src="https://github.com/saint-james-fr/darksoulseek/actions/workflows/check.yml/badge.svg?branch=develop" alt="Check"></a>
+  <a href="https://github.com/saint-james-fr/darksoulseek/releases/latest"><img src="https://img.shields.io/github/v/release/saint-james-fr/darksoulseek?sort=semver&filter=v*" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/desktop-macOS%20%7C%20Windows-2ea44f" alt="Desktop: macOS and Windows">
   <img src="https://img.shields.io/badge/server-linux%2Famd64-2496ED" alt="Server: linux/amd64">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
@@ -114,7 +114,7 @@ browser, phone included. Behind HTTPS it installs like an app.
 
 ### Desktop
 
-Download the latest build from [Releases](https://github.com/saint-james-fr/discogs_slskd/releases/latest).
+Download the latest build from [Releases](https://github.com/saint-james-fr/darksoulseek/releases/latest).
 
 | Platform                  | Asset                                          |
 | ------------------------- | ---------------------------------------------- |

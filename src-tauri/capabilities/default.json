@@ -11,6 +11,7 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://www.discogs.com/release/*" },
+        { "url": "https://github.com/saint-james-fr/darksoulseek/releases/**" },
         { "url": "https://github.com/saint-james-fr/discogs_slskd/releases/**" }
       ]
     }

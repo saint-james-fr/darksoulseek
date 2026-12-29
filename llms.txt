@@ -13,4 +13,4 @@ Start here:
 - [Deploy guide](deploy/README.md): Docker compose, TLS, backups, upgrades and rollback.
 - [GLOSSARY.md](GLOSSARY.md): product language.
 
-Source, issues and releases: https://github.com/saint-james-fr/discogs_slskd
+Source, issues and releases: https://github.com/saint-james-fr/darksoulseek

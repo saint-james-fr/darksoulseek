@@ -41,10 +41,10 @@ it("offers a download when a newer desktop release is available", async () => {
       status: "available",
       current: "2.1.0",
       latest: "2.2.0",
-      notesUrl: "https://github.com/saint-james-fr/discogs_slskd/releases/tag/v2.2.0",
+      notesUrl: "https://github.com/saint-james-fr/darksoulseek/releases/tag/v2.2.0",
       action: {
         kind: "open_url",
-        url: "https://github.com/saint-james-fr/discogs_slskd/releases/download/v2.2.0/darksoulseek_2.2.0_aarch64.dmg",
+        url: "https://github.com/saint-james-fr/darksoulseek/releases/download/v2.2.0/darksoulseek_2.2.0_aarch64.dmg",
       },
       detail: null,
     }),
@@ -64,7 +64,7 @@ it("shows the GHCR image when a server update is available", async () => {
       status: "available",
       current: "2.1.0",
       latest: "2.2.0",
-      notesUrl: "https://github.com/saint-james-fr/discogs_slskd/releases/tag/v2.2.0",
+      notesUrl: "https://github.com/saint-james-fr/darksoulseek/releases/tag/v2.2.0",
       action: {
         kind: "show_pull",
         image: "ghcr.io/saint-james-fr/darksoulseek:2.2.0",

@@ -16,7 +16,7 @@ Do **not** skip fixing work to file paperwork first unless the user asked for **
 
 ## Preconditions
 
-1. `gh repo view --json nameWithOwner` → must be **`saint-james-fr/discogs_slskd`** (or the user’s fork they own). Never file into `mattpocock/skills`.
+1. `gh repo view --json nameWithOwner` → must be **`saint-james-fr/darksoulseek`** (or the user’s fork they own). Never file into `mattpocock/skills`.
 2. Know **symptom** (error string, URL, release id), **cause** (one sentence), and **verification** (test command ± manual step).
 
 ## Pipeline (default: fix in the same session)
