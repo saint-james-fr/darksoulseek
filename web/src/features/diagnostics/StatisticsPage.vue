@@ -8,8 +8,8 @@ import { releaseStatus } from "@/shared/release-status";
 import type { PillTone } from "@/shared/ui/UiPill.vue";
 import type { StatsChartDataset } from "@/shared/charts/stats-chart-types";
 import StatsChart from "@/shared/ui/StatsChart.vue";
-import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
@@ -58,30 +58,26 @@ const hero = computed(() => {
   return [
     {
       label: "In library",
-      value: accounting.inLibrary,
       share: percent(accounting.inLibrary, accounting.total),
       note: `${accounting.inLibrary.toLocaleString()} of ${accounting.total.toLocaleString()} releases`,
     },
     {
       label: "Hunted at least once",
-      value: searched,
       share: percent(searched, accounting.total),
-      note: `${searched.toLocaleString()} releases searched`,
+      note: `${searched.toLocaleString()} of ${accounting.total.toLocaleString()} releases`,
     },
     {
       label: "Searched, no source",
-      value: accounting.searchedNoMatch,
       share: percent(accounting.searchedNoMatch, searched),
       note:
         searched === 0
           ? "nothing hunted yet"
-          : `${percent(accounting.searchedNoMatch, searched)} of hunted releases`,
+          : `${accounting.searchedNoMatch.toLocaleString()} of ${searched.toLocaleString()} hunted releases`,
     },
     {
       label: "Waiting on you",
-      value: accounting.waitingOnYou,
       share: percent(accounting.waitingOnYou, accounting.total),
-      note: "no tracklist, skipped, or a source to take",
+      note: `${accounting.waitingOnYou.toLocaleString()} with no tracklist, skipped, or a source to take`,
     },
   ];
 });
@@ -229,19 +225,16 @@ const scopes = computed(() =>
       <template v-if="view" #status>{{ view.accounting.total.toLocaleString() }} releases</template>
     </UiPageHeader>
     <UiSkeleton v-if="stats.isPending.value" shape="text" :lines="4" />
-    <UiEmptyState
-      v-else-if="stats.isError.value"
-      icon="alert"
-      role="alert"
+    <UiLoadError
+      v-else-if="stats.isError.value && !stats.data.value"
       title="Could not load statistics"
-      body="The app's store did not answer."
+      @retry="stats.refetch()"
     />
     <template v-else-if="view">
       <ul class="hero" aria-label="Collection at a glance">
         <li v-for="card in hero" :key="card.label">
           <span class="hero-share">{{ card.share }}</span>
           <span class="hero-label">{{ card.label }}</span>
-          <span class="hero-value">{{ card.value.toLocaleString() }}</span>
           <span class="hero-note">{{ card.note }}</span>
         </li>
       </ul>
@@ -367,6 +360,7 @@ const scopes = computed(() =>
 
 .hero li {
   display: grid;
+  align-content: start;
   gap: var(--space-2xs);
   padding: var(--space-lg) var(--space-xl);
   border: var(--border-hairline) solid var(--color-hairline);
@@ -385,14 +379,8 @@ const scopes = computed(() =>
   font-weight: var(--font-weight-medium);
 }
 
-.hero-value {
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  font-variant-numeric: tabular-nums;
-}
-
 .hero-note {
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
 }
@@ -416,10 +404,6 @@ const scopes = computed(() =>
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);
   background-color: var(--color-panel);
-}
-
-.chart-panel-wide {
-  width: 100%;
 }
 
 .section-note {

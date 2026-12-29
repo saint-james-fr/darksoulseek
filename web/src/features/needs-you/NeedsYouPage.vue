@@ -10,6 +10,7 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
@@ -112,7 +113,7 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
 
 /** The shared row, with Needs you's three tracks. A lane with several actions puts them under the record on a phone. */
 const rowGrid =
-  "grid-cols-[var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row)_minmax(0,1fr)]";
+  "grid-cols-[var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row-compact)_minmax(0,1fr)]";
 </script>
 
 <template>
@@ -128,12 +129,10 @@ const rowGrid =
       :description="info?.why"
     />
     <UiSkeleton v-if="needsYou.isPending.value" shape="row" :lines="3" />
-    <UiEmptyState
-      v-else-if="needsYou.isError.value"
-      icon="alert"
-      role="alert"
+    <UiLoadError
+      v-else-if="needsYou.isError.value && !needsYou.data.value"
       title="Could not load Needs you"
-      body="The app's store did not answer. Restart the app; if it happens again, the log says why."
+      @retry="needsYou.refetch()"
     />
     <UiEmptyState
       v-else-if="libraryIsEmpty"
@@ -143,7 +142,7 @@ const rowGrid =
     />
     <template v-else-if="view && current && info">
       <!-- The same two lines as the collection, in the same order: what the list holds, then how it is ordered. -->
-      <UiFilterRow label="Needs you filters">
+      <UiFilterRow v-if="rows.length > 0" label="Needs you filters">
         <UiTextField
           v-model="filter"
           class="flex-[1_1_240px]"
@@ -158,7 +157,13 @@ const rowGrid =
         />
       </UiFilterRow>
 
-      <UiSortControl v-model="order" class="order" label="Sort by" :options="ORDER_OPTIONS" />
+      <UiSortControl
+        v-if="rows.length > 0"
+        v-model="order"
+        class="order"
+        label="Sort by"
+        :options="ORDER_OPTIONS"
+      />
 
       <p v-if="actError" role="alert">{{ actError }}</p>
       <UiEmptyState v-if="rows.length === 0" icon="check" :title="info.emptyTitle" :body="info.empty" />

@@ -125,4 +125,14 @@ const textId = useId();
 .text::placeholder {
   color: var(--color-placeholder);
 }
+
+@media (width < 56.25rem) {
+  .search-split {
+    min-height: var(--size-tap);
+  }
+
+  .text {
+    font-size: var(--font-size-field-touch);
+  }
+}
 </style>

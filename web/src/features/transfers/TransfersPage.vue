@@ -8,6 +8,7 @@ import { commands, errorMessage, type ActiveTransferLineDto } from "@/shared/ipc
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
@@ -80,12 +81,13 @@ const empty = computed(() => tabEmpty[activeTab.value]);
 const loading = computed(() => details.isPending.value && details.data.value === undefined);
 /**
  * Full-page error only with no usable payload (same posture as ReleasePage). A notice-storm refetch that
- * fails while previous data is still in the cache must not replace Queued with "store did not answer".
+ * fails while previous data is still in the cache must not replace Queued with an error.
  */
 const loadFailed = computed(() => details.isError.value && details.data.value === undefined);
 
 /** The shared row: cover, the record and the transfer reason, then the one action. */
-const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
+const rowGrid =
+  "grid-cols-[var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row-compact)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
@@ -98,13 +100,7 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
     />
     <UiTabRow :tabs="tabItems" :current="activeTab" label="Transfer state" />
     <UiSkeleton v-if="loading" shape="text" :lines="4" />
-    <UiEmptyState
-      v-else-if="loadFailed"
-      icon="alert"
-      title="Could not load transfers"
-      body="The app's store did not answer."
-      role="alert"
-    />
+    <UiLoadError v-else-if="loadFailed" title="Could not load transfers" @retry="details.refetch()" />
     <UiEmptyState v-else-if="shown.length === 0" icon="download" :title="empty.title" :body="empty.body" />
     <TransitionGroup
       v-else
@@ -123,7 +119,9 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
         >
           <template #meta>
             <span class="flex min-w-0 items-center gap-md max-shell:flex-wrap">
-              <span class="min-w-0 truncate">{{ transferLine(line.transfer) }}</span>
+              <span class="min-w-0 truncate max-shell:whitespace-normal">{{
+                transferLine(line.transfer)
+              }}</span>
               <!-- Only once bytes are moving: a queued file has no percentage, and an indeterminate rail beside
                    "Queued at peer" reads as stalled progress. The line's own words say what it is waiting for. -->
               <UiProgress
@@ -140,7 +138,7 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
             <UiButton
               size="sm"
               variant="plain"
-              class="max-shell:min-h-(--size-tap)"
+              class="max-shell:min-h-(--size-tap) max-shell:min-w-(--size-tap)"
               :disabled="cancel.isPending.value"
               @click.prevent.stop="cancel.mutate(line)"
               >Cancel</UiButton

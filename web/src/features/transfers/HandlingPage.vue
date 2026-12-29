@@ -6,6 +6,7 @@ import { releaseKeys } from "@/app/queries";
 import { commands } from "@/shared/ipc";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
@@ -30,7 +31,8 @@ const retryOne = useMutation({
 });
 
 /** The row grammar is shared; only these three tracks belong to Handling. */
-const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
+const rowGrid =
+  "grid-cols-[var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row-compact)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
@@ -50,12 +52,10 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
       </template>
     </UiPageHeader>
     <UiSkeleton v-if="handling.isPending.value" shape="row" :lines="2" />
-    <UiEmptyState
-      v-else-if="handling.isError.value"
-      icon="alert"
-      role="alert"
+    <UiLoadError
+      v-else-if="handling.isError.value && !handling.data.value"
       title="Could not load Handling"
-      body="The app's store did not answer."
+      @retry="handling.refetch()"
     />
     <UiEmptyState
       v-else-if="rows.length === 0"
@@ -70,12 +70,15 @@ const rowGrid = "grid-cols-[var(--size-row)_minmax(0,1fr)_auto]";
           :thumb-url="row.thumbUrl"
           :artist="row.artist"
           :title="row.title"
-          :meta="`${row.track} · ${handlingLine(row)}`"
           action="Try now"
           reveal-action
           :class="rowGrid"
           @action="retryOne.mutate(row.release)"
-        />
+        >
+          <template #meta>
+            <span class="max-shell:whitespace-normal">{{ row.track }} · {{ handlingLine(row) }}</span>
+          </template>
+        </UiListRow>
       </li>
     </ul>
     <p v-if="retryOne.error.value" role="alert">The retry could not be started.</p>

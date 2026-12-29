@@ -17,7 +17,7 @@ import LibraryToolsSection from "@/shared/settings/LibraryToolsSection.vue";
 import ProfileSection from "@/shared/settings/ProfileSection.vue";
 import QualitySection from "@/shared/settings/QualitySection.vue";
 import SoulseekSection from "@/shared/settings/SoulseekSection.vue";
-import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import { useScrollEdges } from "@/shared/ui/scroll-edges";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
@@ -107,13 +107,7 @@ watch(
       description="Connections, library, automation and recovery."
     />
     <UiSkeleton v-if="settings.isPending.value" shape="text" :lines="6" />
-    <UiEmptyState
-      v-else-if="!view"
-      icon="alert"
-      role="alert"
-      title="Could not read the settings"
-      body="The app's store did not answer."
-    />
+    <UiLoadError v-else-if="!view" title="Could not read the settings" @retry="settings.refetch()" />
     <div v-else class="layout">
       <nav
         ref="subnav"

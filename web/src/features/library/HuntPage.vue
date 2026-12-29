@@ -6,6 +6,7 @@ import { releaseKeys } from "@/app/queries";
 import { commands, errorMessage, type ListRequest, type ReleaseRow } from "@/shared/ipc";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
@@ -169,7 +170,7 @@ const listLabel = computed(
 
 /** The shared row, with Hunt's four tracks: art, record, track bar and the action cell the row always keeps. */
 const rowGrid =
-  "grid-cols-[var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.25rem_minmax(0,1fr)_auto]";
+  "grid-cols-[var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[var(--size-row-compact)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
@@ -181,13 +182,12 @@ const rowGrid =
       description="Releases the app is looking for now. Never hunted and Skipped releases stay in the Library."
     />
     <UiTabRow :tabs="tabs" :current="current" label="Hunt state" />
-    <p v-if="downloadError" class="text-callout text-bad" role="alert">{{ downloadError }}</p>
-    <UiEmptyState
-      v-if="releases.isError.value"
-      icon="alert"
-      role="alert"
+    <p v-if="downloadError" role="alert">{{ downloadError }}</p>
+    <UiLoadError
+      v-if="releases.isError.value && !releases.data.value"
       title="Could not load the hunts"
       :body="errorMessage(releases.error.value)"
+      @retry="releases.refetch()"
     />
     <UiSkeleton v-else-if="huntsLoading" shape="row" :lines="3" />
     <UiEmptyState v-else-if="shown.length === 0" icon="search" :title="emptyTitle" :body="emptyBody" />
