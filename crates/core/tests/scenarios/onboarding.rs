@@ -101,6 +101,23 @@ fn folders_must_be_full_paths() {
 }
 
 #[test]
+fn the_library_cannot_be_a_download_folder() {
+    let mut w = World::fresh_install();
+    let folders = Folders {
+        library: w.folders().downloads,
+        ..w.folders()
+    };
+
+    let refused = w.user().save_folders(folders);
+
+    assert!(
+        matches!(refused, Err(SettingsError::LibraryNotSeparate)),
+        "{refused:?}"
+    );
+    assert_eq!(w.settings().settings.folders, None);
+}
+
+#[test]
 fn onboarding_finishes_only_with_folders_discogs_and_soulseek() {
     let mut w = World::fresh_install();
 
