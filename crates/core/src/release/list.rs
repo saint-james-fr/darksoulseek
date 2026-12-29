@@ -396,7 +396,7 @@ pub(crate) fn downloading_release_ids(conn: &Connection) -> Result<Vec<ReleaseId
         .map_err(StoreError::from)
 }
 
-/// Releases counted per scope, status and decade, under the other filters.
+/// Releases counted per scope, status and year, under the other filters. Several cells can share a decade.
 #[derive(Debug)]
 struct Cell {
     scope: Scope,
@@ -452,9 +452,9 @@ fn cube(conn: &Connection, query: &ListQuery) -> Result<Vec<Cell>, StoreError> {
         ],
     );
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT r.scope, r.status, r.year / 10 * 10, count(*),
+        "SELECT r.scope, r.status, r.year, count(*),
                 sum(r.status = 'not_hunted' AND r.filed_count > 0)
-         FROM releases r {} GROUP BY 1, 2, 3",
+         FROM releases r {} GROUP BY r.status, r.scope, r.year",
         filter.where_clause()
     ))?;
     let mut rows = statement.query(filter.params().as_slice())?;
@@ -464,10 +464,10 @@ fn cube(conn: &Connection, query: &ListQuery) -> Result<Vec<Cell>, StoreError> {
         let status = status_from_sql(&row.get::<_, String>(1)?)?;
         let decade = row
             .get::<_, Option<u16>>(2)?
-            .map_or(Decade::Unknown, Decade::Of);
+            .map_or(Decade::Unknown, |year| Decade::Of(year / 10 * 10));
         let count: u32 = from_i64(row.get(3)?, "list.count")?;
         let partly: u32 = from_i64(row.get(4)?, "list.count")?;
-        // Split here rather than in GROUP BY: a fourth key made the whole page a quarter slower.
+        // `releases_by_status` holds these columns in this order. A decade or a split in GROUP BY would sort every row.
         for (partly_filed, count) in [(false, count - partly), (true, partly)] {
             if count > 0 {
                 cells.push(Cell {
