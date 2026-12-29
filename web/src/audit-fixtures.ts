@@ -11,6 +11,23 @@ const artSvg = (fill: string, letter: string) =>
   );
 
 export const extraFixtures = {
+  // `#/setup?audit-onboarding=import` finds an old library that has none of the accounts.
+  importLegacy: () => ({
+    releases: 214,
+    skipped: 0,
+    guessedTracks: 1890,
+    unreadableFiles: 0,
+    settings: [],
+    secrets: [],
+    folders: 0,
+    envFound: true,
+  }),
+  getLegacyStatus: () => ({
+    found: location.hash.includes("audit-onboarding=import"),
+    releases: 214,
+    files: 1903,
+    hasEnv: true,
+  }),
   scanReleaseArtwork: () => ({
     variants: [
       {
@@ -106,3 +123,13 @@ export const internalFailures = [
     1_796_072_600_000,
   ),
 ];
+
+/** The settings of a first launch. */
+export const nothingSaved = {
+  folders: null,
+  discogsConnected: false,
+  discogsUsername: null,
+  soulseekUsername: null,
+  soulseekPasswordSet: false,
+  soulseekReady: false,
+};

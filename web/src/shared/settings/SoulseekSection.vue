@@ -4,7 +4,7 @@ import { computed, ref, watch } from "vue";
 
 import { engineLight } from "@/app/engine-light";
 import { engineStatusQuery } from "@/app/queries";
-import { commands, errorMessage, type SettingsDto } from "@/shared/ipc";
+import { commands, errorMessage, inShell, type SettingsDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
@@ -13,6 +13,7 @@ import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
+import { secretStore } from "./secret-store";
 import { useSettingsMutation } from "./settings-mutation";
 import { SOULSEEK_SAFETY } from "./soulseek-safety";
 
@@ -25,8 +26,8 @@ const modes: Segment<Mode>[] = [
   { value: "external", label: "My own slskd" },
 ];
 
-/** What the screen shows; the stored mode changes only once the user's own slskd answered, or on going back. */
-const shown = ref<Mode>(settings.engine.kind);
+/** What the screen shows. A server never runs an engine of its own, so it only offers the user's. The stored mode changes only once the user's own slskd answered, or on going back. */
+const shown = ref<Mode>(inShell() ? settings.engine.kind : "external");
 
 const useBundled = useSettingsMutation(() => commands.useBundledEngine());
 const bundledError = computed(() => useBundled.message());
@@ -81,7 +82,9 @@ const apiKey = ref("");
 const connect = useSettingsMutation(() => commands.useExternalEngine(url.value, apiKey.value));
 
 watch([url, apiKey], () => {
-  connect.reset();
+  if (!connect.isPending.value) {
+    connect.reset();
+  }
 });
 
 const connectExternal = () => {
@@ -108,9 +111,7 @@ const {
   <section class="section" aria-labelledby="soulseek-title">
     <header class="section-head">
       <h2 id="soulseek-title">Soulseek</h2>
-      <p class="section-note">
-        Choose how darksoulseek connects to the Soulseek network and verify your inbound peer port.
-      </p>
+      <p class="section-note">The network your music comes from. slskd is the program that talks to it.</p>
     </header>
 
     <!-- The rail's dot leads here, so the reason it is not green is stated where it can be fixed. -->
@@ -121,6 +122,7 @@ const {
 
     <UiSettingsGroup title="Engine" title-id="engine-group-title">
       <UiSettingsRow
+        v-if="inShell()"
         label="Soulseek engine"
         description="Run the bundled slskd managed by darksoulseek, or connect to an existing slskd server you run yourself."
       >
@@ -130,12 +132,14 @@ const {
       <UiSettingsRow
         v-if="mode === 'bundled'"
         label="Soulseek account"
-        description="Give the built-in engine its own Soulseek username and password."
-        hint="Signing into the same Soulseek account in another client disconnects the app. Your password stays in the system keychain."
+        description="New to Soulseek? Choose any username and password: Soulseek creates the account the first time you sign in, if the name is free."
+        :hint="`Signing in to the same Soulseek account in another client disconnects the app. Your password stays ${secretStore()}.`"
         layout="stacked"
       >
         <template v-if="settings.soulseekUsername && settings.soulseekPasswordSet" #meta>
-          <UiPill tone="ok">Signs in as {{ settings.soulseekUsername }}.</UiPill>
+          <!-- Saving checks nothing: only the engine knows whether Soulseek accepted the password. -->
+          <UiPill v-if="light.state === 'ok'" tone="ok">Signed in as {{ settings.soulseekUsername }}</UiPill>
+          <UiPill v-else>Saved as {{ settings.soulseekUsername }}</UiPill>
         </template>
         <form class="form" @submit.prevent="save(false)">
           <UiTextField v-model="username" label="Soulseek username" autocomplete="off" spellcheck="false" />
@@ -176,7 +180,7 @@ const {
         v-else
         label="External slskd server"
         description="Enter the address and API key of an slskd instance you already operate."
-        hint="Tested immediately on connect; the API key stays in the system keychain."
+        :hint="`Checked when you connect. The API key stays ${secretStore()}.`"
         layout="stacked"
       >
         <template v-if="settings.engine.kind === 'external' && settings.externalKeySet" #meta>
@@ -190,13 +194,8 @@ const {
             autocomplete="off"
             spellcheck="false"
           />
-          <UiTextField
-            v-model="apiKey"
-            label="slskd API key"
-            type="password"
-            autocomplete="off"
-            :error="connect.message()"
-          />
+          <UiTextField v-model="apiKey" label="slskd API key" type="password" autocomplete="off" />
+          <p v-if="connect.message()" role="alert">{{ connect.message() }}</p>
           <div class="form-actions">
             <UiButton
               type="submit"
@@ -205,7 +204,7 @@ const {
               :busy="connect.isPending.value"
               :disabled="url.trim() === '' || apiKey.trim() === ''"
             >
-              Connect
+              {{ connect.isPending.value ? "Connecting…" : "Connect" }}
             </UiButton>
           </div>
         </form>
@@ -214,7 +213,7 @@ const {
 
     <p v-if="bundledError" role="alert">{{ bundledError }}</p>
 
-    <UiSettingsGroup title="Port forwarding" title-id="port-title">
+    <UiSettingsGroup title="Port forwarding (optional)" title-id="port-title">
       <UiSettingsRow
         :label="`Inbound TCP port ${String(port)}`"
         :description="`Peers download from you and send you search results on TCP port ${String(port)}. Forward it to this computer on your router for the best search results.`"
