@@ -7,7 +7,7 @@ import { listLink } from "@/app/list-memory";
 import { settingsQuery } from "@/app/queries";
 import { commands } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
-import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
@@ -88,12 +88,10 @@ const done = () => {
       description="Connect the folders and accounts the app needs. Everything can be changed later in Settings."
     />
     <UiSkeleton v-if="settings.isPending.value" shape="text" :lines="6" />
-    <UiEmptyState
+    <UiLoadError
       v-else-if="!settings.data.value"
-      icon="alert"
-      role="alert"
       title="Could not read the settings"
-      body="The app's store did not answer. Restart the app; if it happens again, the log says why."
+      @retry="settings.refetch()"
     />
     <template v-else>
       <!--

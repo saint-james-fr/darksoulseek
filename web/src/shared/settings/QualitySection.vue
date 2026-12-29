@@ -108,7 +108,7 @@ const move = (index: number, step: -1 | 1) => {
       </template>
     </UiSettingsGroup>
 
-    <p v-if="save.message()" class="error" role="alert">{{ save.message() }}</p>
+    <p v-if="save.message()" role="alert">{{ save.message() }}</p>
   </section>
 </template>
 
@@ -177,11 +177,5 @@ const move = (index: number, step: -1 | 1) => {
 
 .help-line {
   margin: 0;
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
-  font-size: var(--font-size-callout);
 }
 </style>

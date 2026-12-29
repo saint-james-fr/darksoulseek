@@ -109,7 +109,7 @@ const save = async () => {
             type="password"
             autocomplete="new-password"
           />
-          <p v-if="error" class="error" role="alert">{{ error }}</p>
+          <p v-if="error" role="alert">{{ error }}</p>
           <p v-if="saved" class="status" role="status">
             Saved. Use the new credentials the next time you sign in.
           </p>
@@ -170,12 +170,6 @@ const save = async () => {
 .form-actions {
   display: flex;
   justify-content: flex-end;
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
-  font-size: var(--font-size-callout);
 }
 
 .status {

@@ -274,7 +274,7 @@ const reasonParts = (error: string): { summary: string; detail: string | undefin
       {{ failedErrors === 1 ? "is an error" : "are errors" }}.
     </p>
     <p v-if="clearLine" class="status" role="status">{{ clearLine }}</p>
-    <p v-if="clearError" class="error" role="alert">{{ clearError }}</p>
+    <p v-if="clearError" role="alert">{{ clearError }}</p>
 
     <UiSkeleton v-if="jobs.isPending.value" shape="text" :lines="4" />
     <UiEmptyState
@@ -329,7 +329,7 @@ const reasonParts = (error: string): { summary: string; detail: string | undefin
             <span class="reason-label">Latest reason</span>
             <p class="reason-text" :title="group.lastError">{{ reasonParts(group.lastError).summary }}</p>
             <details v-if="reasonParts(group.lastError).detail" class="reason-detail">
-              <summary>Request details</summary>
+              <summary class="max-shell:py-md">Request details</summary>
               <pre class="reason-payload">{{ reasonParts(group.lastError).detail }}</pre>
             </details>
           </div>
@@ -392,6 +392,8 @@ const reasonParts = (error: string): { summary: string; detail: string | undefin
 .states {
   grid-column: 1 / -1;
   justify-self: start;
+  max-inline-size: 100%;
+  overflow-x: auto;
 }
 
 .search {
@@ -597,12 +599,6 @@ a.job-release:hover {
   color: var(--color-fg);
   font-size: var(--font-size-callout);
   font-weight: var(--font-weight-medium);
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
-  font-size: var(--font-size-callout);
 }
 
 .footnote {
