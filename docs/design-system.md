@@ -139,7 +139,8 @@ spends its empty state on how to search rather than a blank page. The Auto scope
 after a short pause (and on leaving the page); there is no Save button.
 
 **Actions sit on the trailing edge**, at every width: the button of a form, a settings row, a card or a confirmation is
-right-aligned, and stays there when it drops under its label. In a list, a row's verb is a default button; the filled
+right-aligned, and stays there when it drops under its label. The sign-in
+and account cards are the exception: one button, as wide as the fields. In a list, a row's verb is a default button; the filled
 accent is for the one action the page is about. Status dots are one size, `--space-md` (8px).
 
 ### Narrow layout

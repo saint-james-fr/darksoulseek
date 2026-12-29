@@ -124,8 +124,8 @@ h2 {
 
 .dot {
   align-self: center;
-  inline-size: 6px;
-  block-size: 6px;
+  inline-size: var(--space-md);
+  block-size: var(--space-md);
   border-radius: var(--radius-pill);
   background-color: var(--color-fg-3);
 }

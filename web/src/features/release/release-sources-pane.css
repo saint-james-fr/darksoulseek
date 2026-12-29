@@ -73,6 +73,17 @@
   gap: var(--space-md);
 }
 
+/* The close glyph, not its larger hit area, lines up with the content below. */
+.pane-head > :last-child {
+  margin-inline-end: calc((var(--size-icon-lg) - var(--size-control-md)) / 2);
+}
+
+@media (width < 56.25rem) {
+  .pane-head > :last-child {
+    margin-inline-end: calc((var(--size-icon-lg) - var(--size-tap)) / 2);
+  }
+}
+
 .summary {
   margin: 0;
   color: var(--color-fg);
