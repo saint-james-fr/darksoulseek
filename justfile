@@ -62,9 +62,6 @@ deploy-server-seed:
 deploy-server-host:
     deploy/server-host.sh
 
-deploy-server-backup:
-    deploy/server-backup.sh
-
 deploy-server-update:
     deploy/server-update.sh
 

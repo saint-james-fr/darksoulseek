@@ -153,7 +153,6 @@ First run, in order:
 just deploy-server-seed     # only when migrating an existing desktop store
 just deploy-server          # build here, stream the image, compose up (loopback only)
 just deploy-server-host     # render/install nginx + mDNS + Tailscale Service from the target .env
-just deploy-server-backup   # backup units; needs /etc/soulseekd-backup/env first
 just deploy-server-update   # two-minute timer that pulls SOULSEEK_IMAGE and recreates on change
 ```
 
