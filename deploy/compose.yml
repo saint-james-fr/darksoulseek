@@ -66,10 +66,14 @@ services:
       - SLSKD_API_KEY=${SLSKD_API_KEY:?set SLSKD_API_KEY in .env}
       - SLSKD_DOWNLOADS_DIR=/downloads
       - SLSKD_INCOMPLETE_DIR=/incomplete
+      - SLSKD_SHARED_DIR=/shared
     volumes:
       - ./slskd:/app
       - ./downloads:/downloads
       - ./incomplete:/incomplete
+      # What Soulseek peers can download. Nothing by default: the empty `noshare` volume. Set SHARE_DIR in .env to a
+      # host folder (for example ./library) to share it, read-only.
+      - ${SHARE_DIR:-noshare}:/shared:ro
     ports:
       # Soulseek peers, forwarded on the router to this host.
       - "50300:50300"
@@ -78,3 +82,6 @@ services:
       options:
         max-size: "10m"
         max-file: "5"
+
+volumes:
+  noshare:
