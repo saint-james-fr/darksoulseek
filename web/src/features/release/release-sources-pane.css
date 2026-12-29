@@ -32,6 +32,11 @@
   box-shadow: var(--shadow-overlay);
 }
 
+/* The panel takes focus when it opens so Escape and Tab start here; it isn't a control, so no ring. */
+.pane:focus {
+  outline: none;
+}
+
 .sources-pane-enter-active .scrim,
 .sources-pane-leave-active .scrim {
   transition: opacity var(--duration-fast) var(--ease-out);
@@ -87,16 +92,16 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-md);
+  gap: var(--space-xs) var(--space-lg);
   margin: 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-caption);
 }
 
 .legend-item {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2xs);
+  gap: var(--space-xs);
 }
 
 .pan-grip {
@@ -123,8 +128,8 @@
   border-color: var(--color-accent);
   background-color: var(--color-accent);
 
-  /* The ring sits outside the dot's box and would touch the word: keep the gap after it, not through it. */
-  margin-inline-end: calc(var(--focus-ring-width) + var(--focus-ring-offset));
+  /* The ring sits outside the dot's box: it needs its own room on both sides. */
+  margin-inline: calc(var(--focus-ring-width) + var(--focus-ring-offset));
 }
 
 .legend-dot.floor {
@@ -330,10 +335,6 @@
   background-color: var(--color-panel-3);
 }
 
-.chosen {
-  border-color: var(--color-accent);
-}
-
 .overridden {
   background-color: var(--color-accent-soft);
 }
@@ -357,6 +358,12 @@
 .below-floor .dot {
   border-color: var(--color-quality-below);
   background-color: transparent;
+}
+
+/* The pick is a ring around the dot, not around the cell: the cell is a tall touch target on a phone. */
+.chosen .dot {
+  outline: var(--border-hairline) solid var(--color-accent);
+  outline-offset: var(--space-xs);
 }
 
 /* The chosen dot sits a touch larger; the override a touch larger again, so a click answers visibly. */

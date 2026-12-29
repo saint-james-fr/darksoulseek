@@ -290,7 +290,6 @@ const clearHover = () => {
           v-if="hasDiscogs"
           variant="primary"
           size="sm"
-          class="action"
           :busy="applyDiscogs.isPending.value"
           :disabled="busy"
           @click="useDiscogs"
@@ -302,7 +301,6 @@ const clearHover = () => {
         <UiButton
           v-if="hasOnDisk"
           size="sm"
-          class="action"
           :disabled="!selected || busy"
           :busy="applyOnDisk.isPending.value"
           @click="useSelected"
@@ -416,8 +414,6 @@ h2 {
 .compare-discogs {
   grid-row: 2;
   display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 .peek.col-right {
@@ -503,15 +499,6 @@ h2 {
   .lane-action.col-right {
     grid-row: 8;
   }
-
-  /* One full-width verb per section, so the compare ends in a clear action. */
-  .lane-action {
-    display: grid;
-  }
-
-  .lane-action .action {
-    inline-size: 100%;
-  }
 }
 
 .lane-title {
@@ -532,7 +519,7 @@ h2 {
 }
 
 .compare {
-  justify-self: center;
+  justify-self: start;
   inline-size: var(--size-cover-xl);
   block-size: var(--size-cover-xl);
   margin: 0;
@@ -554,10 +541,15 @@ h2 {
   padding-inline: var(--space-sm);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   text-align: center;
   background-color: var(--color-panel-2);
   border: var(--border-hairline) solid var(--color-hairline);
+}
+
+.compare-discogs .compare-placeholder {
+  flex: 1;
+  border-radius: inherit;
 }
 
 .lane-detail {
@@ -565,7 +557,7 @@ h2 {
   min-block-size: calc(var(--size-cover-lg) + var(--space-md));
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
 }
 
 .lane-detail-files {
@@ -643,14 +635,8 @@ h2 {
 }
 
 .lane-action {
-  justify-self: stretch;
   display: flex;
-  justify-content: center;
-}
-
-.action {
-  inline-size: 100%;
-  max-inline-size: var(--size-cover-xl);
+  justify-content: flex-end;
 }
 
 .lanes-skeleton {
@@ -673,7 +659,6 @@ h2 {
 .skel-bar {
   block-size: var(--line-height-callout);
   inline-size: 40%;
-  justify-self: center;
 }
 
 .skel-bar.col-left {
@@ -687,7 +672,6 @@ h2 {
 .skel-frame {
   block-size: var(--size-cover-xl);
   inline-size: var(--size-cover-xl);
-  justify-self: center;
 }
 
 .skel-frame.col-left {
@@ -701,7 +685,6 @@ h2 {
 .skel-strip {
   block-size: calc(var(--size-cover-lg) + var(--space-md));
   inline-size: min(100%, var(--size-cover-xl));
-  justify-self: center;
 }
 
 .skel-strip.col-left {
@@ -714,8 +697,8 @@ h2 {
 
 .skel-action {
   block-size: var(--size-control-sm);
-  inline-size: min(100%, var(--size-cover-xl));
-  justify-self: center;
+  inline-size: min(100%, var(--size-cover-lg) * 2);
+  justify-self: end;
 }
 
 .skel-action.col-left {

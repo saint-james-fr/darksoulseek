@@ -145,7 +145,7 @@ const choose = (key: string) => {
 
 .title-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-xs);
 }

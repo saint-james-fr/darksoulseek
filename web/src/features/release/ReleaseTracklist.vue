@@ -325,7 +325,7 @@ const chooseMenu = (track: TrackRow, key: string) => {
     </p>
     <ul
       v-else-if="narrow"
-      class="m-0 grid list-none divide-y divide-line p-0"
+      class="m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0"
       aria-labelledby="tracklist-title"
     >
       <li
@@ -485,7 +485,7 @@ h2 {
 
 .rows li {
   min-height: var(--size-row);
-  border-block-end: 1px solid var(--color-line);
+  border-block-end: var(--border-hairline) solid var(--color-line);
 }
 
 .position,

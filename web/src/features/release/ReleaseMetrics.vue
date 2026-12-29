@@ -150,7 +150,7 @@ const sourcesSub = computed(() => {
 .label {
   display: flex;
   align-items: center;
-  gap: var(--space-2xs);
+  gap: var(--space-xs);
   margin: 0;
   font-size: var(--font-size-caption);
   color: var(--color-fg-2);
@@ -195,6 +195,7 @@ const sourcesSub = computed(() => {
 }
 
 .meter {
+  margin-block-start: var(--space-xs);
   block-size: 4px;
   border-radius: var(--radius-pill);
   background-color: var(--color-line);
@@ -266,6 +267,11 @@ const sourcesSub = computed(() => {
 @media (width < 56.25rem) {
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* An odd last tile takes the line instead of leaving a hole beside it. */
+  .metric:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
 }
 </style>
