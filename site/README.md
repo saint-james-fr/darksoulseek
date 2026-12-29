@@ -10,6 +10,7 @@ node --test rules.test.mjs            # the animations follow the app's own rule
 ./deploy.sh                           # to Dokku app `darksoulseek` on tech1 (or $SITE_HOST)
 node capture/covers.mjs               # ASCII sleeves for the made-up records
 node capture/shots.mjs /tmp/site      # app screenshots, taken from the demo
+node capture/readme.mjs /tmp/site     # the root README's banner, demo and pictures
 ```
 
 The demo is the app's own Vue UI over a made-up world in `web/src/demo/`: `records.json` (the records), `world.ts` (hunts,
