@@ -18,7 +18,7 @@ test filter="":
     cargo nextest run --workspace --no-tests=pass --status-level fail --failure-output final {{ filter }}
     cd web && yarn -s vitest run --passWithNoTests {{ filter }}
 
-# Worktrees: one branch per concurrent agent, each with its own target/ (docs/agents/concurrent-sessions.md).
+# Worktrees: one branch per concurrent agent, own target/ seeded from the main checkout (docs/agents/concurrent-sessions.md).
 worktree *args:
     scripts/worktree.sh {{ args }}
 
@@ -61,9 +61,6 @@ deploy-server-seed:
 
 deploy-server-host:
     deploy/server-host.sh
-
-deploy-server-backup:
-    deploy/server-backup.sh
 
 deploy-server-update:
     deploy/server-update.sh

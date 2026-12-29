@@ -40,7 +40,6 @@ just ffmpeg <triple> # stage pinned ffmpeg at dist/ffmpeg for the Tauri bundle (
 just deploy-server [flags]  # build linux/amd64 here, stream the image, compose up
 just deploy-server-seed     # one-time desktop-store migration into the target's data dir
 just deploy-server-host     # one-time nginx + mDNS + Tailscale Service exposure
-just deploy-server-backup   # one-time backup units (needs /etc/soulseekd-backup/env first)
 just deploy-server-update   # two-minute timer that pulls SOULSEEK_IMAGE (follows :develop)
 ```
 
@@ -63,13 +62,16 @@ cargo test -q -p dss-core --release --features testing --test claim_query claimi
 Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.
 
 `target/debug` stays lean because `profile.dev` uses `debug = "line-tables-only"` (full DWARF +
-`opt-level = 2` on deps once hit 80G). `just check` warns if `target/` grows past 15G.
+`opt-level = 2` on deps once hit 80G). `just check` warns if `target/` grows past 15G. Cargo is capped at
+4 local jobs by `.cargo/config.toml` (override with `CARGO_BUILD_JOBS=…`), and `just worktree add` seeds `target/`,
+`dist/` and matching `web/node_modules` from the main checkout with APFS copy-on-write clones.
 
 Test-only APIs (`dss_core::testing`, `domain::ReleaseBuilder`) compile under `debug_assertions`, or under the
 `testing` cargo feature for release-mode benches, so dev builds share one `dss-core` artifact and incremental
-compilation stays safe. Shipped builds never enable that feature. Never share `target/` between checkouts or
-concurrent sessions. If a compile error claims a field or an enum variant that plainly exists in source, the artifact
-is stale: run `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, rather than `just clean`.
+compilation stays safe. Shipped builds never enable that feature. Never share a `target/` directory between
+checkouts or concurrent sessions (the copy-on-write seed on `worktree add` is a private copy, not shared). If a
+compile error claims a field or an enum variant that plainly exists in source, the artifact is stale: run
+`cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, rather than `just clean`.
 
 ## Verification (agents)
 

@@ -1,2 +1,8 @@
 # Test helpers (`dss_core::testing`, `ReleaseBuilder`) compile under `debug_assertions` only, so dev
 # builds share one `dss-core` artifact and incremental compilation is safe again.
+
+# Keep local builds from saturating every core: one cold `cargo check` used to spawn a rustc
+# per core, drive the load average past 60 and push the laptop into swap. CI keeps its own
+# settings; override for a one-off with `CARGO_BUILD_JOBS=8 cargo …`.
+[build]
+jobs = 4
