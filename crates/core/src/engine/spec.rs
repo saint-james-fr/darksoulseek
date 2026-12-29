@@ -88,6 +88,8 @@ impl SidecarSpec {
         ];
         if let Some(shared) = &self.shared {
             env.push((SHARED_DIR, path_text(shared)));
+            // Unchanged settings make slskd reuse its cached list, which misses files added since.
+            env.push(("SLSKD_FORCE_SHARE_SCAN", "true".to_owned()));
         }
         if let Some(account) = &self.account {
             env.push(("SLSKD_SLSK_USERNAME", account.username.clone()));
@@ -197,6 +199,10 @@ mod tests {
         assert_eq!(
             value(&shared.environment(), SHARED_DIR),
             Some("/Volumes/storage/library")
+        );
+        assert_eq!(
+            value(&shared.environment(), "SLSKD_FORCE_SHARE_SCAN"),
+            Some("true")
         );
     }
 

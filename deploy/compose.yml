@@ -67,6 +67,8 @@ services:
       - SLSKD_DOWNLOADS_DIR=/downloads
       - SLSKD_INCOMPLETE_DIR=/incomplete
       - SLSKD_SHARED_DIR=/shared
+      # The path never changes when SHARE_DIR does, so slskd would keep its cached list without this.
+      - SLSKD_FORCE_SHARE_SCAN=true
     volumes:
       - ./slskd:/app
       - ./downloads:/downloads
