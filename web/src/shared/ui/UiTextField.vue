@@ -57,13 +57,15 @@ const errorId = `${id}-error`;
         :aria-describedby="error ? errorId : undefined"
       />
     </div>
-    <p v-if="error" :id="errorId" class="error">{{ error }}</p>
+    <p v-if="error" :id="errorId" role="alert">{{ error }}</p>
   </div>
 </template>
 
 <style scoped>
+/* `minmax(0, 1fr)`: an input has a width of its own, and must shrink below it rather than cover its neighbour. */
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-xs);
 }
 
@@ -80,6 +82,7 @@ const errorId = `${id}-error`;
 .control {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
 }
 
@@ -125,12 +128,6 @@ const errorId = `${id}-error`;
 
 .field[data-size="sm"] .input {
   min-height: var(--size-control-sm);
-  font-size: var(--font-size-callout);
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
   font-size: var(--font-size-callout);
 }
 
