@@ -28,7 +28,7 @@ import type {
   TrackRow,
 } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
-import { extraFixtures, internalFailures, nothingSaved } from "./audit-fixtures";
+import { asSkipped, extraFixtures, internalFailures, nothingSaved } from "./audit-fixtures";
 import "./shared/ui/tokens.css";
 
 /**
@@ -332,6 +332,7 @@ const releaseView = (id: number): ReleaseView => {
     coverUrl: null, // null on purpose: the release hero's placeholder is what the audit needs to show.
     discogsUrl: "https://www.discogs.com/release/1001",
     libraryFolder: "/tmp/library/Broadcast - Tender Buttons",
+    huntPaused: false,
     tracks,
     plan: {
       picks,
@@ -647,7 +648,7 @@ mockCommands({
       const view = releaseView(release.id);
       return view.activeTransfers.map((transfer) => ({ release, transfer }));
     }),
-  getRelease: ({ releaseId }) => releaseView(releaseId),
+  getRelease: ({ releaseId }) => asSkipped(releaseView(releaseId)),
   getStatistics: () => ({
     accounting: {
       inLibrary: 998,

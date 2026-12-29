@@ -58,6 +58,7 @@ pub fn builder() -> Builder<Wry> {
             release::hunt_release,
             release::skip_release,
             release::unskip_release,
+            release::undo_skip,
             release::remove_release,
             release::apply_discogs_cover_art,
             release::scan_release_artwork,

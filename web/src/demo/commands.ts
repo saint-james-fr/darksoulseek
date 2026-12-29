@@ -454,8 +454,20 @@ export const demoCommands = (version: string): Handlers => ({
   stopHunt: ({ releaseId }) => on(releaseId, stop),
   skipRelease: ({ releaseId }) =>
     on(releaseId, (release) => {
+      if (transfersOf(release).length > 0) {
+        cancel(release);
+      }
+      // Unlike an untick, a skip takes the filed tracks too.
+      release.tracks.forEach((track) => (track.wanted = false));
       stop(release);
-      wanted(release, false);
+    }),
+  undoSkip: ({ releaseId, wanted: ticked, hunting }) =>
+    on(releaseId, (release) => {
+      release.tracks.forEach((track) => (track.wanted = ticked.includes(track.position)));
+      if (hunting) {
+        hunt(release);
+      }
+      announce(release);
     }),
   unskipRelease: ({ releaseId }) =>
     on(releaseId, (release) => {

@@ -75,6 +75,35 @@ const skip = useMutation({ mutationFn: () => commands.skipRelease(releaseId) });
 const unskip = useMutation({ mutationFn: () => commands.unskipRelease(releaseId) });
 const cancel = useMutation({ mutationFn: () => commands.cancelTransfers(releaseId) });
 
+type BeforeSkip = { wanted: string[]; hunting: boolean; paused: boolean; downloading: boolean };
+/** What Skip took away, kept until the page is left so Undo can hand it back. */
+const beforeSkip = ref<BeforeSkip | null>(null);
+const undoSkip = useMutation({
+  mutationFn: (before: BeforeSkip) =>
+    commands.undoSkip(releaseId, before.wanted, before.hunting, before.paused),
+  onSuccess: () => {
+    beforeSkip.value = null;
+  },
+});
+
+const runSkip = () => {
+  const current = view.value;
+  if (!current) {
+    return;
+  }
+  const before: BeforeSkip = {
+    wanted: current.tracks.filter((track) => track.wanted).map((track) => track.position),
+    hunting: current.release.hunting,
+    paused: current.huntPaused,
+    downloading: current.activeTransfers.length > 0,
+  };
+  skip.mutate(undefined, {
+    onSuccess: () => {
+      beforeSkip.value = before;
+    },
+  });
+};
+
 /** Every download on this page is the picks it showed; the engine validates them, never re-plans around them. */
 const queue = useMutation({
   mutationFn: (input: { picks: PickDto[]; wholeRelease: boolean }) =>
@@ -144,6 +173,24 @@ const takeAllAnyway = () => {
 
 const skipped = computed(() => view.value?.release.status === "nothing_wanted");
 const hunting = computed(() => view.value?.release.hunting ?? false);
+
+// Ending the skip some other way (Unskip, a tick) also ends the offer to undo it.
+watch(skipped, (now, was) => {
+  if (was && !now) {
+    beforeSkip.value = null;
+  }
+});
+
+// Skip was chosen from a menu that is now closed: the way back takes the focus, and the hero's menu takes it again.
+const page = ref<HTMLElement | null>(null);
+const undoLine = ref<HTMLElement | null>(null);
+watch(undoLine, (line) => {
+  if (line) {
+    line.querySelector("button")?.focus();
+  } else if (document.activeElement === document.body) {
+    page.value?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.focus();
+  }
+});
 
 /** The pill says what the release is doing now: a hunt outranks "sources found". */
 const pageState = computed(() => {
@@ -376,6 +423,7 @@ watch(
   () => releaseId,
   () => {
     deleteNote.value = null;
+    beforeSkip.value = null;
   },
 );
 
@@ -543,9 +591,7 @@ const openPicker = () => {
 const menuActionDefs: Record<MenuActionKey, Omit<ReleaseAction, "key" | "label"> & { label?: string }> = {
   skip: {
     icon: "x",
-    run: () => {
-      skip.mutate();
-    },
+    run: runSkip,
   },
   cancel: {
     icon: "x-circle",
@@ -645,6 +691,7 @@ const errors = computed(() =>
     stopHunt.error.value ? errorMessage(stopHunt.error.value) : undefined,
     skip.error.value ? errorMessage(skip.error.value) : undefined,
     unskip.error.value ? errorMessage(unskip.error.value) : undefined,
+    undoSkip.error.value ? errorMessage(undoSkip.error.value) : undefined,
     cancel.error.value ? errorMessage(cancel.error.value) : undefined,
     queue.error.value ? errorMessage(queue.error.value) : undefined,
     remove.error.value ? errorMessage(remove.error.value) : undefined,
@@ -657,6 +704,7 @@ const errors = computed(() =>
 
 <template>
   <section
+    ref="page"
     class="release"
     :aria-labelledby="view ? 'release-title' : undefined"
     :aria-label="view ? undefined : 'Release'"
@@ -707,6 +755,18 @@ const errors = computed(() =>
       <p v-if="activityLine" class="status-line">
         <span class="status-dot" aria-hidden="true" />
         {{ activityLine }}
+      </p>
+      <p v-if="beforeSkip" ref="undoLine" class="status-line" role="status">
+        <span id="skip-note">{{
+          beforeSkip.downloading ? "Skipped. The cancelled download will not restart." : "Skipped."
+        }}</span>
+        <UiButton
+          size="sm"
+          aria-describedby="skip-note"
+          :busy="undoSkip.isPending.value"
+          @click="undoSkip.mutate(beforeSkip)"
+          >Undo</UiButton
+        >
       </p>
       <p v-for="message in errors" :key="message" role="alert">{{ message }}</p>
 

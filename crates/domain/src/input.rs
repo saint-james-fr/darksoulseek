@@ -21,6 +21,13 @@ pub enum Input {
     SkipRelease,
     /// "Let's hunt": clear the skip, want every track, and start a hunt.
     UnskipRelease,
+    /// Take a Skip back, with the ticks and the hunt as the caller saw them before it. A cancelled download stays
+    /// cancelled.
+    UndoSkip {
+        wanted: Vec<Position>,
+        hunting: bool,
+        paused: bool,
+    },
     /// Pause this release's hunt: queued searches are withdrawn, sources already found are kept, and Auto leaves it
     /// alone until a manual Hunt.
     StopHunt,

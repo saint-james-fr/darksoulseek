@@ -762,6 +762,7 @@ commands! {
     "stop_hunt" => dss_api::release::stop_hunt, (release_id: u32),
     "skip_release" => dss_api::release::skip_release, (release_id: u32),
     "unskip_release" => dss_api::release::unskip_release, (release_id: u32),
+    "undo_skip" => dss_api::release::undo_skip, (release_id: u32, wanted: Vec<String>, hunting: bool, paused: bool),
     "remove_release" => dss_api::release::remove_release, (release_id: u32),
     "apply_discogs_cover_art" => dss_api::release::apply_discogs_cover_art, (release_id: u32),
     "scan_release_artwork" => dss_api::release::scan_release_artwork, (release_id: u32),

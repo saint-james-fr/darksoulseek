@@ -72,33 +72,6 @@ fn synced(positions: &[&str]) -> Release {
         .release
 }
 
-#[test]
-fn skip_is_permanent_until_unskip() {
-    let release = ReleaseBuilder::new(ReleaseId(1))
-        .tracks(&["A1", "A2"])
-        .hunting(Timestamp(1))
-        .build()
-        .unwrap();
-
-    let skipped = decide(&release, Input::SkipRelease, &now_ctx()).unwrap();
-    assert!(skipped.release.skipped_at.is_some());
-    assert!(!skipped.release.is_hunting());
-    assert!(skipped.release.tracks.iter().all(|track| !track.wanted));
-    assert!(skipped.withdraw.contains(&JobPayload::ReleaseSearch {
-        release: ReleaseId(1),
-    }));
-    assert_eq!(
-        crate::Rollup::of(&skipped.release).status(),
-        ReleaseStatus::NothingWanted
-    );
-
-    let unskipped = decide(&skipped.release, Input::UnskipRelease, &now_ctx()).unwrap();
-    assert!(unskipped.release.skipped_at.is_none());
-    assert!(unskipped.release.hunt_paused_at.is_none());
-    assert!(unskipped.release.is_hunting());
-    assert!(unskipped.release.tracks.iter().all(|track| track.wanted));
-}
-
 /// Every `Input` variant points at the table test that covers it; a new variant doesn't compile until it does.
 fn table_test_for(input: &Input) -> fn() {
     match input {
@@ -108,7 +81,8 @@ fn table_test_for(input: &Input) -> fn() {
         }
         Input::SetTrackWanted { .. } => untick_cancels_the_tracks_active_transfer,
         Input::HuntRelease => hunt_starts_a_release_search,
-        Input::SkipRelease | Input::UnskipRelease => skip_is_permanent_until_unskip,
+        Input::SkipRelease | Input::UnskipRelease => skip::skip_is_permanent_until_unskip,
+        Input::UndoSkip { .. } => skip::undo_skip_restores_the_ticks_and_the_hunt,
         Input::StopHunt => {
             crate::hunting::tests::stop_hunt_withdraws_queued_searches_and_keeps_sources
         }
@@ -167,6 +141,11 @@ fn every_input_variant_has_a_table_test() {
         Input::HuntRelease,
         Input::SkipRelease,
         Input::UnskipRelease,
+        Input::UndoSkip {
+            wanted: Vec::new(),
+            hunting: false,
+            paused: false,
+        },
         Input::StopHunt,
         Input::SearchFinished(Box::new(crate::input::FinishedSearch {
             target: crate::input::SearchTarget::Release,
@@ -992,3 +971,5 @@ fn a_rejected_command_names_values_the_way_a_person_reads_them() {
 
 #[path = "decide_tests/folders.rs"]
 mod folders;
+#[path = "decide_tests/skip.rs"]
+mod skip;

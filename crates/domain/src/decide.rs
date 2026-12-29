@@ -26,6 +26,11 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::HuntRelease => hunt(release, ctx),
         Input::SkipRelease => Ok(skip_release(release, ctx)),
         Input::UnskipRelease => unskip_release(release, ctx),
+        Input::UndoSkip {
+            wanted,
+            hunting,
+            paused,
+        } => undo_skip(release, &wanted, hunting, paused, ctx),
         Input::StopHunt => Ok(stop_hunt(release, ctx)),
         Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
         Input::SearchTrackNow { position } => search_track_now(release, &position),
@@ -741,6 +746,44 @@ fn unskip_release(release: &Release, ctx: &Context) -> Result<Decision, Rejected
         withdraw: Vec::new(),
         peer_signals: Vec::new(),
         history: vec![History::HuntStarted],
+    })
+}
+
+/// The way back from a Skip made just now: only the ticks and the hunt return, never a download.
+fn undo_skip(
+    release: &Release,
+    wanted: &[Position],
+    hunting: bool,
+    paused: bool,
+    ctx: &Context,
+) -> Result<Decision, Rejected> {
+    if release.skipped_at.is_none() {
+        return Err(Rejected::NotSkipped);
+    }
+    if let Some(unknown) = wanted.iter().find(|each| release.track(each).is_none()) {
+        return Err(Rejected::UnknownTrack(unknown.clone()));
+    }
+    let mut next = release.clone();
+    next.skipped_at = None;
+    next.hunt_paused_at = paused.then_some(ctx.now);
+    for track in &mut next.tracks {
+        track.wanted = wanted.contains(&track.position);
+    }
+    let mut jobs = Vec::new();
+    let mut history = Vec::new();
+    if hunting && next.wanted_missing().next().is_some() {
+        next.hunt = HuntState::Hunting { since: ctx.now };
+        jobs.push(JobPayload::ReleaseSearch {
+            release: release.id,
+        });
+        history.push(History::HuntStarted);
+    }
+    Ok(Decision {
+        release: next,
+        jobs,
+        withdraw: Vec::new(),
+        peer_signals: Vec::new(),
+        history,
     })
 }
 
