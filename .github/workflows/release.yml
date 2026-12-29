@@ -3,12 +3,17 @@
 #
 # The tag is the release identity: `v<VERSION>` must equal the tag, and every job builds the same commit SHA that
 # `prepare` resolved. A tag push publishes; a manual dispatch is the rehearsal (publish=false by default).
+#
+# The nightly run on develop is a rehearsal too. It finds a broken bundle the day it breaks, and it fills the Cargo
+# caches: a tag can only read caches saved on the default branch, so without it every release compiles from nothing.
 name: Release
 
 on:
   push:
     tags:
-      - "v*"
+      - "v[0-9]*"
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       tag:
@@ -108,6 +113,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: verify
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       - uses: extractions/setup-just@v3
       - uses: taiki-e/install-action@nextest
@@ -145,8 +151,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Cross-compiled: GitHub often has no arm64 Mac to give, and drops the job after 15 minutes.
           - label: macOS arm64
-            os: macos-15
+            os: macos-15-intel
             target: aarch64-apple-darwin
             bundles: app dmg
           - label: macOS x64
@@ -172,10 +179,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.95.0
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           key: desktop-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       - uses: actions/setup-node@v4
         with:
@@ -197,8 +206,9 @@ jobs:
         run: bash scripts/stage-ffmpeg.sh "$SIDECAR_TARGET"
 
       # The exact binary the app will run: version, thumbnail, remux and attached-cover embedding.
-      # This is the check the old yupload bundling missed on Windows.
+      # This is the check the old yupload bundling missed on Windows. An Intel Mac cannot run the arm64 one: see smoke-arm64.
       - name: verify bundled ffmpeg
+        if: matrix.target != 'aarch64-apple-darwin'
         run: bash scripts/check-bundled-ffmpeg.sh
 
       # The one Windows-only code path that cannot be proved on macOS: the job-object sidecar.
@@ -210,15 +220,23 @@ jobs:
         env:
           BUNDLES: ${{ matrix.bundles }}
         run: |
+          tauri() { node web/node_modules/@tauri-apps/cli/tauri.js "$@"; }
           args=(--target "$SIDECAR_TARGET" --ci)
+          tauri build "${args[@]}" --no-bundle
           if [[ -n "$BUNDLES" ]]; then
             read -r -a bundle_list <<< "$BUNDLES"
             args+=(--bundles "${bundle_list[@]}")
           fi
-          node web/node_modules/@tauri-apps/cli/tauri.js build "${args[@]}"
+          # hdiutil sometimes finds the new disk image "busy". Bundling again takes seconds; compiling again does not.
+          for attempt in 1 2 3; do
+            tauri bundle "${args[@]}" && exit 0
+            echo "::warning::bundling failed (attempt $attempt)"
+            sleep 20
+          done
+          exit 1
 
       - name: packaged boot smoke
-        if: runner.os == 'macOS'
+        if: matrix.target == 'x86_64-apple-darwin'
         run: node scripts/verify-packaged-boot.ts "target/$SIDECAR_TARGET/release/bundle/macos/darksoulseek.app"
 
       # Windows has no packaged smoke; prove both resources landed where the installer reads them.
@@ -237,6 +255,42 @@ jobs:
             target/${{ matrix.target }}/release/bundle/**/*.exe
           if-no-files-found: error
 
+  # Runs what the Intel runner built on a real Apple silicon Mac. A failure stops the release; no Mac to run it on does not.
+  smoke-arm64:
+    name: smoke (macOS arm64)
+    needs: [prepare, desktop]
+    runs-on: macos-15
+    permissions:
+      contents: read
+    # Timeouts are per step: a job that times out ends as `cancelled`, which publish reads as "no runner".
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-aarch64-apple-darwin
+          path: bundle
+
+      - name: install the app from its DMG
+        timeout-minutes: 3
+        run: |
+          hdiutil attach -nobrowse -mountpoint dmg "$(find bundle -name '*_aarch64.dmg')"
+          ditto dmg/darksoulseek.app darksoulseek.app
+
+      - name: verify bundled ffmpeg
+        timeout-minutes: 3
+        run: bash scripts/check-bundled-ffmpeg.sh darksoulseek.app/Contents/Resources/ffmpeg/ffmpeg
+
+      - name: packaged boot smoke
+        timeout-minutes: 3
+        run: node scripts/verify-packaged-boot.ts darksoulseek.app
+
   daemon:
     name: daemon (${{ matrix.label }})
     needs: prepare
@@ -246,18 +300,22 @@ jobs:
         include:
           - label: Linux x64
             os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
             binary: darksoulseekd
             asset: darksoulseekd-linux-x64.tar.gz
           - label: macOS arm64
-            os: macos-15
+            os: macos-15-intel
+            target: aarch64-apple-darwin
             binary: darksoulseekd
             asset: darksoulseekd-macos-arm64.tar.gz
           - label: macOS x64
             os: macos-15-intel
+            target: x86_64-apple-darwin
             binary: darksoulseekd
             asset: darksoulseekd-macos-x64.tar.gz
           - label: Windows x64
             os: windows-2022
+            target: x86_64-pc-windows-msvc
             binary: darksoulseekd.exe
             asset: darksoulseekd-windows-x64.tar.gz
     runs-on: ${{ matrix.os }}
@@ -272,20 +330,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.95.0
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: daemon-${{ matrix.os }}
+          key: daemon-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       - name: build the daemon
-        run: cargo build --release --locked -p dss-daemon
+        run: cargo build --release --locked -p dss-daemon --target "${{ matrix.target }}"
 
       - name: package the daemon
-        run: tar -czf "${{ matrix.asset }}" -C target/release "${{ matrix.binary }}"
+        run: tar -czf "${{ matrix.asset }}" -C "target/${{ matrix.target }}/release" "${{ matrix.binary }}"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: daemon-${{ matrix.os }}-${{ matrix.label }}
+          name: daemon-${{ matrix.target }}
           path: ${{ matrix.asset }}
           if-no-files-found: error
 
@@ -325,10 +385,18 @@ jobs:
             docker push "$IMAGE:latest"
           fi
 
+  # A rehearsal does everything here but the last step.
   publish:
     name: publish GitHub Release
-    needs: [prepare, verify, desktop, daemon, container]
-    if: needs.prepare.outputs.publish == 'true'
+    needs: [prepare, verify, desktop, smoke-arm64, daemon, container]
+    # `cancelled` is what a job gets when GitHub finds no runner for it.
+    if: >-
+      !cancelled()
+      && needs.verify.result == 'success'
+      && needs.desktop.result == 'success'
+      && needs.daemon.result == 'success'
+      && needs.container.result == 'success'
+      && (needs.smoke-arm64.result == 'success' || needs.smoke-arm64.result == 'cancelled')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -342,6 +410,10 @@ jobs:
         with:
           path: release
           merge-multiple: true
+
+      - name: report a skipped arm64 smoke
+        if: needs.smoke-arm64.result == 'cancelled'
+        run: echo "::warning::no Apple silicon runner was available, so the arm64 app was built but not started"
 
       - name: assemble release assets
         run: |
@@ -371,6 +443,7 @@ jobs:
           (cd assets && sha256sum dist-manifest.json >> SHA256SUMS.txt)
 
       - name: create or update the release
+        if: needs.prepare.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
