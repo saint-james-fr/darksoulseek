@@ -7,6 +7,13 @@
 <p align="center"><strong>Your Discogs collection, hunted on Soulseek and filed into a library that stays yours.</strong></p>
 
 <p align="center">
+  <a href="https://darksoulseek.maxencerobinet.fr/demo/"><strong>Try the live demo</strong></a>
+  &nbsp;·&nbsp; <a href="https://darksoulseek.maxencerobinet.fr/">Website</a>
+  &nbsp;·&nbsp; <a href="https://darksoulseek.maxencerobinet.fr/docs.html">Docs</a>
+  &nbsp;·&nbsp; <a href="https://github.com/saint-james-fr/discogs_slskd/releases/latest">Download</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/saint-james-fr/discogs_slskd/actions/workflows/check.yml"><img src="https://github.com/saint-james-fr/discogs_slskd/actions/workflows/check.yml/badge.svg?branch=develop" alt="Check"></a>
   <a href="https://github.com/saint-james-fr/discogs_slskd/releases/latest"><img src="https://img.shields.io/github/v/release/saint-james-fr/discogs_slskd?sort=semver" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/desktop-macOS%20%7C%20Windows-2ea44f" alt="Desktop: macOS and Windows">
@@ -18,9 +25,12 @@ darksoulseek is a local-first **Discogs → Soulseek → library** application. 
 Discogs, hunts the missing ones on Soulseek through [slskd](https://github.com/slskd/slskd), ranks what it finds
 against each release's tracklist, and files finished albums into your library with Discogs tags and cover art.
 
+The [live demo](https://darksoulseek.maxencerobinet.fr/demo/) is the real interface in your browser, on a made-up collection. There is nothing to
+install, and nothing is downloaded.
+
 It ships as a desktop app for macOS and Windows and as a headless server with the same browser UI. Both run the same
-Rust core over one SQLite store per installation; nothing leaves your machine except the Discogs and Soulseek traffic
-the app makes itself.
+Rust core over one SQLite store per installation; apart from Discogs and Soulseek, the app only
+asks GitHub for new versions and ifconfig.co whether your port is open.
 
 ## What it does
 
@@ -38,7 +48,7 @@ the app makes itself.
 
 ## Highlights
 
-- **Album-aware hunting.** A folder that matches 8 of 8 tracks in MP3 320 beats a folder that matches 1 track in FLAC.
+- **Album-aware hunting.** A folder with 8 of 8 tracks in MP3 320 ranks above a folder with 1 track in FLAC.
   Missing tracks are searched individually on a growing backoff (15 min → 1 h → 3 h → 12 h → 24 h → weekly), and
   **Search now** skips the wait.
 - **A quality floor with an escape hatch.** Auto only queues copies at or above your format order. When every copy is
@@ -51,7 +61,7 @@ the app makes itself.
   writes, sources that disagree, incomplete tracklists, exhausted retries, stopped searches, fuzzy matches,
   below-floor copies and releases with no source yet.
 - **Automation in two switches.** Auto hunt and Auto download run independently, scoped by genre, style, decade,
-  status, letter or search text. The wantlist is opt-in.
+  letter or search text. The wantlist is opt-in.
 - **Manual search when the matcher misses.** Type your own Soulseek query — an alternate spelling, a catalog number,
   a compilation — browse the peers, and link the find to a release so it still files correctly.
 - **Durable by default.** Hunts, transfers, filings and library scans are jobs in the same store. They survive a
@@ -95,7 +105,9 @@ stays on.
   `darksoulseekd-windows-x64.tar.gz`.
 
 The full guide — compose file, first-run account, folder layout, TLS, PWA install, backups, upgrades and rollback —
-lives in [`deploy/README.md`](deploy/README.md). Two things are worth knowing up front:
+lives in [`deploy/README.md`](deploy/README.md). A coding agent can do the setup: the
+[docs](https://darksoulseek.maxencerobinet.fr/docs.html#agent) have a prompt to paste. Two things are worth knowing up
+front:
 
 - The container starts with `--bootstrap-admin`, which creates `admin`/`admin` on an empty store. The app immediately
   asks you to replace that account; do it before exposing the port.
@@ -224,6 +236,8 @@ just check                         # before pushing to develop
 
 ## Documentation
 
+- [`llms.txt`](llms.txt) — links-first map of the project for AI assistants, also served at
+  <https://darksoulseek.maxencerobinet.fr/llms.txt>.
 - [`AGENTS.md`](AGENTS.md) — invariants, commands, layout and what not to touch. Written for AI agents and useful to
   anyone changing the core.
 - [`GLOSSARY.md`](GLOSSARY.md) — the product language: release, track, hunt, source, pick, transfer, filing, surfaces.
@@ -240,8 +254,8 @@ darksoulseek is designed to keep your collection, your files and your credential
   unless `--insecure` names the risk, and the shipped container publishes only to loopback.
 - Discogs tokens and Soulseek passwords live in the OS keychain on the desktop, or in `secrets.json` at `0600` in a
   daemon data folder. They are never sent to the browser.
-- Outbound traffic is Discogs and Soulseek (through slskd). There is no analytics service, no crash reporter and no
-  backend account for the app itself.
+- Outbound traffic is Discogs and Soulseek (through slskd), GitHub for the update check and ifconfig.co for the port
+  check. There is no analytics service, no crash reporter and no backend account for the app itself.
 - To back up a desktop install, copy its data folder while the app is closed. For the daemon, run
   `darksoulseekd backup --data-dir /data`; the snapshot is one folder with `app.db`, `secrets.json` and
   `daemon.json`, taken consistently while the daemon writes.

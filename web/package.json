@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
+    "build:demo": "vite build --config vite.demo.config.ts",
     "typecheck": "vue-tsc --noEmit",
     "lint": "eslint . --max-warnings 0 && stylelint \"src/**/*.{css,vue}\" --allow-empty-input && prettier --check . && knip",
     "fix": "eslint . --fix && stylelint \"src/**/*.{css,vue}\" --fix --allow-empty-input && prettier --write .",
