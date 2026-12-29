@@ -128,7 +128,7 @@ const refresh = useMutation({
       </UiSettingsRow>
     </UiSettingsGroup>
 
-    <p v-if="refresh.error.value" class="error" role="alert">{{ errorMessage(refresh.error.value) }}</p>
+    <p v-if="refresh.error.value" role="alert">{{ errorMessage(refresh.error.value) }}</p>
   </section>
 </template>
 
@@ -225,11 +225,5 @@ const refresh = useMutation({
   color: var(--color-fg-2);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
-  font-size: var(--font-size-callout);
 }
 </style>

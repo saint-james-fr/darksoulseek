@@ -216,6 +216,7 @@ const filteredEntries = computed(() => {
         size="sm"
         variant="plain"
         icon="activity"
+        class="max-shell:min-h-(--size-tap)"
         @click="$router.push({ name: 'settings', query: { section: 'diagnostics' } })"
       >
         Run diagnostics
@@ -440,11 +441,13 @@ const filteredEntries = computed(() => {
   }
 
   .topic-chip {
+    min-width: var(--size-tap);
     min-height: var(--size-tap);
     padding-inline: var(--space-md);
   }
 
   .search-input {
+    flex: none;
     margin-inline-start: 0;
     max-width: none;
   }

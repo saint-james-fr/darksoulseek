@@ -63,7 +63,7 @@ const includeWantlist = computed({
       </UiSettingsRow>
     </UiSettingsGroup>
 
-    <p v-if="save.message()" class="error" role="alert">{{ save.message() }}</p>
+    <p v-if="save.message()" role="alert">{{ save.message() }}</p>
   </section>
 </template>
 
@@ -92,11 +92,5 @@ const includeWantlist = computed({
   color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
-  font-size: var(--font-size-callout);
 }
 </style>

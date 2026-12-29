@@ -93,7 +93,7 @@ const submit = () => {
       </template>
     </UiSettingsGroup>
 
-    <p v-if="disconnect.message()" class="error" role="alert">{{ disconnect.message() }}</p>
+    <p v-if="disconnect.message()" role="alert">{{ disconnect.message() }}</p>
   </section>
 </template>
 
@@ -133,11 +133,5 @@ const submit = () => {
 .form-actions {
   display: flex;
   justify-content: flex-end;
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
-  font-size: var(--font-size-callout);
 }
 </style>

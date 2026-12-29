@@ -93,7 +93,7 @@ const busy = computed(
     </header>
 
     <p v-if="result" class="status" role="status">{{ result }}</p>
-    <p v-if="failure" class="error" role="alert">{{ failure }}</p>
+    <p v-if="failure" role="alert">{{ failure }}</p>
 
     <UiSettingsGroup v-if="view">
       <UiSettingsRow
@@ -253,11 +253,5 @@ const busy = computed(
   color: var(--color-fg);
   font-size: var(--font-size-callout);
   font-weight: var(--font-weight-medium);
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
-  font-size: var(--font-size-callout);
 }
 </style>

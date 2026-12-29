@@ -212,7 +212,7 @@ const {
       </UiSettingsRow>
     </UiSettingsGroup>
 
-    <p v-if="bundledError" class="error" role="alert">{{ bundledError }}</p>
+    <p v-if="bundledError" role="alert">{{ bundledError }}</p>
 
     <UiSettingsGroup title="Port forwarding" title-id="port-title">
       <UiSettingsRow
@@ -232,7 +232,7 @@ const {
       </UiSettingsRow>
     </UiSettingsGroup>
 
-    <p v-if="portCheckError" class="error" role="alert">{{ errorMessage(portCheckError) }}</p>
+    <p v-if="portCheckError" role="alert">{{ errorMessage(portCheckError) }}</p>
 
     <UiSettingsGroup title="Copyright and safety" title-id="safety-title">
       <UiSettingsRow
@@ -326,12 +326,6 @@ const {
   gap: var(--space-md);
   margin: 0;
   color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
   font-size: var(--font-size-callout);
 }
 </style>

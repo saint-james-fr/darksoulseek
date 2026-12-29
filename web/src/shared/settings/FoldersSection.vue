@@ -173,9 +173,9 @@ const saving = computed(() => save.isPending.value || rewriting.value);
         </UiSettingsRow>
       </UiSettingsGroup>
 
-      <p v-if="pickError" class="error" role="alert">{{ pickError }}</p>
-      <p v-if="save.message()" class="error" role="alert">{{ save.message() }}</p>
-      <p v-if="rewriteError" class="error" role="alert">{{ rewriteError }}</p>
+      <p v-if="pickError" role="alert">{{ pickError }}</p>
+      <p v-if="save.message()" role="alert">{{ save.message() }}</p>
+      <p v-if="rewriteError" role="alert">{{ rewriteError }}</p>
       <p v-if="rewriteLine" class="status" role="status">{{ rewriteLine }}</p>
     </form>
   </section>
@@ -228,12 +228,6 @@ const saving = computed(() => save.isPending.value || rewriting.value);
 .status {
   margin: 0;
   color: var(--color-ok);
-  font-size: var(--font-size-callout);
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
   font-size: var(--font-size-callout);
 }
 </style>

@@ -164,7 +164,7 @@ const plural = (count: number, one: string, many: string): string =>
       <template v-if="clearLine || saveLine || saveError" #footer>
         <p v-if="clearLine" class="status" role="status">{{ clearLine }}</p>
         <p v-if="saveLine" class="status" role="status">{{ saveLine }}</p>
-        <p v-if="saveError" class="error" role="alert">{{ saveError }}</p>
+        <p v-if="saveError" role="alert">{{ saveError }}</p>
       </template>
     </UiSettingsGroup>
   </section>
@@ -219,11 +219,5 @@ const plural = (count: number, one: string, many: string): string =>
   color: var(--color-fg);
   font-size: var(--font-size-callout);
   font-weight: var(--font-weight-medium);
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
-  font-size: var(--font-size-callout);
 }
 </style>

@@ -135,7 +135,7 @@ const repairError = computed(() => {
             </li>
           </ul>
           <p v-if="repairLine" class="status" role="status">{{ repairLine }}</p>
-          <p v-if="repairError" class="error" role="alert">{{ repairError }}</p>
+          <p v-if="repairError" role="alert">{{ repairError }}</p>
         </div>
       </UiSettingsGroup>
     </template>
@@ -152,7 +152,7 @@ const repairError = computed(() => {
       </UiSettingsRow>
       <UiSettingsRow v-if="saveLine || saveError" layout="stacked">
         <p v-if="saveLine" class="status" role="status">{{ saveLine }}</p>
-        <p v-if="saveError" class="error" role="alert">{{ saveError }}</p>
+        <p v-if="saveError" role="alert">{{ saveError }}</p>
       </UiSettingsRow>
     </UiSettingsGroup>
 
@@ -250,12 +250,6 @@ const repairError = computed(() => {
   color: var(--color-fg);
   font-size: var(--font-size-callout);
   font-weight: var(--font-weight-medium);
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
-  font-size: var(--font-size-callout);
 }
 
 /* Narrow: pill and name on one line, the detail under them, and the repair verb on its own finger-sized row. */
