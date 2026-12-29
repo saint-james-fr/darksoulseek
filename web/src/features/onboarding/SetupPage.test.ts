@@ -471,10 +471,10 @@ it("says what the import would bring over, and how much it did", async () => {
   });
   await renderApp("/setup");
 
-  expect(await screen.findByText(/1204 releases and 9310 files/)).toBeTruthy();
+  expect(await screen.findByText(/1,204 releases and 9,310 files/)).toBeTruthy();
   await userEvent.click(await screen.findByRole("button", { name: "Import my library" }));
 
-  expect(await screen.findByText(/Brought over 1204 releases/)).toBeTruthy();
+  expect(await screen.findByText(/Brought over 1,204 releases/)).toBeTruthy();
   // The button does not invite a second press, though a second import would only add what is new.
   const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Imported" });
   expect(button.disabled).toBe(true);
@@ -602,7 +602,7 @@ it("says the library is already here rather than reading as a failed import", as
 
   await userEvent.click(await screen.findByRole("button", { name: "Import my library" }));
 
-  expect(await screen.findByText(/Your library was already here: 2830 releases/)).toBeTruthy();
+  expect(await screen.findByText(/Your library was already here: 2,830 releases/)).toBeTruthy();
   expect(screen.queryByText(/Brought over 0 releases/)).toBeNull();
 });
 

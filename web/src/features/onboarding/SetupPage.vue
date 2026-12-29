@@ -11,6 +11,7 @@ import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
+import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 
 import DiscogsSection from "@/shared/settings/DiscogsSection.vue";
@@ -68,6 +69,7 @@ const missing = computed(() => {
   }
   return names;
 });
+const count = (value: number) => value.toLocaleString();
 const missingText = computed(() => new Intl.ListFormat("en").format(missing.value));
 
 /** A finished install only lands here when its settings could not be read: once they can, it has no business staying. */
@@ -105,52 +107,58 @@ const done = () => {
         is one button. The forms would only ask again for what the import just wrote.
       -->
       <section v-if="legacy.data.value?.found" class="section" aria-labelledby="bring-over-title">
-        <h2 id="bring-over-title">Bring your library over</h2>
-        <p>
-          Today's darksoulseek left {{ legacy.data.value.releases }} releases and
-          {{ legacy.data.value.files }} files on this computer. Importing copies them here, reading the old
-          one without writing to it, with its folders, accounts and settings. Running it again only adds what
-          is new.
-        </p>
-        <p v-if="importError" role="alert">{{ importError }}</p>
-        <div class="actions">
-          <UiButton v-if="!byHand && !imported.isSuccess.value" @click="byHand = true"
-            >Set up by hand</UiButton
+        <header class="section-head">
+          <h2 id="bring-over-title">Bring your library over</h2>
+          <p class="section-note">
+            Copies the releases, folders, accounts and settings of the darksoulseek already on this computer.
+            The old one is only read, and importing again adds only what is new.
+          </p>
+        </header>
+        <UiSettingsGroup>
+          <UiSettingsRow
+            label="Found on this computer"
+            :description="`${count(legacy.data.value.releases)} releases and ${count(legacy.data.value.files)} files`"
           >
-          <UiButton
-            variant="primary"
-            :busy="imported.isPending.value"
-            :disabled="imported.isSuccess.value"
-            @click="imported.mutate()"
-          >
-            {{ imported.isSuccess.value ? "Imported" : "Import my library" }}
-          </UiButton>
-        </div>
-        <template v-if="imported.data.value">
-          <!-- What is already here is the news when nothing new was needed: "0 releases" alone reads like a failure. -->
-          <p v-if="imported.data.value.releases === 0 && imported.data.value.skipped > 0">
-            Your library was already here: {{ imported.data.value.skipped }} releases, nothing new to add.
-            <template v-if="imported.data.value.folders > 0 || imported.data.value.secrets.length > 0">
-              Filled in {{ imported.data.value.folders }} folder paths and
+            <UiButton v-if="!byHand && !imported.isSuccess.value" @click="byHand = true"
+              >Set up by hand</UiButton
+            >
+            <UiButton
+              variant="primary"
+              :busy="imported.isPending.value"
+              :disabled="imported.isSuccess.value"
+              @click="imported.mutate()"
+            >
+              {{ imported.isSuccess.value ? "Imported" : "Import my library" }}
+            </UiButton>
+          </UiSettingsRow>
+          <UiSettingsRow v-if="imported.data.value" layout="stacked">
+            <!-- What is already here is the news when nothing new was needed: "0 releases" alone reads like a failure. -->
+            <p v-if="imported.data.value.releases === 0 && imported.data.value.skipped > 0" class="result">
+              Your library was already here: {{ count(imported.data.value.skipped) }} releases, nothing new to
+              add.
+              <template v-if="imported.data.value.folders > 0 || imported.data.value.secrets.length > 0">
+                Filled in {{ imported.data.value.folders }} folder paths and
+                {{ imported.data.value.secrets.length }} accounts.
+              </template>
+            </p>
+            <p v-else class="result">
+              Brought over {{ count(imported.data.value.releases) }} releases,
+              {{ count(imported.data.value.guessedTracks) }} tracks read from file names,
+              {{ imported.data.value.folders }} folder paths and
               {{ imported.data.value.secrets.length }} accounts.
-            </template>
-          </p>
-          <p v-else>
-            Brought over {{ imported.data.value.releases }} releases,
-            {{ imported.data.value.guessedTracks }} tracks read from file names,
-            {{ imported.data.value.folders }} folder paths and
-            {{ imported.data.value.secrets.length }} accounts.
-          </p>
-          <!-- Only what the old app could not supply is worth the user's attention. -->
-          <p v-if="missing.length > 0" role="alert">
-            Still needed: {{ missingText }}. Add what is missing below.
-          </p>
-          <template v-if="!byHand">
-            <p v-if="finish.message()" role="alert">{{ finish.message() }}</p>
-            <div class="actions">
-              <UiButton variant="primary" :busy="finish.isPending.value" @click="done">Finish setup</UiButton>
-            </div>
-          </template>
+            </p>
+            <!-- Only what the old app could not supply is worth the user's attention. -->
+            <p v-if="missing.length > 0" role="alert">
+              Still needed: {{ missingText }}. Add what is missing below.
+            </p>
+          </UiSettingsRow>
+        </UiSettingsGroup>
+        <p v-if="importError" role="alert">{{ importError }}</p>
+        <template v-if="imported.data.value && !byHand">
+          <p v-if="finish.message()" role="alert">{{ finish.message() }}</p>
+          <div class="actions">
+            <UiButton variant="primary" :busy="finish.isPending.value" @click="done">Finish setup</UiButton>
+          </div>
         </template>
       </section>
       <!-- Nothing to import, or not everything came over: ask for the folders and accounts by hand. -->
@@ -167,9 +175,13 @@ const done = () => {
           </UiFaqItem>
         </UiSettingsGroup>
         <section class="section" aria-labelledby="finish-title">
-          <h2 id="finish-title">Finish</h2>
-          <p v-if="missing.length > 0">Still needed: {{ missingText }}.</p>
-          <p v-else>Finishing starts a full sync of your Discogs collection and wantlist.</p>
+          <header class="section-head">
+            <h2 id="finish-title">Finish</h2>
+            <p v-if="missing.length > 0" class="section-note">Still needed: {{ missingText }}.</p>
+            <p v-else class="section-note">
+              Finishing starts a full sync of your Discogs collection and wantlist.
+            </p>
+          </header>
           <p v-if="finish.message()" role="alert">{{ finish.message() }}</p>
           <div class="actions">
             <UiButton
@@ -201,7 +213,21 @@ const done = () => {
 
 .section {
   display: grid;
-  gap: var(--space-md);
+  gap: var(--space-lg);
+}
+
+.section-head {
+  display: grid;
+  gap: var(--space-2xs);
+}
+
+.section-note,
+.result {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--color-fg-2);
+  font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
 }
 
 .actions {
@@ -209,5 +235,12 @@ const done = () => {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-sm);
+}
+
+/* Narrow: the same page inset as the shell. */
+@media (width < 56.25rem) {
+  .setup {
+    padding-inline: var(--space-lg);
+  }
 }
 </style>
