@@ -114,6 +114,9 @@ const done = () => {
         </p>
         <p v-if="importError" role="alert">{{ importError }}</p>
         <div class="actions">
+          <UiButton v-if="!byHand && !imported.isSuccess.value" @click="byHand = true"
+            >Set up by hand</UiButton
+          >
           <UiButton
             variant="primary"
             :busy="imported.isPending.value"
@@ -122,9 +125,6 @@ const done = () => {
           >
             {{ imported.isSuccess.value ? "Imported" : "Import my library" }}
           </UiButton>
-          <UiButton v-if="!byHand && !imported.isSuccess.value" @click="byHand = true"
-            >Set up by hand</UiButton
-          >
         </div>
         <template v-if="imported.data.value">
           <!-- What is already here is the news when nothing new was needed: "0 releases" alone reads like a failure. -->
@@ -147,7 +147,7 @@ const done = () => {
           </p>
           <template v-if="!byHand">
             <p v-if="finish.message()" role="alert">{{ finish.message() }}</p>
-            <div>
+            <div class="actions">
               <UiButton variant="primary" :busy="finish.isPending.value" @click="done">Finish setup</UiButton>
             </div>
           </template>
@@ -171,7 +171,7 @@ const done = () => {
           <p v-if="missing.length > 0">Still needed: {{ missingText }}.</p>
           <p v-else>Finishing starts a full sync of your Discogs collection and wantlist.</p>
           <p v-if="finish.message()" role="alert">{{ finish.message() }}</p>
-          <div>
+          <div class="actions">
             <UiButton
               variant="primary"
               :disabled="missing.length > 0"
@@ -207,6 +207,7 @@ const done = () => {
 .actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-sm);
 }
 </style>
