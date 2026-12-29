@@ -208,8 +208,9 @@ const buildChart = (): void => {
         x: {
           stacked: props.stacked,
           grace: props.horizontal ? valueAxisGrace : undefined,
-          ticks: { color: palette.muted, font: { family: font, size: 11 }, precision: 0 },
-          grid: { color: palette.grid },
+          ticks: { color: palette.muted, font: { family: font, size: 11 }, precision: 0, maxRotation: 0 },
+          // Only the axis that measures gets lines; a category names itself.
+          grid: { display: props.horizontal, color: palette.grid },
           border: { display: false },
         },
         y: {
@@ -221,7 +222,7 @@ const buildChart = (): void => {
             precision: 0,
             autoSkip: props.horizontal ? false : true,
           },
-          grid: { color: palette.grid },
+          grid: { display: !props.horizontal, color: palette.grid },
           border: { display: false },
         },
       },

@@ -5,7 +5,7 @@ import { clockTime } from "./auto-text";
 
 type Range = { start: number; end: number };
 
-/** Fifteen-minute stops read as hours without making the handles feel sticky. */
+/** Half-hour stops read as hours without making the handles feel sticky. */
 const STEP = 30;
 const TOTAL = 24 * 60;
 const TICKS = [0, 6, 12, 18, 24] as const;
@@ -176,7 +176,12 @@ onBeforeUnmount(stop);
       />
     </div>
     <div class="ticks" aria-hidden="true">
-      <span v-for="hour in TICKS" :key="hour">{{ clockTime(hour * 60) }}</span>
+      <span
+        v-for="hour in TICKS"
+        :key="hour"
+        :style="{ insetInlineStart: `${String(percent(hour * 60))}%` }"
+        >{{ clockTime(hour * 60) }}</span
+      >
     </div>
   </div>
 </template>
@@ -276,13 +281,19 @@ onBeforeUnmount(stop);
   }
 }
 
+/* Each label is centred under the point of the rail it names, so the box takes the rail's own inset. */
 .ticks {
-  display: flex;
-  justify-content: space-between;
-  padding-inline: var(--space-lg);
+  position: relative;
+  height: var(--line-height-caption);
+  margin-inline: var(--space-lg);
   color: var(--color-fg-3);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
   font-variant-numeric: tabular-nums;
+}
+
+.ticks span {
+  position: absolute;
+  translate: -50% 0;
 }
 </style>

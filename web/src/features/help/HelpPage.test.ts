@@ -16,7 +16,7 @@ it("shows the 4-step workflow overview and links into each part of the app", asy
   expect(collection.getAttribute("href")).toContain("/library");
   const auto = within(workflow).getByRole("link", { name: "Open Auto" });
   expect(auto.getAttribute("href")).toContain("/auto");
-  const transfers = within(workflow).getByRole("link", { name: "Transfers" });
+  const transfers = within(workflow).getByRole("link", { name: "Open Transfers" });
   expect(transfers.getAttribute("href")).toContain("/transfers");
 
   expect(router.currentRoute.value.name).toBe("help");

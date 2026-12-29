@@ -61,7 +61,7 @@ export const WORKFLOW_STEPS: readonly WorkflowStep[] = [
     summary:
       "Start a hunt on one record or a filtered slice. Searches run in the background and rank sources by track coverage first, then format.",
     to: { name: "hunts" },
-    linkLabel: "Active hunts",
+    linkLabel: "Open Hunts",
   },
   {
     step: "3",
@@ -70,7 +70,7 @@ export const WORKFLOW_STEPS: readonly WorkflowStep[] = [
     summary:
       "Queue the best source and follow progress in Transfers. Finished albums are filed into your library as Artist - Album.",
     to: { name: "transfers" },
-    linkLabel: "Transfers",
+    linkLabel: "Open Transfers",
   },
   {
     step: "4",
