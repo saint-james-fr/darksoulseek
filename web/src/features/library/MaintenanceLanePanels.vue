@@ -59,10 +59,11 @@ const PICK_COVER_HEAD =
 const PICK_HEAD = "grid-cols-[auto_minmax(0,1fr)_max-content]";
 const LANE_HEAD = "lane-head mb-sm grid min-h-[3.25rem] gap-2xs";
 const LIST_HEAD = "list-head flex flex-wrap items-center justify-between gap-sm";
-const ROW_HEAD = "rows-head grid items-center gap-md py-xs text-callout text-fg-3";
+const ROW_HEAD =
+  "rows-head -mb-lg grid items-center gap-md border-b-[length:var(--border-hairline)] border-line py-xs text-callout text-fg-3";
 const LANE_LIST =
-  "library-rows m-0 grid list-none divide-y divide-line p-0 [&>li[data-settling=true]]:opacity-(--opacity-dimmed)";
-const NOTE = "note m-0 text-callout text-fg-3";
+  "library-rows m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0 [&>li[data-settling=true]]:opacity-(--opacity-dimmed)";
+const NOTE = "note m-0 text-callout text-fg-2";
 const REPORT_LINK =
   "report-link cursor-pointer border-0 bg-transparent p-0 text-callout text-link underline [font:inherit]";
 const ACT_STACK = "act-stack flex flex-col items-end gap-xs";
@@ -309,12 +310,7 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
           </template>
           <template #trailing>
             <MaintenanceRowDone :done="page.isRowSettling(page.missingRowKey(row.path))">
-              <UiButton
-                size="sm"
-                variant="primary"
-                :busy="page.filingPath.value === row.path"
-                @click="page.fileIt.mutate(row)"
-              >
+              <UiButton size="sm" :busy="page.filingPath.value === row.path" @click="page.fileIt.mutate(row)">
                 Link to catalog
               </UiButton>
             </MaintenanceRowDone>
@@ -426,11 +422,7 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         >
           <template #trailing>
             <MaintenanceRowDone :done="page.isRowSettling(page.orphanRowKey(folder.folder))">
-              <UiButton
-                size="sm"
-                variant="primary"
-                @click="page.openOrphanInspector(folder.folder, folder.paths)"
-              >
+              <UiButton size="sm" @click="page.openOrphanInspector(folder.folder, folder.paths)">
                 Map to Discogs
               </UiButton>
             </MaintenanceRowDone>
@@ -467,7 +459,6 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
               <UiButton
                 v-if="(row.untrackedPaths?.length ?? 0) > 0"
                 size="sm"
-                variant="primary"
                 @click="page.openExtraInspector(row.release, row.folder, row.untrackedPaths ?? [])"
               >
                 Review files
@@ -537,9 +528,7 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         >
           <template #trailing>
             <MaintenanceRowDone :done="page.isRowSettling(page.dupeGroupRowKey(group))">
-              <UiButton size="sm" variant="primary" @click="page.openDupeInspector(group)">
-                Review copies
-              </UiButton>
+              <UiButton size="sm" @click="page.openDupeInspector(group)"> Review copies </UiButton>
             </MaintenanceRowDone>
           </template>
         </UiListRow>
@@ -710,7 +699,6 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         >
           <UiButton
             size="sm"
-            variant="primary"
             :busy="page.filingPath.value === path"
             @click="page.fileIt.mutate(page.missingForPath(path)!)"
           >
