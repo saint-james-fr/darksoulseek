@@ -72,8 +72,8 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
             "track is marked as in your library but has no file",
             "tracks are marked as in your library but have no file",
         ),
-        hint: "The app lists these as in your library, but there is nothing to open. This cannot be fixed here: \
-               save a diagnostics bundle and report it.",
+        hint: "A track like this shows as in your library, but there is nothing to open. This cannot be fixed \
+               here: save a diagnostics bundle and report it.",
         ok: orphans == 0,
     });
 
@@ -113,7 +113,7 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
             "job stopped without finishing",
             "jobs stopped without finishing",
         ),
-        hint: "The app picks them up again on its own, and one is normal after a crash. If the number keeps \
+        hint: "The app picks a stopped job up again on its own, and one is normal after a crash. If the number keeps \
                growing, restart the app.",
         ok: stale == 0,
     });
@@ -132,7 +132,7 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
             "job could not be read by this version",
             "jobs could not be read by this version",
         ),
-        hint: "The job did not run. Update the app. If this stays, save a diagnostics bundle and report it.",
+        hint: "A job the app cannot read does not run. Update the app. If this stays, save a diagnostics bundle and report it.",
         ok: unreadable == 0,
     });
 
