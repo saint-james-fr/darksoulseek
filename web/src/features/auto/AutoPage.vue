@@ -6,7 +6,8 @@ import { autoQuery, settingsQuery } from "@/app/queries";
 import { commands, errorMessage, type ScheduleDto } from "@/shared/ipc";
 import AutoScopePanel from "@/shared/settings/AutoScopePanel.vue";
 import UiButton from "@/shared/ui/UiButton.vue";
-import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
+import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSwitch from "@/shared/ui/UiSwitch.vue";
@@ -188,12 +189,11 @@ const error = computed(() => {
       title-id="auto-title"
       description="Hunt and download on a schedule, or keep both manual."
     />
-    <UiEmptyState
-      v-if="auto.isError.value"
-      icon="alert"
-      role="alert"
+    <UiSkeleton v-if="auto.isPending.value" shape="text" :lines="6" />
+    <UiLoadError
+      v-else-if="auto.isError.value && !auto.data.value"
       title="Could not load Auto"
-      body="The app's store did not answer. Restart the app; if it happens again, the log says why."
+      @retry="auto.refetch()"
     />
     <template v-else-if="view">
       <p v-if="error" role="alert">{{ error }}</p>
@@ -257,7 +257,7 @@ const error = computed(() => {
           </p>
           <div class="stage">
             <UiSwitch v-model="includeWantlist" label="Include the wantlist in what the stages may start" />
-            <p class="stage-detail">Off, only the collection is fed.</p>
+            <p class="stage-detail">When off, only the collection is hunted and downloaded.</p>
           </div>
         </section>
 
@@ -474,10 +474,6 @@ const error = computed(() => {
   background-color: var(--color-accent-fill-hover);
 }
 
-.window-save {
-  justify-self: start;
-}
-
 @media (width < 56.25rem) {
   .grid {
     grid-template-columns: 1fr;
@@ -492,24 +488,6 @@ const error = computed(() => {
 @media (width < 56.25rem) {
   .hero {
     padding: var(--space-md) var(--space-lg);
-  }
-
-  .master {
-    gap: var(--space-md);
-  }
-
-  .master-track {
-    width: 84px;
-    height: 48px;
-  }
-
-  .master-knob {
-    width: 38px;
-    height: 38px;
-  }
-
-  .hero[data-on="true"] .master-knob {
-    transform: translateX(36px);
   }
 }
 </style>

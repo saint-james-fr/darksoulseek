@@ -159,10 +159,10 @@ it("keeps the empty state when a later details refetch fails", async () => {
   expect(screen.queryByText("Could not load transfers")).toBeNull();
 });
 
-it("says the store did not answer only when the first list never arrives", async () => {
+it("says the list could not load only when the first list never arrives", async () => {
   mockApp({ listActiveTransfers: () => refuse("store busy") });
   await renderApp("/transfers");
 
   expect(await screen.findByRole("heading", { name: "Could not load transfers" })).toBeTruthy();
-  expect(screen.getByText("The app's store did not answer.")).toBeTruthy();
+  expect(screen.getByText("The app could not read its data.")).toBeTruthy();
 });

@@ -11,6 +11,7 @@ import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
@@ -54,7 +55,7 @@ const props = defineProps<{
  * grammar. `--cover-size` moves with the density, so the head and the rows cannot drift apart.
  */
 const ROW_GRID =
-  "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.75rem_2.25rem_minmax(0,1fr)_auto]";
+  "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)_auto]";
 
 const route = useRoute();
 const router = useRouter();
@@ -505,14 +506,12 @@ const emptyBody = computed(() => {
       :description="libraryIsEmpty ? undefined : summaryLine"
     />
 
-    <p v-if="downloadError" class="text-callout text-bad" role="alert">{{ downloadError }}</p>
+    <p v-if="downloadError" role="alert">{{ downloadError }}</p>
     <UiSkeleton v-if="releases.isPending.value" shape="row" :lines="4" />
-    <UiEmptyState
-      v-else-if="releases.isError.value"
-      icon="alert"
-      role="alert"
+    <UiLoadError
+      v-else-if="releases.isError.value && !releases.data.value"
       :title="`Could not load the ${title.toLowerCase()}`"
-      body="The app's store did not answer. Restart the app; if it happens again, the log says why."
+      @retry="releases.refetch()"
     />
     <UiEmptyState
       v-else-if="libraryIsEmpty"

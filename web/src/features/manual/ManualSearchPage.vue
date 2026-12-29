@@ -426,7 +426,7 @@ onBeforeUnmount(() => {
     </UiVisuallyHidden>
 
     <UiProgress v-if="waitingForFirstResult" :detail="peersSoFar" />
-    <p v-if="state.error" class="error" role="alert">{{ state.error }}</p>
+    <p v-if="state.error" role="alert">{{ state.error }}</p>
 
     <UiEmptyState
       v-if="state.result === null && !state.searching"
@@ -494,12 +494,6 @@ onBeforeUnmount(() => {
 .note {
   margin: 0;
   color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-}
-
-.error {
-  margin: 0;
-  color: var(--color-bad);
   font-size: var(--font-size-callout);
 }
 
