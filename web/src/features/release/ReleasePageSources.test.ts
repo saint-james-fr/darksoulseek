@@ -276,12 +276,12 @@ it("lets a dot re-point one track and resets to the plan", async () => {
   await renderApp("/release/7");
   const pane = await openSources();
 
-  expect(within(pane).getByText("Download 2 · 2 best · 40 MB")).toBeTruthy();
+  expect(within(pane).getByText("2 best · 40 MB")).toBeTruthy();
 
   const twinCell = cell(pane, "A2 Corporeal, from flac-twin: FLAC 16/44, verified");
   await userEvent.click(twinCell);
   expect(twinCell.classList.contains("overridden")).toBe(true);
-  expect(within(pane).getByText("Download 2 · 1 best · 1 chosen · 50 MB")).toBeTruthy();
+  expect(within(pane).getByText("1 best · 1 chosen · 50 MB")).toBeTruthy();
 
   await userEvent.click(within(pane).getByRole("button", { name: "Download" }));
   expect(downloadPicks).toHaveBeenCalledWith({
@@ -294,7 +294,7 @@ it("lets a dot re-point one track and resets to the plan", async () => {
   });
 
   await userEvent.click(within(pane).getByRole("button", { name: "Reset to best" }));
-  expect(within(pane).getByText("Download 2 · 2 best · 40 MB")).toBeTruthy();
+  expect(within(pane).getByText("2 best · 40 MB")).toBeTruthy();
   expect(twinCell.classList.contains("overridden")).toBe(false);
   expect(
     cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified").classList.contains("chosen"),
@@ -313,12 +313,12 @@ it("unpicks a plan's file too, so a dot toggles off as well as on", async () => 
   // The plan picked this file; clicking it takes the track out of the download, not just the override.
   await userEvent.click(keeperA2);
   expect(keeperA2.classList.contains("chosen")).toBe(false);
-  expect(within(pane).getByText("Download 1 · 1 best · 20 MB")).toBeTruthy();
+  expect(within(pane).getByText("1 best · 20 MB")).toBeTruthy();
 
   // A second click puts it back.
   await userEvent.click(keeperA2);
   expect(keeperA2.classList.contains("chosen")).toBe(true);
-  expect(within(pane).getByText("Download 2 · 2 best · 40 MB")).toBeTruthy();
+  expect(within(pane).getByText("2 best · 40 MB")).toBeTruthy();
 
   // Unpick again and the Download sends only the track that is still picked.
   await userEvent.click(keeperA2);
@@ -352,11 +352,11 @@ it("keeps one release's exclusions out of the release opened next", async () => 
   await router.push("/release/7");
   const pane = await openSources();
   await userEvent.click(cell(pane, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified"));
-  expect(within(pane).getByText("Download 1 · 1 best · 20 MB")).toBeTruthy();
+  expect(within(pane).getByText("1 best · 20 MB")).toBeTruthy();
 
   await router.push("/release/8");
   const other = await screen.findByRole("complementary", { name: "Sources" });
-  expect(within(other).getByText("Download 2 · 2 best · 40 MB")).toBeTruthy();
+  expect(within(other).getByText("2 best · 40 MB")).toBeTruthy();
   expect(
     cell(other, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified").classList.contains("chosen"),
   ).toBe(true);

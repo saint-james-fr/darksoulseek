@@ -253,7 +253,7 @@ const sizeLine = (bytes: number) => {
 };
 
 const footerLine = computed(() => {
-  const parts = [`Download ${String(composedPicks.value.length)}`];
+  const parts: string[] = [];
   const best = composedPicks.value.length - chosenCount.value;
   if (best > 0) {
     parts.push(`${String(best)} best`);

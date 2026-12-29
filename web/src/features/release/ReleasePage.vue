@@ -904,8 +904,8 @@ const errors = computed(() =>
 
 .status-dot {
   flex: none;
-  inline-size: 6px;
-  block-size: 6px;
+  inline-size: var(--space-md);
+  block-size: var(--space-md);
   border-radius: var(--radius-pill);
   background-color: var(--color-accent);
 }
@@ -934,7 +934,7 @@ const errors = computed(() =>
 .repick .note {
   margin: 0;
   font-size: var(--font-size-callout);
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
 }
 
 .repick-form {
