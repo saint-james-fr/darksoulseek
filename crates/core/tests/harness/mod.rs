@@ -62,6 +62,21 @@ impl LegacyDb {
         Connection::open(&self.path).expect("the legacy database")
     }
 
+    /// Takes the database back to a version that did not have these columns yet, nor any index on them.
+    pub fn drop_release_columns(&self, columns: &[&str]) {
+        let conn = self.write();
+        conn.execute_batch(
+            "DROP INDEX releases_in_collection_status_idx;
+             DROP INDEX releases_in_collection_sort_idx;
+             DROP INDEX releases_wantlist_idx;",
+        )
+        .expect("the newest indexes");
+        for column in columns {
+            conn.execute(&format!("ALTER TABLE releases DROP COLUMN {column}"), [])
+                .expect("a column to drop");
+        }
+    }
+
     /// Opens it read-only, as the migration does.
     pub fn read(&self) -> Connection {
         Connection::open_with_flags(
