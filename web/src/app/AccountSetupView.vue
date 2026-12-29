@@ -30,12 +30,12 @@ const submit = async () => {
     return;
   }
   error.value = undefined;
-  if (username.value.trim() === "") {
-    refuse("username", "Pick a username.");
-    return;
-  }
   if (currentPassword.value === "") {
     refuse("current", "Enter the current password (admin on a fresh install).");
+    return;
+  }
+  if (username.value.trim() === "") {
+    refuse("username", "Pick a username.");
     return;
   }
   if (password.value.trim().length < MIN_PASSWORD_LENGTH) {
@@ -75,9 +75,8 @@ const submit = async () => {
     <form class="card" @submit.prevent="submit">
       <h1>Set up your account</h1>
       <p class="lede">
-        This server starts with <strong>admin</strong> / <strong>admin</strong> so you can reach it. Choose
-        the name and password you will use from now on, with at least {{ MIN_PASSWORD_LENGTH }} characters in
-        the password.
+        Choose the username and password you will use from now on. The current password is
+        <strong>admin</strong>, and the new one needs at least {{ MIN_PASSWORD_LENGTH }} characters.
       </p>
       <UiTextField
         v-model="currentPassword"
@@ -88,7 +87,7 @@ const submit = async () => {
       />
       <UiTextField
         v-model="username"
-        label="Your username"
+        label="Username"
         autocomplete="username"
         spellcheck="false"
         :error="errorFor('username')"
@@ -109,7 +108,7 @@ const submit = async () => {
       />
       <p v-if="errorFor('form')" role="alert">{{ errorFor("form") }}</p>
       <UiButton type="submit" variant="primary" :busy="busy">Save account</UiButton>
-      <button type="button" class="signout" @click="signOut()">Sign out</button>
+      <UiButton class="signout" variant="plain" @click="signOut()">Sign out</UiButton>
     </form>
   </main>
 </template>
@@ -152,11 +151,5 @@ h1 {
 .signout {
   justify-self: center;
   min-height: var(--size-tap);
-  padding: 0 var(--space-md);
-  border: 0;
-  background: transparent;
-  color: var(--color-link);
-  font: inherit;
-  cursor: pointer;
 }
 </style>

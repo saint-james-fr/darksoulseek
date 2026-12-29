@@ -88,11 +88,10 @@ const submit = async () => {
     <form v-if="mode !== 'checking'" ref="form" class="card" @submit.prevent="submit">
       <div class="head">
         <img class="logo" src="/logo.png" alt="" width="44" height="44" />
-        <h1>Dark Soulseek</h1>
-        <p class="lede">
-          {{ mode === "signup" ? "Create the account for this server." : "Sign in to this server." }}
-        </p>
-        <p v-if="sessionEnded" class="lede" role="status">Your session ended. Sign in again.</p>
+        <h1>darksoulseek</h1>
+        <p v-if="mode === 'signup'" class="lede">Create the account for this server.</p>
+        <p v-else-if="sessionEnded" class="lede" role="status">Your session ended. Sign in again.</p>
+        <p v-else-if="!firstStart" class="lede">Sign in to this server.</p>
         <p v-if="firstStart" class="lede">
           First start: the username and the password are both <strong>admin</strong>. You choose your own
           next.
@@ -133,7 +132,7 @@ const submit = async () => {
 .card {
   display: grid;
   gap: var(--space-lg);
-  width: min(22rem, 100%);
+  width: min(26rem, 100%);
   padding: var(--space-xl);
   border: var(--border-hairline) solid var(--color-hairline);
   border-radius: var(--radius-md);

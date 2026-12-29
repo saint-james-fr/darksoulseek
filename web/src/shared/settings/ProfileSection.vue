@@ -95,7 +95,7 @@ const save = async () => {
 
       <UiSettingsRow
         label="Username and password"
-        description="Choose a new id or password. Your current password is required, and the new one needs at least 8 characters."
+        description="Choose a new username or password. Your current password is required, and the new one needs at least 8 characters."
         layout="stacked"
       >
         <form class="form" @submit.prevent="save">
@@ -109,7 +109,7 @@ const save = async () => {
           <UiTextField v-model="password" label="New password" type="password" autocomplete="new-password" />
           <UiTextField
             v-model="confirm"
-            label="Confirm new password"
+            label="Confirm password"
             type="password"
             autocomplete="new-password"
           />
@@ -119,7 +119,7 @@ const save = async () => {
           </p>
           <div class="form-actions">
             <UiButton type="submit" variant="primary" size="sm" :busy="busy" :disabled="!canSave">
-              Save password
+              Save account
             </UiButton>
           </div>
         </form>

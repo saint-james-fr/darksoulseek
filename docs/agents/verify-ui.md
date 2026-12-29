@@ -28,6 +28,11 @@ cd web && yarn dev
 fixtures include `?lane=dupes` for the inspector sheet). `#/setup?audit-onboarding=1` renders onboarding after it is
 done, so the setup screen can be audited without resetting the harness.
 
+The browser-only account screens are there too (`src/audit-auth.ts`): `#/login`, with `?audit-login=first`, `=new` or
+`=ended` for the first start, the sign-up form and an ended session; `#/account` for the first-start setup; `#/profile`
+for Settings → Profile. Type `wrong`, `throttled` or `down` as the password to see each refusal; the account's current
+password is `admin`.
+
 **Narrow layout:** the shell switch is `--breakpoint-shell` (56.25rem / 900px). Emulate a phone at **375×812** and
 **390×844** (and 320 once) with touch on; check the rail is a drawer, the header still reaches Search, the transfer
 strip and selection bar stack, and no route scrolls sideways. At **1280px** the rail, hover-revealed row actions and

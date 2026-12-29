@@ -28,6 +28,7 @@ import type {
   TrackRow,
 } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
+import { mountAuthPage } from "./audit-auth";
 import { asSkipped, extraFixtures, internalFailures, nothingSaved } from "./audit-fixtures";
 import "./shared/ui/tokens.css";
 
@@ -987,7 +988,9 @@ mockCommands({
   cancelTransfers: () => null,
 });
 
-const queryClient = createQueryClient();
-const router = createAppRouter(queryClient, createWebHashHistory());
-await bridgeNotices(queryClient, router);
-createApp(App).use(VueQueryPlugin, { queryClient }).use(router).mount("#app");
+if (!mountAuthPage()) {
+  const queryClient = createQueryClient();
+  const router = createAppRouter(queryClient, createWebHashHistory());
+  await bridgeNotices(queryClient, router);
+  createApp(App).use(VueQueryPlugin, { queryClient }).use(router).mount("#app");
+}
