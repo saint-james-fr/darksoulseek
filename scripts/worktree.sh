@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Worktrees for concurrent agents: one branch, one working tree, one target/ — one shared .git.
+# Worktrees for concurrent agents: one branch, one working tree, own target/ (seeded from the
+# main checkout on add), one shared .git.
 #
 #   just worktree list                  # branch, dirty count, ahead/behind develop, target size, web deps
 #   just worktree add feat/my-thing     # .worktrees/feat-my-thing, branch from origin/develop
@@ -10,7 +11,6 @@
 # stores, target/ — are in docs/agents/concurrent-sessions.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-repo="$(pwd -P)"
 
 say() { printf '  %s\n' "$*"; }
 die() {
@@ -36,9 +36,23 @@ branch_slug() {
     printf '%s' "$1" | tr '/' '-' | tr -cs 'A-Za-z0-9_.-' '-' | sed -e 's/^-*//' -e 's/-*$//'
 }
 
+# The main checkout: worktrees all live under its .worktrees/, and it is the seed for caches.
+main_root() {
+    dirname "$(git rev-parse --path-format=absolute --git-common-dir)"
+}
+
+# Seed a gitignored build cache in a new worktree from the main checkout with an APFS
+# copy-on-write clone (fast, blocks shared until written). The worktree still owns its
+# directory — never point CARGO_TARGET_DIR at another checkout.
+seed_from_main() {
+    local source="$1/$3" dest="$2/$3"
+    [[ -d "$source" && ! -e "$dest" ]] || return 1
+    cp -cR "$source" "$dest" 2>/dev/null
+}
+
 list_worktrees() {
     local root base path name branch dirty counts behind ahead target deps
-    root="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+    root="$(main_root)"
     base="$(base_ref)"
     printf '%-36s %-26s %6s %6s %6s %8s %5s\n' WORKTREE BRANCH DIRTY BEHIND AHEAD TARGET WEB
     while IFS= read -r path; do
@@ -69,13 +83,14 @@ list_worktrees() {
 }
 
 add_worktree() {
-    local branch="${1:-}" base="${2:-$(base_ref)}" slug dir
+    local branch="${1:-}" base="${2:-$(base_ref)}" slug dir root seeded=""
     [[ -n "$branch" ]] || die "usage: just worktree add <branch> [base]"
     slug="$(branch_slug "$branch")"
     [[ -n "$slug" ]] || die "'$branch' has no usable name"
-    dir="$repo/.worktrees/$slug"
+    root="$(main_root)"
+    dir="$root/.worktrees/$slug"
     [[ ! -e "$dir" ]] || die "$dir already exists"
-    mkdir -p "$repo/.worktrees"
+    mkdir -p "$root/.worktrees"
     if git show-ref --verify --quiet "refs/heads/$branch"; then
         git worktree add "$dir" "$branch"
         say "created $dir on existing branch $branch"
@@ -86,22 +101,38 @@ add_worktree() {
         git worktree add "$dir" -b "$branch" "$base"
         say "created $dir on new branch $branch (base $base)"
     fi
-    say "next: yarn --cwd web install --frozen-lockfile   # worktrees do not share node_modules"
+    seed_from_main "$root" "$dir" target && seeded+=" target"
+    seed_from_main "$root" "$dir" dist && seeded+=" dist"
+    if [[ -d "$root/web/node_modules" ]] && cmp -s "$root/web/yarn.lock" "$dir/web/yarn.lock" &&
+        seed_from_main "$root" "$dir" web/node_modules; then
+        seeded+=" web/node_modules"
+    fi
+    [[ -n "$seeded" ]] && say "seeded$seeded from main checkout (copy-on-write clone)"
+    if [[ " $seeded " != *" target "* ]]; then
+        say "note: target/ not seeded; the first check builds from cold with 4 jobs"
+    fi
+    if [[ " $seeded " != *" dist "* ]]; then
+        say "note: dist/ not seeded; run \`just sidecar\` and \`just ffmpeg\` before check-changed"
+    fi
+    if [[ " $seeded " != *" web/node_modules "* ]]; then
+        say "next: yarn --cwd web install --frozen-lockfile   # worktrees do not share node_modules"
+    fi
     say "next: just check-changed, then a dev run on four free ports:"
     say "      PORT=… VITE_PORT=… SLSKD_PORT=… SLSKD_WEB_PORT=… just dev-web --scratch-db --scratch-library"
 }
 
 remove_worktree() {
-    local name="${1:-}" dir
+    local name="${1:-}" dir root
     [[ -n "$name" ]] || die "usage: just worktree remove <name>"
+    root="$(main_root)"
     if [[ -d "$name" ]]; then
         dir="$name"
     else
-        dir="$repo/.worktrees/$name"
+        dir="$root/.worktrees/$name"
     fi
     [[ -d "$dir" ]] || die "no worktree at $dir"
     dir="$(cd "$dir" && pwd -P)"
-    [[ "$dir" != "$repo" ]] || die "refusing to remove the main worktree"
+    [[ "$dir" != "$root" ]] || die "refusing to remove the main worktree"
     if [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]]; then
         die "$dir has uncommitted changes; commit them, or \`git worktree remove --force $dir\` to discard"
     fi
