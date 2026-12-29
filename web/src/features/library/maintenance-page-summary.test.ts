@@ -17,7 +17,7 @@ describe("buildMaintenanceSummaryCells", () => {
     const cells = buildMaintenanceSummaryCells({
       summary,
       issueCount: 1,
-      scanResult: undefined,
+      planCount: 0,
       scope: null,
       reportCount: 3,
       openReport,
@@ -40,11 +40,27 @@ describe("buildMaintenanceSummaryCells", () => {
     const cells = buildMaintenanceSummaryCells({
       summary,
       issueCount: 0,
-      scanResult: undefined,
+      planCount: 0,
       scope: null,
       reportCount: 0,
       openReport: vi.fn(),
     });
     expect(cells.some((cell) => cell.label === "Report")).toBe(false);
+    expect(cells.some((cell) => cell.label === "Bulk plan")).toBe(false);
+  });
+
+  it("shows the Bulk plan tab's own count and opens that tab", () => {
+    const cells = buildMaintenanceSummaryCells({
+      summary,
+      issueCount: 0,
+      planCount: 5,
+      scope: 7,
+      reportCount: 0,
+      openReport: vi.fn(),
+    });
+    expect(cells.find((cell) => cell.label === "Bulk plan")).toMatchObject({
+      value: 5,
+      to: { name: "library-maintenance", query: { lane: "plan", release: "7" } },
+    });
   });
 });
