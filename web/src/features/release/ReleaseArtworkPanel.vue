@@ -189,7 +189,7 @@ const clearHover = () => {
       <div class="skel-action col-right" />
     </div>
 
-    <p v-else-if="error" class="error" role="alert">Could not read cover art from your files. {{ error }}</p>
+    <p v-else-if="error" role="alert">Could not read cover art from your files. {{ error }}</p>
 
     <p v-else-if="isSettled" class="settled" role="status">
       <UiIcon class="settled-icon" name="check" size="sm" />
@@ -312,7 +312,7 @@ const clearHover = () => {
       </div>
     </div>
 
-    <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
+    <p v-if="actionError" role="alert">{{ actionError }}</p>
     <p v-if="outcomeNote" class="outcome" role="status">{{ outcomeNote }}</p>
   </article>
 </template>
@@ -736,12 +736,6 @@ h2 {
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
   color: var(--color-fg-2);
-}
-
-.error {
-  margin: 0;
-  font-size: var(--font-size-callout);
-  color: var(--color-bad);
 }
 
 .outcome {

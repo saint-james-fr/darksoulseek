@@ -102,7 +102,7 @@ const choose = (key: string) => {
         <UiButton
           v-if="primary.kind !== 'none'"
           class="primary-action"
-          variant="primary"
+          :variant="primary.kind === 'cancel' ? 'default' : 'primary'"
           size="md"
           :icon="primaryIcon"
           :busy="primaryBusy"

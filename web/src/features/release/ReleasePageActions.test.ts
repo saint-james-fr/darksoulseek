@@ -148,7 +148,7 @@ it("has no hero hunt when tracks are still missing but hunt is on the metrics ti
   expect(screen.getByRole("button", { name: "Start hunting" })).toBeTruthy();
 });
 
-it("offers no primary hunt when nothing wanted is missing", async () => {
+it("offers no hunt when nothing wanted is missing", async () => {
   mockApp({
     getRelease: () => ({
       ...view,
@@ -160,7 +160,9 @@ it("offers no primary hunt when nothing wanted is missing", async () => {
 
   await screen.findByRole("heading", { level: 1, name: "Tender Buttons" });
   expect(releaseButton("Hunt")).toBeNull();
-  expect(screen.getByRole("button", { name: "Start hunting" })).toBeTruthy();
+  // The engine refuses a hunt with nothing to look for, so the tile that would start one is gone too.
+  expect(screen.queryByRole("button", { name: "Start hunting" })).toBeNull();
+  expect(screen.queryByText("Hunt to find folders")).toBeNull();
 });
 
 it("offers to cancel while a download runs, and only then", async () => {
@@ -188,8 +190,9 @@ it("offers to cancel while a download runs, and only then", async () => {
   };
   await events.notice.emit({ kind: "release_changed", release: 7 });
 
-  // It becomes the primary action beside the tracklist; the card does not repeat it.
+  // It takes the hero's action slot without the accent fill: stopping is available, not recommended.
   const cancelButton = await screen.findByRole("button", { name: "Cancel downloads" });
+  expect(cancelButton.dataset.variant).toBe("default");
   const menu = await openMenu();
   expect(within(menu).queryByRole("menuitem", { name: "Cancel downloads" })).toBeNull();
   await userEvent.click(cancelButton);

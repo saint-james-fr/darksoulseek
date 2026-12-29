@@ -13,6 +13,7 @@ import UiIconButton from "@/shared/ui/UiIconButton.vue";
 import { availability } from "./candidate-text";
 import { CHECK_ORDER, fileCheck, sizeMark } from "./source-marks";
 import { fileQuality } from "./file-quality";
+import { missingTracks } from "./library-metrics";
 import type { SourceScope } from "./source-scope";
 
 const { open, view, scope, busy } = defineProps<{
@@ -125,7 +126,7 @@ const transfers = computed(
 
 const { bandFor, tierOrder } = useQualityBands();
 
-const missing = computed(() => view.tracks.filter((track) => track.wanted && !track.filed));
+const missing = computed(() => missingTracks(view));
 const wantedTotal = computed(() => view.tracks.filter((track) => track.wanted).length);
 
 const rowEnabled = (track: { position: string; wanted: boolean; filed: boolean }) =>
@@ -267,8 +268,10 @@ const footerLine = computed(() => {
 const summaryLine = computed(
   () =>
     `${String(view.candidates.length)} ${view.candidates.length === 1 ? "source" : "sources"} · ` +
-    `${String(composedPicks.value.length)} of ${String(missing.value.length)} missing ` +
-    (missing.value.length === 1 ? "track" : "tracks"),
+    (missing.value.length === 0
+      ? "nothing missing"
+      : `${String(composedPicks.value.length)} of ${String(missing.value.length)} missing ` +
+        (missing.value.length === 1 ? "track" : "tracks")),
 );
 
 const toPick = (pick: TrackPickDto): PickDto => ({

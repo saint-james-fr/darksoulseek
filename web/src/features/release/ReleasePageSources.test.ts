@@ -66,6 +66,37 @@ it("opens one track's sources and downloads just that track", async () => {
   });
 });
 
+it("still asks for the whole release when the other missing track is already downloading", async () => {
+  const downloadPicks = vi.fn(() => null);
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => ({
+      ...plannedView,
+      tracks: view.tracks.map((track) => (track.position === "A1" ? { ...track, filed: false } : track)),
+      activeTransfers: [
+        {
+          position: "A1",
+          peer: "vinyl-keeper",
+          state: { kind: "requested" },
+          bytesPerSecond: null,
+          expectedSize: null,
+        },
+      ],
+    }),
+    downloadPicks,
+  });
+  await renderApp("/release/7");
+  const pane = await openSources();
+
+  expect(within(pane).getByText("1 source · 1 of 1 missing track")).toBeTruthy();
+  await userEvent.click(within(pane).getByRole("button", { name: "Download" }));
+  expect(downloadPicks).toHaveBeenCalledWith({
+    releaseId: 7,
+    picks: [{ position: "A2", peer: "vinyl-keeper", remotePath: a2Pick.remotePath }],
+    wholeRelease: true,
+  });
+});
+
 it("lists candidates best first, with what each holds and why one ranks low", async () => {
   mockApp({
     getRelease: () => ({

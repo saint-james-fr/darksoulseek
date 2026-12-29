@@ -22,6 +22,7 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import type { IconName } from "@/shared/ui/icons";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -285,9 +286,7 @@ const bestQuality = computed(() => {
 });
 
 const library = computed(() => (view.value ? libraryCounts(view.value.tracks) : { filed: 0, wanted: 0 }));
-const sourceSubline = computed(() =>
-  view.value ? missingWithSources(view.value.tracks, view.value.candidates) : undefined,
-);
+const sourceSubline = computed(() => (view.value ? missingWithSources(view.value) : undefined));
 const sourcesLine = computed(() => (view.value ? sourcesTeaser(view.value.candidates) : undefined));
 
 const huntTileBusy = computed(() => hunt.isPending.value || stopHunt.isPending.value);
@@ -678,12 +677,10 @@ const errors = computed(() =>
       <UiSkeleton shape="row" :lines="2" />
       <UiSkeleton shape="row" :lines="4" />
     </div>
-    <UiEmptyState
+    <UiLoadError
       v-else-if="release.isError.value && !view"
-      icon="alert"
-      role="alert"
       title="Could not load this release"
-      body="The app's store did not answer. Restart the app; if it happens again, the log says why."
+      @retry="release.refetch()"
     />
     <UiEmptyState
       v-else-if="!view"
@@ -711,7 +708,7 @@ const errors = computed(() =>
         <span class="status-dot" aria-hidden="true" />
         {{ activityLine }}
       </p>
-      <p v-for="message in errors" :key="message" class="error" role="alert">{{ message }}</p>
+      <p v-for="message in errors" :key="message" role="alert">{{ message }}</p>
 
       <ReleaseMetrics
         :filed="library.filed"
@@ -849,12 +846,6 @@ const errors = computed(() =>
   block-size: 6px;
   border-radius: var(--radius-pill);
   background-color: var(--color-accent);
-}
-
-.error {
-  margin: 0;
-  font-size: var(--font-size-callout);
-  color: var(--color-bad);
 }
 
 .back {

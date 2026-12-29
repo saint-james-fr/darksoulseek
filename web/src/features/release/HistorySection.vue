@@ -38,10 +38,22 @@ const showMore = () => {
   <article class="activity" aria-labelledby="activity-title">
     <header class="head">
       <h2 id="activity-title">Activity</h2>
-      <UiButton v-if="rest > 0" variant="plain" size="sm" @click="showMore">
+      <UiButton
+        v-if="rest > 0"
+        variant="plain"
+        size="sm"
+        class="max-shell:min-h-(--size-tap)"
+        @click="showMore"
+      >
         Show {{ Math.min(STEP, rest) }} more
       </UiButton>
-      <UiButton v-else-if="timeline.length > PREVIEW" variant="plain" size="sm" @click="visible = PREVIEW">
+      <UiButton
+        v-else-if="timeline.length > PREVIEW"
+        variant="plain"
+        size="sm"
+        class="max-shell:min-h-(--size-tap)"
+        @click="visible = PREVIEW"
+      >
         Show less
       </UiButton>
     </header>
