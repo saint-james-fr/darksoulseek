@@ -9,6 +9,7 @@ Key facts:
 - Discogs access is read-only: it never writes back to your Discogs account.
 - No telemetry, no cloud account. It talks to Discogs and Soulseek, asks GitHub for new versions and asks ifconfig.co whether the Soulseek port is open.
 - The desktop bundles slskd 0.26.2 and FFmpeg 9.1. The server ships as a container and tarballs.
+- Soulseek itself is legal, but most music shared on it is copyrighted: downloading or sharing it without permission is infringement in most countries, and the app does not change that. It only downloads files with an audio extension. Peers can see your IP address. See https://darksoulseek.maxencerobinet.fr/docs.html#legal
 
 ## Try it
 
@@ -18,7 +19,7 @@ Key facts:
 
 ## Docs
 
-- [User docs](https://darksoulseek.maxencerobinet.fr/docs.html): install, first run, hunting, quality rules, waits and retries, Needs you, Auto, library upkeep, server, data and backups, troubleshooting.
+- [User docs](https://darksoulseek.maxencerobinet.fr/docs.html): install, first run, hunting, quality rules, waits and retries, Needs you, Auto, library upkeep, server, data and backups, copyright and safety, troubleshooting.
 - [Deploy guide](https://github.com/saint-james-fr/discogs_slskd/blob/develop/deploy/README.md): Docker compose, TLS, backups, upgrades and rollback for the headless server.
 
 ## Source and contributing

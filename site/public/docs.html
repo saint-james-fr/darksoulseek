@@ -79,6 +79,7 @@
   <a href="#library">Library upkeep</a>
   <a href="#server">Server</a>
   <a href="#data">Data and backups</a>
+  <a href="#legal">Copyright and safety</a>
   <a href="#trouble">Troubleshooting</a>
 </nav>
 
@@ -222,6 +223,12 @@ docker exec darksoulseek darksoulseekd health --data-dir /data</code></pre>
 <pre class="code"><code>docker exec darksoulseek darksoulseekd backup --data-dir /data</code></pre>
 <p>On the desktop, your Discogs token and Soulseek password are in the system keychain, so a restored copy may ask for them again. On a server they are in <code>secrets.json</code>, readable only by its owner, and are never sent to the browser.</p>
 <p>The app contacts Discogs, Soulseek, GitHub to check for a new version, and ifconfig.co to test your port. Nothing else.</p>
+
+<h2 id="legal">Copyright and safety</h2>
+<p>Soulseek itself is legal, but most of what people share on it is copyrighted music. Downloading or sharing that without permission is copyright infringement in most countries. darksoulseek automates the search and the filing. It does not make a download lawful, so use your judgment.</p>
+<p>Buy the music you end up playing a lot, on Bandcamp or Beatport for example. It supports the artists, and you get a clean, properly tagged file.</p>
+<p>darksoulseek only downloads files with an audio extension, never an app or a zip claiming to be an album. If you also use another Soulseek client, be wary of anything that isn't audio.</p>
+<p>As on any peer-to-peer network, the people you connect with can see your IP address. Forwarding TCP 50300 also lets them reach the engine on your machine.</p>
 
 <h2 id="trouble">Troubleshooting</h2>
 <h3>Searches find little or nothing</h3>
