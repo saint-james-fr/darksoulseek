@@ -256,8 +256,8 @@ const {
 
 .engine-dot {
   flex: none;
-  width: 7px;
-  height: 7px;
+  width: var(--space-md);
+  height: var(--space-md);
   border-radius: var(--radius-pill);
   background-color: var(--color-fg-3);
 }

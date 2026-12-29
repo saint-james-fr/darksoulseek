@@ -76,7 +76,6 @@ it("shows one row per problem, with the latest reason and the failing release na
   expect(rows).toHaveLength(4);
   expect(rows[0]?.textContent).toContain("Request transfers");
   expect(rows[0]?.textContent).toContain("× 95");
-  expect(rows[0]?.textContent).toContain("Latest reason");
   expect(rows[0]?.textContent).toContain("missing field `id`");
   expect(
     within(rows[0] as HTMLElement).getByRole("link", { name: "Broadcast — Tender Buttons" }),

@@ -228,7 +228,7 @@ it("shows what the app is doing right now, then what it has been doing", async (
   const feed = within(live).getByRole("list", { name: "What happened" });
   const row = within(feed).getAllByRole("listitem")[0];
   expect(row?.textContent).toContain("Track 1 moved from a to b");
-  expect(row?.textContent).toContain("warn");
+  expect(row?.textContent).toContain("Warning");
   expect(row?.textContent).toContain("download");
 });
 

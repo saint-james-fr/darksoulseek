@@ -244,7 +244,11 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
 
 @media (width < 56.25rem) {
   .fields {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fields > :last-child {
+    grid-column: 1 / -1;
   }
 }
 </style>

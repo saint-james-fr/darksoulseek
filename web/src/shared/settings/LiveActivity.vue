@@ -12,10 +12,10 @@
 import { useQuery } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 
-import { commands, errorMessage, type EntryDto } from "@/shared/ipc";
-import UiButton from "@/shared/ui/UiButton.vue";
+import { commands, errorMessage } from "@/shared/ipc";
+import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
-import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
+import UiPill from "@/shared/ui/UiPill.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
 
 type Area = "search" | "download" | "library" | "collection";
@@ -70,17 +70,6 @@ const summary = computed(() => {
   ].filter((part) => part.value > 0);
 });
 
-const tone = (entry: EntryDto): PillTone => {
-  switch (entry.level) {
-    case "error":
-      return "bad";
-    case "warn":
-      return "warn";
-    default:
-      return "neutral";
-  }
-};
-
 /** "14:22:31" from the millisecond string, in the machine's own locale. */
 const clock = (at: string) => {
   const millis = Number(at);
@@ -111,7 +100,6 @@ const clock = (at: string) => {
       <h4 id="slots-title">Searching now</h4>
       <ul class="slots" aria-labelledby="slots-title">
         <li v-for="slot in view?.slots" :key="`${String(slot.release)}-${slot.track ?? 'release'}`">
-          <span class="slot-number">Slot</span>
           <span class="slot-name">{{ slot.artist }} — {{ slot.title }}</span>
           <span v-if="slot.track" class="muted">track {{ slot.track }}</span>
         </li>
@@ -120,15 +108,13 @@ const clock = (at: string) => {
 
     <h4 id="happened-title">What happened</h4>
     <div class="filters">
-      <UiButton
+      <UiCheckbox
         v-for="option in areaOptions"
         :key="option.value"
-        size="sm"
-        :variant="areas.includes(option.value) ? 'primary' : 'default'"
-        :aria-pressed="areas.includes(option.value)"
-        @click="toggle(option.value)"
-        >{{ option.label }}</UiButton
-      >
+        :label="option.label"
+        :model-value="areas.includes(option.value)"
+        @update:model-value="toggle(option.value)"
+      />
       <UiSegmentedControl v-model="level" label="Level" :options="levelOptions" />
     </div>
 
@@ -141,9 +127,12 @@ const clock = (at: string) => {
     <ul v-else class="entries" aria-labelledby="happened-title">
       <li v-for="(entry, index) in view?.entries" :key="`${entry.at}-${String(index)}`">
         <span class="at">{{ clock(entry.at) }}</span>
-        <UiPill :tone="tone(entry)">{{ entry.level }}</UiPill>
         <span class="area">{{ entry.area }}</span>
-        <span class="text">{{ entry.text }}</span>
+        <span class="text">
+          <UiPill v-if="entry.level === 'error'" tone="bad">Error</UiPill>
+          <UiPill v-else-if="entry.level === 'warn'" tone="warn">Warning</UiPill>
+          {{ entry.text }}
+        </span>
         <span class="muted">{{ entry.artist }} — {{ entry.title }}</span>
       </li>
     </ul>
@@ -168,7 +157,14 @@ const clock = (at: string) => {
 .note {
   margin: 0;
   font-size: var(--font-size-callout);
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
+}
+
+.live h4 {
+  margin: var(--space-md) 0 0;
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-body);
 }
 
 .slots,
@@ -189,14 +185,10 @@ const clock = (at: string) => {
 
 .slots li {
   display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr) 6rem;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
   gap: var(--space-md);
   padding-block: var(--space-2xs);
-}
-
-.slot-number {
-  color: var(--color-fg-3);
 }
 
 .slot-name {
@@ -209,13 +201,14 @@ const clock = (at: string) => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--space-sm) var(--space-xl);
 }
 
-/* One line per event: time, level, area, the words, then the release. Fixed columns so the eye can skip the first four. */
+/* One line per event: time, area, the words, then the release. Fixed columns so the eye can skip the first two; only
+   a warning or an error carries a pill. */
 .entries li {
   display: grid;
-  grid-template-columns: 5rem 4rem 6rem minmax(0, 1fr) minmax(0, 14rem);
+  grid-template-columns: 6rem 6rem minmax(0, 1fr) minmax(0, 14rem);
   align-items: baseline;
   gap: var(--space-md);
   padding-block: var(--space-2xs);
@@ -228,10 +221,15 @@ const clock = (at: string) => {
 .at {
   color: var(--color-fg-3);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .area {
   color: var(--color-fg-2);
+}
+
+.area::first-letter {
+  text-transform: uppercase;
 }
 
 .text {
@@ -246,5 +244,23 @@ const clock = (at: string) => {
   color: var(--color-fg-3);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Narrow: when and where on one line, then the words, then the release. */
+@media (width < 56.25rem) {
+  .entries li {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-2xs) var(--space-md);
+    padding-block: var(--space-sm);
+  }
+
+  .entries .text,
+  .entries .muted {
+    grid-column: 1 / -1;
+  }
+
+  .entries .text {
+    white-space: normal;
+  }
 }
 </style>
