@@ -144,16 +144,16 @@ const fn compacted(summary: Summary) -> TimelineRow {
 fn line_of(entry: &History) -> String {
     match entry {
         History::Searched { query, found, .. } => format!("searched {query:?}, {found} found"),
-        History::SearchForced { position } => format!("searched {position:?} now"),
-        History::RetriesExhausted { position } => format!("gave up retrying {position:?}"),
+        History::SearchForced { position } => format!("searched {position} now"),
+        History::RetriesExhausted { position } => format!("gave up retrying {position}"),
         History::DownloadQueued { peer } => format!("queued from {}", peer.0),
-        History::FailedOver { position, to, .. } => format!("{position:?} failed over to {}", to.0),
+        History::FailedOver { position, to, .. } => format!("{position} failed over to {}", to.0),
         History::TransferFailed { position, peer } => {
-            format!("{position:?} failed at {}, nothing left to try", peer.0)
+            format!("{position} failed at {}, nothing left to try", peer.0)
         }
-        History::TrackFiled { position } => format!("filed {position:?}"),
-        History::TrackRepathed { position } => format!("renamed {position:?}"),
-        History::StaleFileCleared { position } => format!("cleared stale path for {position:?}"),
+        History::TrackFiled { position } => format!("filed {position}"),
+        History::TrackRepathed { position } => format!("renamed {position}"),
+        History::StaleFileCleared { position } => format!("cleared stale path for {position}"),
         History::TransfersCancelled => "downloads cancelled".to_owned(),
         History::Compacted { attempts, line } => format!("{attempts} attempts · {line}"),
         History::Listed { scope } => format!("listed as {scope:?}"),
@@ -166,20 +166,17 @@ fn line_of(entry: &History) -> String {
         }
         History::CatalogChanged => "catalog changed".to_owned(),
         History::TrackWantedChanged { position, wanted } => {
-            format!(
-                "{position:?} {}",
-                if *wanted { "wanted" } else { "unticked" }
-            )
+            format!("{position} {}", if *wanted { "wanted" } else { "unticked" })
         }
         History::TrackRemoved { position, file } => {
             if *file {
-                format!("removed {position:?} (file deleted)")
+                format!("removed {position} (file deleted)")
             } else {
-                format!("removed {position:?}")
+                format!("removed {position}")
             }
         }
         History::FiledFilesDeleted { positions } => match positions.as_slice() {
-            [position] => format!("deleted file for {position:?}"),
+            [position] => format!("deleted file for {position}"),
             positions => format!("deleted files for {} tracks", positions.len()),
         },
         History::HuntStarted => "hunting".to_owned(),

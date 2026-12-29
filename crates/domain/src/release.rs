@@ -173,23 +173,23 @@ pub enum FailureReason {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum InvariantViolation {
-    #[error("track position {0:?} appears twice")]
+    #[error("track position {0} appears twice")]
     DuplicatePosition(Position),
-    #[error("transfer {0:?} points at unknown track {1:?}")]
+    #[error("transfer {0} points at unknown track {1}")]
     TransferForUnknownTrack(TransferId, Position),
-    #[error("track {0:?} has more than one active transfer")]
+    #[error("track {0} has more than one active transfer")]
     SeveralActiveTransfers(Position),
-    #[error("track {0:?} is filed but still has an active transfer")]
+    #[error("track {0} is filed but still has an active transfer")]
     FiledTrackStillTransferring(Position),
     #[error("release is hunting but no wanted track is missing")]
     HuntingWithNothingMissing,
     #[error("release has tracks but its tracklist was never fetched")]
     TracksWithoutTracklist,
-    #[error("source {0:?} was found by a search for unknown track {1:?}")]
+    #[error("source {0:?} was found by a search for unknown track {1}")]
     SourceForUnknownTrack(String, Position),
-    #[error("track {0:?} is filed or unticked but still waits to be searched")]
+    #[error("track {0} is filed or unticked but still waits to be searched")]
     HuntedTrackNotMissing(Position),
-    #[error("track {0:?} is filed or unticked but still waits for a retry")]
+    #[error("track {0} is filed or unticked but still waits for a retry")]
     RetriedTrackNotMissing(Position),
 }
 

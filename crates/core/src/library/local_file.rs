@@ -18,7 +18,7 @@ use crate::store::StoreError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LocalFileError {
-    #[error("release {0:?} not found")]
+    #[error("release {0} not found")]
     UnknownRelease(ReleaseId),
     #[error("folders are not configured")]
     NoFolders,
@@ -26,11 +26,11 @@ pub enum LocalFileError {
     OutsideLibrary,
     #[error("no file at {0}")]
     NoFile(String),
-    #[error("the release has no track at position {0:?}")]
+    #[error("the release has no track at position {0}")]
     UnknownTrack(Position),
-    #[error("track {0:?} is already filed")]
+    #[error("track {0} is already filed")]
     AlreadyFiled(Position),
-    #[error("track {0:?} is not filed")]
+    #[error("track {0} is not filed")]
     NotFiled(Position),
     #[error("the file is still referenced by a track")]
     Referenced,

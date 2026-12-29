@@ -69,3 +69,29 @@ impl From<SettingsError> for CommandError {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use domain::{Position, Rejected, ReleaseId};
+
+    use super::*;
+
+    #[test]
+    fn a_refused_release_command_reaches_the_page_without_type_names() {
+        for (error, expected) in [
+            (
+                HandleError::Rejected(Rejected::TrackNotWanted(Position("A1".into()))),
+                "track A1 is not wanted",
+            ),
+            (
+                HandleError::UnknownRelease(ReleaseId(7)),
+                "release 7 not found",
+            ),
+        ] {
+            let CommandError::Invalid { message } = CommandError::from(error) else {
+                panic!("a refused command is one the user can fix");
+            };
+            assert_eq!(message, expected);
+        }
+    }
+}

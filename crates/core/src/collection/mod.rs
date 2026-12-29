@@ -98,7 +98,7 @@ pub enum DiscogsError {
     Unauthorized,
     #[error("Discogs has no {0}")]
     NotFound(String),
-    #[error("Discogs asked to slow down for {0:?}")]
+    #[error("Discogs asked to slow down for {} s", .0.as_secs())]
     RateLimited(Duration),
     #[error("Discogs is unreachable: {0}")]
     Unreachable(String),

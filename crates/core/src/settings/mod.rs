@@ -184,9 +184,19 @@ pub enum Folder {
     Library,
 }
 
+impl std::fmt::Display for Folder {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Downloads => "downloads",
+            Self::Incomplete => "incomplete",
+            Self::Library => "library",
+        })
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
-    #[error("the {0:?} folder must be a full path")]
+    #[error("the {0} folder must be a full path")]
     FolderNotAbsolute(Folder),
     #[error("a Discogs token is required")]
     TokenRequired,

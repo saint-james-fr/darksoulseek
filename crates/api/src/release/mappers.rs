@@ -248,10 +248,9 @@ fn describe(entry: &domain::History) -> String {
             )
         }
         domain::History::CatalogChanged => "catalog changed".to_owned(),
-        domain::History::TrackWantedChanged { position, wanted } => format!(
-            "{position:?} {}",
-            if *wanted { "wanted" } else { "unticked" }
-        ),
+        domain::History::TrackWantedChanged { position, wanted } => {
+            format!("{position} {}", if *wanted { "wanted" } else { "unticked" })
+        }
         domain::History::HuntStarted => "hunting".to_owned(),
         domain::History::HuntEnded => "hunt ended".to_owned(),
         domain::History::HuntStopped => "hunt stopped".to_owned(),
@@ -262,34 +261,34 @@ fn describe(entry: &domain::History) -> String {
             found,
             ..
         } => match track {
-            Some(position) => format!("searched {position:?} with {query:?}, {found} found"),
+            Some(position) => format!("searched {position} with {query:?}, {found} found"),
             None => format!("searched {query:?}, {found} found"),
         },
         domain::History::DownloadQueued { peer } => format!("queued from {}", peer.0),
         domain::History::FailedOver { position, to, .. } => {
-            format!("{position:?} failed over to {}", to.0)
+            format!("{position} failed over to {}", to.0)
         }
-        domain::History::TrackFiled { position } => format!("filed {position:?}"),
-        domain::History::TrackRepathed { position } => format!("renamed {position:?}"),
+        domain::History::TrackFiled { position } => format!("filed {position}"),
+        domain::History::TrackRepathed { position } => format!("renamed {position}"),
         domain::History::StaleFileCleared { position } => {
-            format!("cleared stale path for {position:?}")
+            format!("cleared stale path for {position}")
         }
         domain::History::TrackRemoved { position, file } => {
             if *file {
-                format!("removed {position:?} (file deleted)")
+                format!("removed {position} (file deleted)")
             } else {
-                format!("removed {position:?}")
+                format!("removed {position}")
             }
         }
         domain::History::FiledFilesDeleted { positions } => match positions.as_slice() {
-            [position] => format!("deleted file for {position:?}"),
+            [position] => format!("deleted file for {position}"),
             positions => format!("deleted files for {} tracks", positions.len()),
         },
-        domain::History::SearchForced { position } => format!("searched {position:?} now"),
-        domain::History::RetriesExhausted { position } => format!("gave up retrying {position:?}"),
+        domain::History::SearchForced { position } => format!("searched {position} now"),
+        domain::History::RetriesExhausted { position } => format!("gave up retrying {position}"),
         domain::History::TransfersCancelled => "downloads cancelled".to_owned(),
         domain::History::TransferFailed { position, peer } => {
-            format!("{position:?} failed at {}, nothing left to try", peer.0)
+            format!("{position} failed at {}, nothing left to try", peer.0)
         }
         domain::History::Compacted { attempts, line } => format!("{attempts} attempts · {line}"),
     }
