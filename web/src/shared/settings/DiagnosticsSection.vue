@@ -113,24 +113,25 @@ const repairError = computed(() => {
         <div class="list-wrap">
           <ul class="checks" aria-labelledby="checks-title">
             <li v-for="check in view.checks" :key="check.id" :data-ok="check.ok ? 'true' : undefined">
-              <div class="check-line">
-                <UiPill :tone="check.ok ? 'ok' : 'bad'">{{ check.ok ? "OK" : "Attention" }}</UiPill>
-                <span class="check-name">{{ check.name }}</span>
-                <span v-if="!check.ok" class="check-detail">{{ check.detail }}</span>
-                <!-- The one action a failing check has, on the row it belongs to and at its trailing edge. -->
-                <UiButton
-                  v-if="!check.ok && check.id === 'rollup'"
-                  variant="primary"
-                  size="sm"
-                  icon="refresh"
-                  :busy="repair.isPending.value"
-                  @click="repair.mutate()"
-                >
-                  Recalculate counts
-                </UiButton>
-              </div>
+              <!-- Only a failing check wears a colour: a column of green pills would hide the one that matters. -->
+              <UiPill :tone="check.ok ? 'neutral' : 'bad'">{{ check.ok ? "OK" : "Attention" }}</UiPill>
               <!-- A failing check says what it means and what can be done, instead of leaving the reader stuck. -->
-              <p v-if="!check.ok" class="check-hint">{{ check.hint }}</p>
+              <div class="check-copy">
+                <span class="check-name">{{ check.name }}</span>
+                <p v-if="!check.ok">{{ check.detail }}</p>
+                <p v-if="!check.ok">{{ check.hint }}</p>
+              </div>
+              <!-- The one action a failing check has, on the row it belongs to and at its trailing edge. -->
+              <UiButton
+                v-if="!check.ok && check.id === 'rollup'"
+                variant="primary"
+                size="sm"
+                icon="refresh"
+                :busy="repair.isPending.value"
+                @click="repair.mutate()"
+              >
+                Recalculate counts
+              </UiButton>
             </li>
           </ul>
           <p v-if="repairLine" class="status" role="status">{{ repairLine }}</p>
@@ -197,51 +198,45 @@ const repairError = computed(() => {
   font-variant-numeric: tabular-nums;
 }
 
-/* The lists can be long: cap their height so the section heading and the verdict stay in view while scrolling. */
 .list-wrap {
-  max-height: 22rem;
-  padding: var(--space-md) var(--space-xl);
-  overflow-y: auto;
+  padding: var(--space-xs) var(--space-xl);
 }
 
 .checks {
   display: grid;
-  gap: var(--space-2xs);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .checks li {
-  padding-block: var(--space-sm);
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-md);
+  padding-block: var(--space-md);
   font-size: var(--font-size-callout);
+  line-height: var(--line-height-callout);
 }
 
 .checks li + li {
   border-block-start: var(--border-hairline) solid var(--color-hairline);
 }
 
-.check-line {
+.check-copy {
   display: grid;
-  grid-template-columns: 6rem minmax(0, 14rem) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-md);
+  gap: var(--space-2xs);
+  max-width: 58ch;
+  padding-block: var(--space-2xs);
 }
 
-/* The explanation lines up under the check's name, clear of the pill column. */
-.check-hint {
-  margin-block: var(--space-2xs) 0;
-  margin-inline-start: calc(6rem + var(--space-md));
+.check-copy p {
+  margin: 0;
   color: var(--color-fg-2);
-  line-height: var(--line-height-callout);
 }
 
 .check-name {
   font-weight: var(--font-weight-medium);
-}
-
-.check-detail {
-  color: var(--color-fg-3);
 }
 
 .status {
@@ -251,31 +246,15 @@ const repairError = computed(() => {
   font-weight: var(--font-weight-medium);
 }
 
-/* Narrow: pill and name on one line, the detail under them, and the repair verb on its own finger-sized row. */
+/* Narrow: the repair verb gets its own finger-sized line, still on the trailing edge. */
 @media (width < 56.25rem) {
-  .list-wrap {
-    max-height: none;
-    padding: var(--space-sm) var(--space-md);
+  .checks li {
+    grid-template-columns: 6rem minmax(0, 1fr);
   }
 
-  .check-line {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-    gap: var(--space-2xs) var(--space-sm);
-  }
-
-  .check-detail {
+  .checks li > .button {
     grid-column: 1 / -1;
-  }
-
-  .check-line > .button {
-    grid-column: 1 / -1;
-    justify-self: start;
-    margin-block-start: var(--space-xs);
-  }
-
-  .check-hint {
-    margin-inline-start: 0;
+    justify-self: end;
   }
 }
 </style>

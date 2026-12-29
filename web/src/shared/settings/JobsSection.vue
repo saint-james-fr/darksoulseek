@@ -219,9 +219,8 @@ const busy = computed(() => jobs.isFetching.value);
     <header class="section-head">
       <h2 id="jobs-title">Jobs</h2>
       <p class="section-note">
-        Background work the app has queued, is running, or has given up on. One row is one problem — a release
-        and a kind of work — not one row per attempt, and only the ten most recent show at a time. This page
-        keeps the last 100 failures; clearing it does not clear a release's own failure history.
+        Background work the app has queued, is running, or has given up on, one row per problem. It keeps the
+        last 100 failures; clearing them leaves each release's own failure history alone.
       </p>
     </header>
 
@@ -314,8 +313,7 @@ const busy = computed(() => jobs.isFetching.value);
             <span v-else class="job-release muted">Not tied to a release</span>
             <span class="job-attempt">{{ attemptLine(group) }}</span>
           </div>
-          <div v-if="group.lastError" class="reason" :data-severity="group.severity">
-            <span class="reason-label">Latest reason</span>
+          <div v-if="group.lastError" class="reason">
             <p class="reason-text">{{ jobReason(group.lastError).summary }}</p>
             <details v-if="jobReason(group.lastError).detail" class="reason-detail">
               <summary class="max-shell:py-md">{{ jobReason(group.lastError).detailLabel }}</summary>
@@ -413,7 +411,7 @@ const busy = computed(() => jobs.isFetching.value);
 
 .focus-sub {
   margin: 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
 }
@@ -435,7 +433,7 @@ const busy = computed(() => jobs.isFetching.value);
 .job {
   display: grid;
   gap: var(--space-xs);
-  padding: var(--space-md) var(--space-lg);
+  padding: var(--space-md) var(--space-xl);
   font-size: var(--font-size-callout);
 }
 
@@ -512,24 +510,7 @@ a.job-release:hover {
   gap: var(--space-2xs);
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-sm);
-  background-color: var(--color-bad-soft);
-}
-
-/* An expected hunt outcome is said quietly: a warning, not a red failure block. */
-.reason[data-severity="warning"] {
-  background-color: var(--color-warn-soft);
-}
-
-.reason-label {
-  color: var(--color-bad);
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-}
-
-.reason[data-severity="warning"] .reason-label {
-  color: var(--color-warn);
+  background-color: var(--color-panel-2);
 }
 
 /* Wrapped and selectable: a reason is read and often pasted into a report. */
@@ -560,7 +541,7 @@ a.job-release:hover {
   padding: var(--space-sm);
   overflow: auto;
   border-radius: var(--radius-xs);
-  background-color: var(--color-panel-2);
+  background-color: var(--color-panel);
   color: var(--color-fg-2);
   font-family: var(--font-mono);
   font-size: var(--font-size-caption);
@@ -592,7 +573,7 @@ a.job-release:hover {
 
 .footnote {
   margin: 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
 }

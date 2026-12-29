@@ -176,11 +176,9 @@ const busy = computed(
             :disabled="view.transfers === 0 || busy"
             @update:model-value="(on) => (alsoDownloads = on === true)"
           />
-          <div>
-            <UiButton variant="danger" size="sm" :disabled="busy" @click="confirming = 'automation'">
-              Stop all automation
-            </UiButton>
-          </div>
+          <UiButton variant="danger" size="sm" :disabled="busy" @click="confirming = 'automation'">
+            Stop all automation
+          </UiButton>
         </div>
         <div v-else class="confirm">
           <p>Turn auto off, clear searches, and cancel downloads?</p>
@@ -228,14 +226,8 @@ const busy = computed(
   line-height: var(--line-height-callout);
 }
 
-.auto-stop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-md);
-}
-
-/* The confirmation is a compact block in the row's action column: question, then its two answers. */
+/* A compact block in the row's action column: the option or the question first, then the verb it belongs to. */
+.auto-stop,
 .confirm {
   display: grid;
   justify-items: end;

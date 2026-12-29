@@ -209,7 +209,7 @@ const plural = (count: number, one: string, many: string): string =>
 
 .path {
   margin: 0;
-  color: var(--color-fg-3);
+  color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   overflow-wrap: anywhere;
 }
