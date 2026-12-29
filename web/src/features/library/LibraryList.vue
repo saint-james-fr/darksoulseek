@@ -20,6 +20,7 @@ import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import type { SummaryCell } from "@/shared/ui/summary-cell";
 
 import { sortOptionsForFields } from "@/shared/release-sort";
+import { useSettingsMutation } from "@/shared/settings/settings-mutation";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 
@@ -474,12 +475,13 @@ const emptyTitle = computed(() => {
     }
   }
 });
+const sync = useSettingsMutation(() => commands.syncDiscogs(false));
 const emptyBody = computed(() => {
   switch (props.fixedScope) {
     case "collection":
-      return "Releases in your Discogs collection sync here. Add some there, then run a Discogs sync.";
+      return "Releases from your Discogs collection appear here as they sync. The first sync starts when setup ends and can take a few minutes.";
     case "wantlist":
-      return "Records you want on Discogs sync here with your collection. Add some there, then run a Discogs sync.";
+      return "Records from your Discogs wantlist appear here as they sync with your collection.";
     case "other":
       return "Discogs releases that are neither in your collection nor on your wantlist appear here.";
     default: {
@@ -518,7 +520,13 @@ const emptyBody = computed(() => {
       :icon="fixedScope === 'wantlist' ? 'bookmark' : 'album'"
       :title="emptyTitle"
       :body="emptyBody"
-    />
+    >
+      <template v-if="fixedScope !== 'other'">
+        <p v-if="sync.isSuccess.value" role="status">Sync started. Releases appear here as they arrive.</p>
+        <UiButton v-else :busy="sync.isPending.value" @click="sync.mutate(undefined)">Sync now</UiButton>
+        <p v-if="sync.message()" role="alert">{{ sync.message() }}</p>
+      </template>
+    </UiEmptyState>
     <template v-else-if="page">
       <!-- Status tabs, above the filters: the axis a collector thinks in, each with the count it would show. -->
       <UiTabRow :tabs="libraryTabItems" :current="currentTab" label="Library" />

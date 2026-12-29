@@ -70,6 +70,17 @@ it("says so when there are no releases yet, without filters to pick", async () =
   expect(screen.queryByRole("group", { name: "Library filters" })).toBeNull();
 });
 
+it("starts a sync from an empty collection", async () => {
+  const sync = vi.fn(() => onboarded);
+  mockApp({ getSettings: () => onboarded, listReleases: () => page([]), syncDiscogs: sync });
+  await renderApp("/library");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+
+  expect(await screen.findByText("Sync started. Releases appear here as they arrive.")).toBeTruthy();
+  expect(sync).toHaveBeenCalledWith({ full: false });
+});
+
 it("refreshes when the backend announces a change", async () => {
   let releases = [row()];
   mockApp({ getSettings: () => onboarded, listReleases: () => page(releases) });
