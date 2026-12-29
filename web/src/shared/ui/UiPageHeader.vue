@@ -96,7 +96,7 @@ h1 {
   align-self: center;
 }
 
-/* Narrow: the actions drop to their own line and wrap, instead of squeezing the title or clipping off-screen. */
+/* Narrow: the actions keep the title's line while both fit, then drop under it, still on the trailing edge. */
 @media (width < 56.25rem) {
   .page-header {
     flex-wrap: wrap;
@@ -109,10 +109,7 @@ h1 {
   }
 
   .actions {
-    flex: 1 1 100%;
     flex-wrap: wrap;
-    align-self: auto;
-    margin-inline-start: 0;
   }
 }
 </style>

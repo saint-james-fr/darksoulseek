@@ -60,6 +60,7 @@ const emit = defineEmits<{
 
   /* Adjacent verbs keep a finger's width of air between them. */
   .actions {
+    flex: 1;
     gap: var(--space-md);
   }
 }
@@ -76,6 +77,6 @@ const emit = defineEmits<{
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--space-sm);
 }
 </style>

@@ -20,6 +20,7 @@ const { tone = "neutral", icon } = defineProps<{
 <style scoped>
 .pill {
   display: inline-flex;
+  width: fit-content;
   align-items: center;
   gap: var(--space-xs);
   padding-block: var(--space-2xs);

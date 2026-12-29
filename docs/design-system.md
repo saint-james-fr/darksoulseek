@@ -115,7 +115,7 @@ Every page is one frame, so a reader learns it once:
 2. **Toolbar**: the page's own search, filters, sort and view controls, directly under the header. The page owns the
    controls; there is no second page-specific header. A filter that is set stays visibly active (a select fills with
    the accent-soft tone), so a narrowed list never looks unfiltered. Clear filters stays in place but is disabled when
-   nothing is narrowing the list.
+   nothing is narrowing the list. The first control on the filter line, the search, takes the width the others leave.
 3. **Content**: an inset list, a grouped settings surface, or the page's canvas.
 
 The **rail** is a native source list: 248px, a Search field that opens the ⌘K palette, the active branch open and
@@ -138,6 +138,10 @@ a running download is named beside the count.
 spends its empty state on how to search rather than a blank page. The Auto scope filter and window save themselves
 after a short pause (and on leaving the page); there is no Save button.
 
+**Actions sit on the trailing edge**, at every width: the button of a form, a settings row, a card or a confirmation is
+right-aligned, and stays there when it drops under its label. In a list, a row's verb is a default button; the filled
+accent is for the one action the page is about. Status dots are one size, `--space-md` (8px).
+
 ### Narrow layout
 
 The browser daemon is usable on phones, so the shell has a second layout mode rather than a shrunken desktop. One
@@ -154,7 +158,7 @@ trailing edge. Below it:
 - **Secondary panes** (Sources, the Maintenance inspector) are bottom sheets: full width, `--radius-lg` top corners,
   the same scrim and `--ease-drawer` motion as the drawer, `--shadow-lg`. Their footer actions sit above
   `env(safe-area-inset-bottom)`; the body scrolls inside the sheet.
-- **Page header** actions drop to their own row and wrap instead of squeezing the title. The release header goes
+- **Page header** actions keep the title's line while both fit, then drop under it, on the trailing edge either way. The release header goes
   further: its artwork is a full-width square at the top of the card, with the artist, title, details and a wide primary
   action below it — the phone version of the hero, not a shrunken three-column one.
 - **List rows** keep the grammar, but the state cell moves under the record (the page keeps a four-track narrow

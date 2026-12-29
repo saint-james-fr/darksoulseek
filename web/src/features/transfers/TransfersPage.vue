@@ -106,7 +106,7 @@ const rowGrid =
       v-else
       tag="ul"
       name="transfer-row"
-      class="list m-0 grid list-none divide-y divide-line p-0"
+      class="list m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0"
     >
       <li v-for="line in shown" :key="`${String(line.release.id)}-${line.transfer.position}`">
         <UiListRow

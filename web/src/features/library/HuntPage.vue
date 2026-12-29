@@ -191,7 +191,11 @@ const rowGrid =
     />
     <UiSkeleton v-else-if="huntsLoading" shape="row" :lines="3" />
     <UiEmptyState v-else-if="shown.length === 0" icon="search" :title="emptyTitle" :body="emptyBody" />
-    <ul v-else class="rows m-0 grid list-none divide-y divide-line p-0" :aria-label="listLabel">
+    <ul
+      v-else
+      class="rows m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0"
+      :aria-label="listLabel"
+    >
       <li v-for="release in shown" :key="release.id">
         <UiListRow
           :to="{ name: 'release', params: { id: release.id } }"

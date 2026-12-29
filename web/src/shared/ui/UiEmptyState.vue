@@ -13,7 +13,7 @@ defineSlots<{ default?: () => unknown }>();
 
 <template>
   <div class="empty">
-    <span v-if="icon" class="badge"><UiIcon :name="icon" size="lg" /></span>
+    <span v-if="icon" class="glyph"><UiIcon :name="icon" size="lg" /></span>
     <h2 class="title">{{ title }}</h2>
     <p v-if="body" class="body">{{ body }}</p>
     <div v-if="$slots.default" class="action"><slot /></div>
@@ -22,22 +22,15 @@ defineSlots<{ default?: () => unknown }>();
 
 <style scoped>
 .empty {
-  --badge-size: 48px;
-
   display: grid;
   justify-items: center;
-  gap: var(--space-md);
+  gap: var(--space-sm);
   padding: var(--space-3xl);
   text-align: center;
 }
 
-.badge {
-  display: grid;
-  place-items: center;
-  width: var(--badge-size);
-  height: var(--badge-size);
-  border-radius: var(--radius-md);
-  background-color: var(--color-panel-2);
+.glyph {
+  display: inline-flex;
   color: var(--color-fg-2);
 }
 
@@ -53,6 +46,6 @@ defineSlots<{ default?: () => unknown }>();
 }
 
 .action {
-  margin-top: var(--space-xs);
+  margin-top: var(--space-md);
 }
 </style>

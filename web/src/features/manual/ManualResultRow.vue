@@ -192,7 +192,7 @@ const onRowClick = (event: MouseEvent) => {
 }
 
 .row + .row {
-  border-block-start: 1px solid var(--color-line);
+  border-block-start: var(--border-hairline) solid var(--color-line);
 }
 
 .head {

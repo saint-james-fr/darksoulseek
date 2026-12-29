@@ -38,20 +38,21 @@ defineProps<{
 
 .head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  align-items: end;
   justify-content: space-between;
   gap: var(--space-xs) var(--space-md);
 }
 
 .head-copy {
   display: grid;
+  flex: 1;
   gap: var(--space-2xs);
   min-width: 0;
 }
 
 .head-end {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
