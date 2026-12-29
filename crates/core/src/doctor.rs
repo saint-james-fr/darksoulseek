@@ -44,13 +44,17 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
     let mut checks = Vec::new();
 
     // The stored rollup must agree with the tracks it summarises. This is the invariant the list pages rely on.
-    let mismatched = mismatched_rollups(conn)?.len();
+    let mismatched = i64::try_from(mismatched_rollups(conn)?.len()).unwrap_or(i64::MAX);
     checks.push(Check {
         id: "rollup",
         name: "Track counts",
-        detail: format!("{mismatched} releases disagree"),
-        hint: "The counts and statuses in your library are out of date. Repairing recalculates them from each \
-               release's tracklist — nothing is downloaded, moved or deleted.",
+        detail: counted(
+            mismatched,
+            "release shows the wrong counts",
+            "releases show the wrong counts",
+        ),
+        hint: "The track counts and statuses in your library are out of date. Recalculate counts reads each \
+               release's tracklist again. Nothing is downloaded, moved or deleted.",
         ok: mismatched == 0,
     });
 
@@ -63,10 +67,13 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
     checks.push(Check {
         id: "filed-tracks",
         name: "Filed tracks",
-        detail: format!("{orphans} without a file id"),
-        hint: "A track marked as filed with no file is a half-written save: it reads as in the library but has \
-               nothing to open. It cannot be repaired from the database alone; report it with a diagnostics \
-               bundle if it stays.",
+        detail: counted(
+            orphans,
+            "track is marked as in your library but has no file",
+            "tracks are marked as in your library but have no file",
+        ),
+        hint: "The app lists these as in your library, but there is nothing to open. This cannot be fixed here: \
+               save a diagnostics bundle and report it.",
         ok: orphans == 0,
     });
 
@@ -81,9 +88,13 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
     checks.push(Check {
         id: "stuck-hunts",
         name: "Hunts",
-        detail: format!("{stuck} releases hunting with nothing missing"),
-        hint: "A hunt whose wanted tracks are all filed should have ended. It is harmless to the library but \
-               keeps a search slot another release could use; stopping it from its release page ends it.",
+        detail: counted(
+            stuck,
+            "release is still hunting with no track missing",
+            "releases are still hunting with no track missing",
+        ),
+        hint: "A hunt should end once every wanted track is filed. Your library is fine, but the hunt takes the \
+               place of another search. Stop it from the release page.",
         ok: stuck == 0,
     });
 
@@ -96,10 +107,14 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
     )?;
     checks.push(Check {
         id: "stale-jobs",
-        name: "Job leases",
-        detail: format!("{stale} running jobs past their lease"),
-        hint: "The queue reclaims a run whose lease expired, so one is normal after a crash. A pile that keeps \
-               growing means the job runner is not finishing, which delays everything queued behind it.",
+        name: "Background jobs",
+        detail: counted(
+            stale,
+            "job stopped without finishing",
+            "jobs stopped without finishing",
+        ),
+        hint: "The app picks them up again on its own, and one is normal after a crash. If the number keeps \
+               growing, restart the app.",
         ok: stale == 0,
     });
 
@@ -111,14 +126,22 @@ pub fn health(conn: &Connection) -> Result<Health, StoreError> {
     )?;
     checks.push(Check {
         id: "job-payloads",
-        name: "Job payloads",
-        detail: format!("{unreadable} jobs failed on an unreadable payload"),
-        hint: "A job whose payload could not be decoded failed before it did anything. It means this version \
-               wrote a job shape it cannot read back; updating the app, or reporting it with a bundle, is the fix.",
+        name: "Saved jobs",
+        detail: counted(
+            unreadable,
+            "job could not be read by this version",
+            "jobs could not be read by this version",
+        ),
+        hint: "The job did not run. Update the app. If this stays, save a diagnostics bundle and report it.",
         ok: unreadable == 0,
     });
 
     Ok(Health { checks })
+}
+
+/// "1 job", "2 jobs": what a check found, in a sentence that reads right for any count.
+fn counted(count: i64, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
 }
 
 /// One job row, as the diagnostics page lists it.

@@ -39,8 +39,11 @@ pub(crate) fn doctor(data_dir: &Path) -> anyhow::Result<(String, bool)> {
     let report = health(&conn)?;
     let mut out = String::new();
     for check in &report.checks {
-        let mark = if check.ok { "[ok]" } else { "[!!]" };
-        let _ = writeln!(out, "{mark} {}: {}", check.name, check.detail);
+        let _ = if check.ok {
+            writeln!(out, "[ok] {}", check.name)
+        } else {
+            writeln!(out, "[!!] {}: {}", check.name, check.detail)
+        };
     }
     let failing = report.checks.iter().filter(|check| !check.ok).count();
     let _ = writeln!(out, "\n{} checks, {failing} failing", report.checks.len());
