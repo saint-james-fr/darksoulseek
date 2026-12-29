@@ -191,8 +191,11 @@ fn page(conn: &Connection, query: &ListQuery) -> Result<Vec<ReleaseSummary>, Sto
     let mut params = filter.params();
     params.push(&limit);
     params.push(&query.offset);
+    // The ids first: SQLite works out every selected column of a row it sorts, even one OFFSET then skips.
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT {} FROM releases r {} ORDER BY {order} LIMIT ? OFFSET ?",
+        "SELECT {} FROM releases r
+         WHERE r.id IN (SELECT r.id FROM releases r {} ORDER BY {order} LIMIT ? OFFSET ?)
+         ORDER BY {order}",
         *SUMMARY_COLUMNS,
         filter.where_clause()
     ))?;
@@ -396,7 +399,7 @@ pub(crate) fn downloading_release_ids(conn: &Connection) -> Result<Vec<ReleaseId
         .map_err(StoreError::from)
 }
 
-/// Releases counted per scope, status and decade, under the other filters.
+/// Releases counted per scope, status and year, under the other filters. Several cells can share a decade.
 #[derive(Debug)]
 struct Cell {
     scope: Scope,
@@ -452,23 +455,33 @@ fn cube(conn: &Connection, query: &ListQuery) -> Result<Vec<Cell>, StoreError> {
         ],
     );
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT r.scope, r.status, r.year / 10 * 10,
-                r.status = 'not_hunted' AND r.filed_count > 0, count(*)
-         FROM releases r {} GROUP BY 1, 2, 3, 4",
+        "SELECT r.scope, r.status, r.year, count(*),
+                sum(r.status = 'not_hunted' AND r.filed_count > 0)
+         FROM releases r {} GROUP BY r.status, r.scope, r.year",
         filter.where_clause()
     ))?;
     let mut rows = statement.query(filter.params().as_slice())?;
     let mut cells = Vec::new();
     while let Some(row) = rows.next()? {
-        cells.push(Cell {
-            scope: scope_from_sql(&row.get::<_, String>(0)?)?,
-            status: status_from_sql(&row.get::<_, String>(1)?)?,
-            decade: row
-                .get::<_, Option<u16>>(2)?
-                .map_or(Decade::Unknown, Decade::Of),
-            partly_filed: row.get(3)?,
-            count: from_i64(row.get(4)?, "list.count")?,
-        });
+        let scope = scope_from_sql(&row.get::<_, String>(0)?)?;
+        let status = status_from_sql(&row.get::<_, String>(1)?)?;
+        let decade = row
+            .get::<_, Option<u16>>(2)?
+            .map_or(Decade::Unknown, |year| Decade::Of(year / 10 * 10));
+        let count: u32 = from_i64(row.get(3)?, "list.count")?;
+        let partly: u32 = from_i64(row.get(4)?, "list.count")?;
+        // `releases_by_status` holds these columns in this order. A decade or a split in GROUP BY would sort every row.
+        for (partly_filed, count) in [(false, count - partly), (true, partly)] {
+            if count > 0 {
+                cells.push(Cell {
+                    scope,
+                    status,
+                    partly_filed,
+                    decade,
+                    count,
+                });
+            }
+        }
     }
     Ok(cells)
 }

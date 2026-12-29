@@ -61,6 +61,54 @@ fn legacy_import_brings_the_collection_across() {
     assert_eq!(row.rollup.filed, 2);
 }
 
+/// The old app added columns when it started, so its database keeps the shape of the last version that opened it.
+/// These are the shapes `src/db/schema.ts` had on the `electronjs` branch, newest first.
+#[test]
+fn legacy_import_reads_the_database_of_any_older_version() {
+    for missing in [
+        &["wantlist_added_at"][..], // 1.0.1 to 1.0.59
+        &["wantlist_added_at", "in_collection"],
+        &["wantlist_added_at", "in_collection", "tracklist"],
+        &[
+            "wantlist_added_at",
+            "in_collection",
+            "tracklist",
+            "cover_url",
+            "thumb_url",
+        ],
+    ] {
+        let legacy = LegacyDb::new();
+        insert_legacy_release(
+            &legacy.write(),
+            1001,
+            "Broadcast",
+            "Tender Buttons",
+            1,
+            None,
+            "downloaded",
+        );
+        insert_library_file(
+            &legacy.write(),
+            1001,
+            "/lib/Broadcast - Tender Buttons/01 Paper Girl.flac",
+        );
+        legacy.drop_release_columns(missing);
+
+        let mut h = ImportHarness::new();
+        let imported = h.import(&legacy);
+
+        assert_eq!(imported.releases, 1, "without {missing:?}: {imported:?}");
+        let rows = h.rows();
+        assert_eq!(rows[0].title, "Tender Buttons", "without {missing:?}");
+        assert_eq!(
+            rows[0].scope,
+            domain::Scope::Collection,
+            "a release from before the column existed was always an owned one"
+        );
+        assert_eq!(rows[0].rollup.filed, 1, "without {missing:?}");
+    }
+}
+
 #[test]
 fn legacy_import_is_idempotent() {
     let legacy = LegacyDb::new();
