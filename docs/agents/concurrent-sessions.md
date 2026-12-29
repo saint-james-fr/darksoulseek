@@ -32,6 +32,13 @@ a `rustc` per core, drive the load average past 60 and drag the laptop into swap
 Override for a one-off when nothing else is running: `CARGO_BUILD_JOBS=8 just check`. The seeded `target/` keeps
 the first check in a new worktree from recompiling the whole dependency graph.
 
+Optional, per machine: `sccache` reuses compiled registry crates when the seed does not match (another `Cargo.lock`,
+after `just clean`). Do **not** set `rustc-wrapper = "sccache"` directly: sccache runs what it cannot cache
+(incremental crates, tests, bins, proc-macros) outside Cargo's jobserver, one thread per core for each `rustc`, which
+defeats the 4-job cap. Point `rustc-wrapper` in `~/.cargo/config.toml` at a small script that sends only cacheable
+crates to sccache and runs `rustc` directly for the rest. Keep it out of this repo's `.cargo/config.toml`: CI and the
+Windows release build use that file too.
+
 ## Dev runs
 
 One `dev-web` per port set: the engine ports are `SLSKD_PORT` / `SLSKD_WEB_PORT` because the defaults (5030/50300)
