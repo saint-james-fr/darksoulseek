@@ -17,12 +17,20 @@ just worktree remove feat-my-thing        # refuses when the worktree is dirty
 | Resource | Isolated by the worktree | Still shared, or still yours to do |
 |---|---|---|
 | Files + index | own checkout and branch; `check-changed` sees only this branch | `git fetch` updates refs for every worktree; don't move a branch another agent has checked out |
-| `target/` | own build dir (2–5G once warm) | never share it: `CARGO_TARGET_DIR` across checkouts reintroduces the bogus “field missing” artifact |
-| `web/node_modules` | own install (~265M) | run `yarn --cwd web install --frozen-lockfile` in a new worktree; `dev-web` and `check-changed` die without it |
+| `target/` | own build dir, seeded at `worktree add` with an APFS copy-on-write clone of the main checkout's `target/` (2–5G logical, blocks shared) | never share one directory: `CARGO_TARGET_DIR` across checkouts reintroduces the bogus “field missing” artifact. Cargo rebuilds this worktree's crates; registry deps are reused |
+| `web/node_modules` | own copy (~265M), cloned when `web/yarn.lock` matches the main checkout | otherwise run `yarn --cwd web install --frozen-lockfile`; `dev-web` and `check-changed` die without it |
+| `dist/` | own copy, seeded like `target/` | the Tauri build script needs `dist/sidecar` and `dist/ffmpeg`; if the main checkout has none, run `just sidecar` and `just ffmpeg` |
 | `.dev/` store + library | own sandbox under `<worktree>/.dev` | seeding still reads the production store once, read-only |
 | Ports | **nothing** — the same defaults | give every concurrent `dev-web` its own four: `PORT`, `VITE_PORT`, `SLSKD_PORT`, `SLSKD_WEB_PORT` |
 | Docker engine | own container, named for its checkout and PID | cleanup removes a container only when its `dev.sh` PID is gone, so a sibling worktree's engine survives |
 | Desktop app | own store; debug builds skip single-instance | two `dev-desktop` runs coexist, each rebuilding its own binary |
+
+## Machine budget
+
+`.cargo/config.toml` caps Cargo at **4 jobs** locally (`[build] jobs = 4`) so a cold `check-changed` does not spawn
+a `rustc` per core, drive the load average past 60 and drag the laptop into swap. Worktrees inherit the same cap.
+Override for a one-off when nothing else is running: `CARGO_BUILD_JOBS=8 just check`. The seeded `target/` keeps
+the first check in a new worktree from recompiling the whole dependency graph.
 
 ## Dev runs
 
