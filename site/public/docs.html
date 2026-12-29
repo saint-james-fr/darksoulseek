@@ -109,7 +109,7 @@
 
 <h2 id="first-run">First run</h2>
 <ol>
-<li><b>Folders.</b> Pick one for downloads, one for incomplete downloads, and one for the library. Albums are filed as <code>Artist - Album</code> inside the library.</li>
+<li><b>Folders.</b> Pick one for downloads, one for incomplete downloads, and one for the library. Albums are filed as <code>Artist - Album</code> inside the library. A <a href="#sharing">shared folder</a> is optional.</li>
 <li><b>Discogs.</b> Paste a personal access token. You create it on Discogs under <b>Settings → Developers</b>.</li>
 <li><b>Soulseek.</b> Enter a username and password. Give the app its own account: if you sign in to the same one elsewhere, one of the two gets disconnected.</li>
 </ol>
@@ -117,6 +117,10 @@
 
 <h3 id="port">Open the port</h3>
 <p>Forward <b>TCP 50300</b> on your router to the machine that runs the app. While it is closed, other users cannot reach you: searches return fewer results and some transfers never start. <b>Settings → Connections</b> tests it from outside.</p>
+
+<h3 id="sharing">Sharing</h3>
+<p>Nothing is shared until you choose a folder. Set it in <b>Settings → Folders → Shared folder</b>: other Soulseek users can then browse and download everything in it, subfolders included. Some users only let people who share download from them. Clear the field to stop.</p>
+<p>If you use your own slskd, set the folder there with <code>SLSKD_SHARED_DIR</code>. On a server, add <code>SHARE_DIR=./library</code> (or another folder) to <code>.env</code>, then run <code>docker compose up -d slskd</code>.</p>
 
 <h2 id="hunting">Hunting</h2>
 <p>Start a hunt on one record, on a filtered part of your collection, or let <a href="#auto">Auto</a> do it. Hunts run in the background and pick up where they stopped after a restart.</p>
@@ -228,7 +232,7 @@ docker exec darksoulseek darksoulseekd health --data-dir /data</code></pre>
 <p>Soulseek itself is legal, but most of what people share on it is copyrighted music. Downloading or sharing that without permission is copyright infringement in most countries. darksoulseek automates the search and the filing. It does not make a download lawful, so use your judgment.</p>
 <p>Buy the music you end up playing a lot, on Bandcamp or Beatport for example. It supports the artists, and you get a clean, properly tagged file.</p>
 <p>darksoulseek only downloads files with an audio extension, never an app or a zip claiming to be an album. If you also use another Soulseek client, be wary of anything that isn't audio.</p>
-<p>As on any peer-to-peer network, the people you connect with can see your IP address. Forwarding TCP 50300 also lets them reach the engine on your machine.</p>
+<p>As on any peer-to-peer network, the people you connect with can see your IP address. Forwarding TCP 50300 also lets them reach the engine on your machine. If you <a href="#sharing">share a folder</a>, they can see the names of its files and download them.</p>
 
 <h2 id="trouble">Troubleshooting</h2>
 <h3>Searches find little or nothing</h3>

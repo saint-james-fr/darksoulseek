@@ -50,6 +50,7 @@ fn filing_names_and_clashes_on_disk() {
         downloads: PathBuf::from("/music/downloads"),
         incomplete: PathBuf::from("/music/incomplete"),
         library: PathBuf::from("/music/library"),
+        shared: None,
     };
     let release = ReleaseBuilder::new(ReleaseId(1))
         .catalog(Catalog {

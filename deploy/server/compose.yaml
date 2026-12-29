@@ -18,6 +18,7 @@
 #   DSS_LIBRARY_DIR       /library     the tagged library
 #   DSS_DOWNLOADS_DIR     /downloads   finished downloads, shared with slskd
 #   DSS_INCOMPLETE_DIR    /incomplete  slskd's partial files, shared with slskd
+#   DSS_SHARE_DIR       /shared      optional: offered to Soulseek peers, read-only
 #
 # Loopback only for the daemon: nginx and `tailscale serve` on 127.0.0.1:${DSS_PORT}.
 # slskd publishes TCP 50300 for Soulseek inbound (forward that on the router).
@@ -75,12 +76,18 @@ services:
       SLSKD_API_KEY: ${SLSKD_API_KEY:?set SLSKD_API_KEY in .env}
       SLSKD_DOWNLOADS_DIR: /downloads
       SLSKD_INCOMPLETE_DIR: /incomplete
+      SLSKD_SHARED_DIR: /shared
+      # The path never changes when DSS_SHARE_DIR does, so slskd would keep its cached list without this.
+      SLSKD_FORCE_SHARE_SCAN: "true"
       SLSKD_SLSK_LISTEN_PORT: "50300"
       SLSKD_NO_VERSION_CHECK: "true"
     volumes:
       - ${DSS_SLSKD_STATE_DIR:?set DSS_SLSKD_STATE_DIR in .env}:/app
       - ${DSS_DOWNLOADS_DIR:?set DSS_DOWNLOADS_DIR in .env}:/downloads
       - ${DSS_INCOMPLETE_DIR:?set DSS_INCOMPLETE_DIR in .env}:/incomplete
+      # What Soulseek peers can download. Nothing unless DSS_SHARE_DIR names a host folder: the default is an empty
+      # volume.
+      - ${DSS_SHARE_DIR:-noshare}:/shared:ro
     ports:
       # Soulseek inbound. Publish on the host; forward TCP 50300 on the router to this machine.
       # The web UI stays compose-internal (daemon only).
@@ -90,3 +97,6 @@ services:
       options:
         max-size: "10m"
         max-file: "5"
+
+volumes:
+  noshare:

@@ -35,11 +35,13 @@ impl FoldersCase {
                 downloads: PathBuf::from("downloads"),
                 incomplete: PathBuf::from("incomplete"),
                 library: PathBuf::from("library"),
+                shared: None,
             },
             Self::Empty => Folders {
                 downloads: PathBuf::new(),
                 incomplete: PathBuf::new(),
                 library: PathBuf::new(),
+                shared: None,
             },
         }
     }

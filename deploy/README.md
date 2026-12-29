@@ -52,6 +52,20 @@ path on either side breaks filing silently.
    slskd URL `http://slskd:5030` and the `SLSKD_API_KEY` from `.env`.
 5. Forward TCP 50300 on the router to this host. Until that is open, searches return nothing.
 
+## Sharing with Soulseek
+
+Nothing is shared until you name a folder. Add it to `.env` and recreate slskd:
+
+```sh
+echo 'SHARE_DIR=./library' >> .env
+docker compose up -d slskd
+```
+
+Peers can browse and download everything in that folder, subfolders included. It is mounted read-only at `/shared`, and
+uid 1000 must be able to read it. Remove the line and run the same command to stop. The managed deployment below uses
+`DSS_SHARE_DIR` in the target's `.env`. The shared folder is slskd's setting, so the app's Settings page does not set
+it on a server. With a compose file from an earlier release, take the new one first.
+
 ## Install as an app (PWA)
 
 The web UI ships a manifest, icons and a service worker. Install it from an **HTTPS** origin (the tailnet URL or
@@ -137,6 +151,7 @@ no host names, IPs, tailnet names or bucket names.
 | slskd state | `DSS_SLSKD_STATE_DIR` → `/app` |
 | Library | `DSS_LIBRARY_DIR` → `/library` |
 | Downloads / incomplete | `DSS_DOWNLOADS_DIR`, `DSS_INCOMPLETE_DIR` |
+| Shared with Soulseek (optional) | `DSS_SHARE_DIR` → `/shared`, read-only |
 | Loopback | `127.0.0.1:${DSS_PORT:-8088}` |
 | LAN | `http://${DSS_SERVER_NAME}/` (nginx template + mDNS) |
 | Tailnet | `https://${DSS_TAILNET_HOST}/` (`svc:` Service) |

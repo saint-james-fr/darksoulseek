@@ -205,6 +205,7 @@ async fn switching_back_to_the_bundled_slskd_lets_go_of_the_external_one() {
             downloads: PathBuf::from("/music/downloads"),
             incomplete: PathBuf::from("/music/incomplete"),
             library: PathBuf::from("/music/library"),
+            shared: None,
         })
         .await
         .unwrap();

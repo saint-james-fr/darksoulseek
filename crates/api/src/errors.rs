@@ -51,6 +51,7 @@ impl From<SettingsError> for CommandError {
         match error {
             SettingsError::FolderNotAbsolute(_)
             | SettingsError::LibraryNotSeparate
+            | SettingsError::SharedFolderRefused
             | SettingsError::TokenRequired
             | SettingsError::TokenRejected
             | SettingsError::FoldersMissing

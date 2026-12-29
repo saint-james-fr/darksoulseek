@@ -43,6 +43,7 @@ fn spec(dir: &Path) -> SidecarSpec {
         app_dir: dir.join("slskd"),
         downloads: dir.join("downloads"),
         incomplete: dir.join("incomplete"),
+        shared: None,
         ports: Ports {
             http: free_port(),
             https: free_port(),

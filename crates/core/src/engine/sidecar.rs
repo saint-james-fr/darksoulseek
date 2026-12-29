@@ -17,9 +17,9 @@ use std::time::Duration;
 use tokio::process::{Child, Command};
 
 use super::probe::Probe;
-use super::spec::SidecarSpec;
 #[cfg(unix)]
 use super::spec::path_text;
+use super::spec::{SHARED_DIR, SidecarSpec};
 use crate::clock::Clock;
 
 /// How long slskd gets to flush its database after SIGTERM before it is killed.
@@ -146,6 +146,7 @@ impl Sidecar {
             .arg(&spec.binary)
             .arg("--app-dir")
             .arg(&spec.app_dir)
+            .env_remove(SHARED_DIR)
             .envs(spec.environment())
             .stdin(Stdio::null())
             .stdout(log)
@@ -178,6 +179,7 @@ impl Sidecar {
         command
             .arg("--app-dir")
             .arg(&spec.app_dir)
+            .env_remove(SHARED_DIR)
             .envs(spec.environment())
             .stdin(Stdio::null())
             .stdout(log)

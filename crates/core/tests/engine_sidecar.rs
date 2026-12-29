@@ -60,6 +60,7 @@ fn spec(dir: &Path, parent: u32) -> SidecarSpec {
         app_dir: dir.join("slskd"),
         downloads: dir.join("downloads"),
         incomplete: dir.join("incomplete"),
+        shared: None,
         // A free port reads 0 only if the OS refuses to bind loopback; slskd then fails loudly at start.
         ports: Ports {
             http: free_port(),

@@ -148,6 +148,10 @@ _Avoid_: Spotlight, omni box without saying what it searches.
 The root folder tree where filed releases live. Often a network share; paths are authoritative for playback apps.
 _Avoid_: Music folder (too vague), drive.
 
+**Shared folder**:
+The one folder offered to Soulseek peers to browse and download. Optional, empty by default, and never implied by the Library.
+_Avoid_: Share (bare), upload folder.
+
 **Maintenance**:
 The library surface that runs **one scan** for row-level fixes (names, tags, broken paths, rescue, untracked, orphans, extras, duplicates) and a **bulk plan** (retag + dedupe deletes), saves a **maintenance** report, and applies bulk changes from that report only. The page **hydrates** from the latest saved report on load; a new scan replaces the session when it completes, and cancel keeps the prior session.
 _Avoid_: Health (retired nav label), cleanup (legacy report kind), enrich (retired command).

@@ -165,6 +165,7 @@ mod tests {
             downloads: PathBuf::from(downloads),
             incomplete: PathBuf::from(incomplete),
             library: PathBuf::from(library),
+            shared: None,
         }
     }
 

@@ -5,7 +5,7 @@ pub mod auto_scope;
 mod soulseek;
 pub(crate) mod store;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use domain::search::TierOrder;
 use domain::{JobPayload, QualityTier, Schedule};
@@ -107,6 +107,8 @@ pub struct Folders {
     pub downloads: PathBuf,
     pub incomplete: PathBuf,
     pub library: PathBuf,
+    /// The one folder offered to Soulseek peers; `None` shares nothing.
+    pub shared: Option<PathBuf>,
 }
 
 impl Folders {
@@ -124,8 +126,20 @@ impl Folders {
         if self.library == self.downloads || self.library == self.incomplete {
             return Err(SettingsError::LibraryNotSeparate);
         }
-        Ok(())
+        self.shared.as_deref().map_or(Ok(()), check_shared)
     }
+}
+
+/// What slskd accepts as one share: `;` would split it into two, and it refuses a root and `..` segments.
+fn check_shared(path: &Path) -> Result<(), SettingsError> {
+    let Some(text) = path.to_str().filter(|_| path.is_absolute()) else {
+        return Err(SettingsError::FolderNotAbsolute(Folder::Shared));
+    };
+    let dots = |segment: &str| !segment.is_empty() && segment.chars().all(|c| c == '.');
+    if text.contains(';') || path.parent().is_none() || text.split(['/', '\\']).any(dots) {
+        return Err(SettingsError::SharedFolderRefused);
+    }
+    Ok(())
 }
 
 /// Defaults are what a first install wants: no floor, the usual tier order, nothing automatic.
@@ -185,6 +199,7 @@ pub enum Folder {
     Downloads,
     Incomplete,
     Library,
+    Shared,
 }
 
 impl std::fmt::Display for Folder {
@@ -193,6 +208,7 @@ impl std::fmt::Display for Folder {
             Self::Downloads => "downloads",
             Self::Incomplete => "incomplete",
             Self::Library => "library",
+            Self::Shared => "shared",
         })
     }
 }
@@ -203,6 +219,8 @@ pub enum SettingsError {
     FolderNotAbsolute(Folder),
     #[error("the Library folder must be different from the two download folders")]
     LibraryNotSeparate,
+    #[error("the shared folder cannot be a whole drive, or contain `;` or `..`")]
+    SharedFolderRefused,
     #[error("a Discogs token is required")]
     TokenRequired,
     #[error("Discogs refused this token")]

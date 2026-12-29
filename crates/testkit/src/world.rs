@@ -128,6 +128,7 @@ impl World {
             downloads,
             incomplete,
             library,
+            shared: None,
         }
     }
 

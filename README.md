@@ -159,7 +159,7 @@ The onboarding screen asks for your folders, your Discogs token and a Soulseek a
 sync.
 
 1. **Folders** — downloads, incomplete downloads, and the library root. The library is organized as
-   `Artist - Album` inside that root.
+   `Artist - Album` inside that root. A fourth field, the **shared folder**, is optional.
 2. **Discogs** — a personal access token, generated in Discogs under **Settings → Developers**. It stays in the
    system keychain (desktop) or the data folder's `secrets.json` at `0600` (daemon).
 3. **Soulseek** — a Soulseek username and password for the bundled engine. Give the app its own account: signing into
@@ -167,6 +167,13 @@ sync.
 
 Then forward **TCP 50300** on your router to the machine running slskd. Without it, peers cannot reach you, searches
 return fewer results, and some transfers never start. **Settings → Connections** checks the port from outside.
+
+### Sharing
+
+darksoulseek shares nothing until you choose a folder. Some Soulseek users only let people who share download from
+them. Set **Settings → Folders → Shared folder**: peers can then browse and download everything in that folder,
+subfolders included. Clear the field to stop. With your own slskd, or on a server, sharing is set in slskd
+(`SLSKD_SHARED_DIR`); the compose files take [one line in `.env`](deploy/README.md#sharing-with-soulseek).
 
 ## Soulseek, copyright and safety
 
@@ -177,7 +184,8 @@ for example: it supports the artists, and you get a clean, properly tagged file.
 
 darksoulseek only downloads files with an audio extension, never an app or a zip claiming to be an album. If you also
 use another Soulseek client, be wary of anything that isn't audio. As on any peer-to-peer network, the people you
-connect with can see your IP address, and forwarding TCP 50300 lets them reach the engine on your machine.
+connect with can see your IP address, and forwarding TCP 50300 lets them reach the engine on your machine. If you share a folder,
+any peer can see the names of its files and download them.
 
 ## How it works
 
@@ -198,7 +206,8 @@ decision it saved. The core is Rust and the interface is Vue, the same one in th
 
 ## Data, privacy and backups
 
-darksoulseek is designed to keep your collection, your files and your credentials on your machine.
+darksoulseek is designed to keep your collection, your files and your credentials on your machine. The one
+exception is a folder you choose to share on Soulseek.
 
 - The desktop binds nothing beyond `127.0.0.1`. The daemon serves a browser UI, but refuses a non-loopback bind
   unless `--insecure` names the risk, and the shipped container publishes only to loopback.

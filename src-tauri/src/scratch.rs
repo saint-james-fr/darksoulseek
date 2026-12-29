@@ -174,6 +174,7 @@ pub(crate) async fn prepare(
         downloads: data_dir.join("downloads"),
         incomplete: data_dir.join("incomplete"),
         library: data_dir.join("library"),
+        shared: None,
     };
     for path in [&folders.downloads, &folders.incomplete, &folders.library] {
         std::fs::create_dir_all(path).with_context(|| format!("creating {}", path.display()))?;

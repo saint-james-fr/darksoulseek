@@ -217,6 +217,17 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     ],
     keywords: "filing folder artist album nas offline unmounted drive",
   },
+  {
+    id: "sharing",
+    topic: "library",
+    question: "Am I sharing anything on Soulseek?",
+    paragraphs: [
+      "Not unless you chose a folder. Settings → Folders → Shared folder is empty by default; with a folder there, other users can browse and download everything in it, subfolders included. Some users only let people who share download from them.",
+      "Saving restarts the Soulseek engine so it scans the folder. Clear the field and save to stop. If you use your own slskd, or run darksoulseek on a server, sharing is set in slskd itself (SLSKD_SHARED_DIR or shares.directories).",
+    ],
+    links: [{ label: "Folder settings", to: { name: "settings", query: { section: "folders" } } }],
+    keywords: "share shared upload leech peers privacy slskd",
+  },
 
   // Needs you
   {
