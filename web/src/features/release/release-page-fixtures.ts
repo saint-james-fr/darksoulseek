@@ -14,6 +14,7 @@ export const view: ReleaseView = {
   coverUrl: null,
   discogsUrl: "https://www.discogs.com/release/1001",
   libraryFolder: null,
+  huntPaused: false,
   tracks: [
     {
       position: "A1",

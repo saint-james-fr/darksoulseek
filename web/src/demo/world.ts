@@ -302,6 +302,7 @@ export const viewOf = (release: DemoRelease): ReleaseView => {
     coverUrl: coverOf(record),
     discogsUrl: "https://www.discogs.com/",
     libraryFolder: release.tracks.some((track) => track.filed !== null) ? folderOf(record) : null,
+    huntPaused: false,
     tracks: release.tracks.map((track) => ({
       position: track.position,
       title: track.title,

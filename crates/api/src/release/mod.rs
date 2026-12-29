@@ -29,6 +29,8 @@ pub struct ReleaseView {
     pub discogs_url: Option<String>,
     /// Album folder on disk once anything has been filed; used to reveal in the file manager.
     pub library_folder: Option<String>,
+    /// The hunt was stopped by hand. Undoing a Skip sends it back.
+    pub hunt_paused: bool,
     pub tracks: Vec<TrackRow>,
     /// In acquisition-rank order: the first is the one to take.
     pub candidates: Vec<CandidateDto>,
@@ -379,6 +381,7 @@ pub async fn get_release<D, S, C>(
             .discogs
             .map(|discogs| format!("https://www.discogs.com/release/{}", discogs.0)),
         library_folder: detail.library_folder.clone(),
+        hunt_paused: detail.hunt_paused,
         tracks: detail
             .tracks
             .iter()
@@ -437,6 +440,24 @@ pub async fn unskip_release<D, S, C>(
 ) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app.handle(id, Input::UnskipRelease, Origin::User).await?)
+}
+
+/// Take back a Skip made just now, with the ticks and the hunt as the page showed them before it.
+pub async fn undo_skip<D, S, C>(
+    app: &Api<D, S, C>,
+    release_id: u32,
+    wanted: Vec<String>,
+    hunting: bool,
+    paused: bool,
+) -> Result<(), CommandError> {
+    let id = ReleaseId(i64::from(release_id));
+    let wanted = wanted.into_iter().map(Position).collect();
+    let input = Input::UndoSkip {
+        wanted,
+        hunting,
+        paused,
+    };
+    Ok(app.handle(id, input, Origin::User).await?)
 }
 
 /// Forget the release: remove it and everything the app stores about it. Files already filed stay on disk.

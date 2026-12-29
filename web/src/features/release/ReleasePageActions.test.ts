@@ -535,3 +535,72 @@ it("sends the whole release to manual search", async () => {
     });
   });
 });
+
+it("undoes a skip with the ticks and the hunt state from before it", async () => {
+  let current: ReleaseView = { ...view, release: { ...view.release, status: "not_hunted", hunting: false } };
+  const huntRelease = vi.fn(() => null);
+  const undoSkip = vi.fn(() => null);
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => current,
+    skipRelease: () => null,
+    huntRelease,
+    undoSkip,
+  });
+  await renderApp("/release/7");
+
+  await clickMenuItem("Skip");
+  current = {
+    ...current,
+    release: { ...current.release, status: "nothing_wanted" },
+    tracks: current.tracks.map((track) => ({ ...track, wanted: false })),
+  };
+  await events.notice.emit({ kind: "release_changed", release: 7 });
+
+  const undo = await screen.findByRole("button", { name: "Undo" });
+  const line = undo.closest('[role="status"]');
+  expect(line?.textContent).toContain("Skipped.");
+  expect(line?.textContent).not.toContain("download");
+  await waitFor(() => {
+    expect(document.activeElement).toBe(undo);
+  });
+
+  await userEvent.keyboard("{Enter}");
+  expect(undoSkip).toHaveBeenCalledWith({
+    releaseId: 7,
+    wanted: ["A1", "A2"],
+    hunting: false,
+    paused: false,
+  });
+  expect(huntRelease).not.toHaveBeenCalled();
+
+  current = view;
+  await events.notice.emit({ kind: "release_changed", release: 7 });
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "More actions" }));
+});
+
+it("says a cancelled download will not restart", async () => {
+  let current: ReleaseView = {
+    ...view,
+    activeTransfers: [
+      {
+        position: "A2",
+        peer: "vinyl-keeper",
+        state: { kind: "requested" },
+        bytesPerSecond: null,
+        expectedSize: null,
+      },
+    ],
+  };
+  mockApp({ getSettings: () => onboarded, getRelease: () => current, skipRelease: () => null });
+  await renderApp("/release/7");
+
+  await clickMenuItem("Skip");
+  current = { ...view, release: { ...view.release, status: "nothing_wanted" } };
+  await events.notice.emit({ kind: "release_changed", release: 7 });
+
+  expect(await screen.findByText("Skipped. The cancelled download will not restart.")).toBeTruthy();
+});

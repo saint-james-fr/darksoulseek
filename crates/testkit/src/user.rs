@@ -262,6 +262,21 @@ impl User<'_> {
             .handle(release, Input::UnskipRelease, Origin::User)
     }
 
+    /// The release page's Undo after a Skip.
+    pub fn undo_skip(
+        self,
+        release: ReleaseId,
+        wanted: &[&str],
+        hunting: bool,
+    ) -> Result<(), HandleError> {
+        let input = Input::UndoSkip {
+            wanted: wanted.iter().map(|each| (*each).into()).collect(),
+            hunting,
+            paused: false,
+        };
+        self.world.handle(release, input, Origin::User)
+    }
+
     /// Forget the release, as the release page's Remove button does.
     pub fn remove(self, release: ReleaseId) -> Result<(), HandleError> {
         self.world

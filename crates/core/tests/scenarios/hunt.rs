@@ -77,3 +77,31 @@ fn hunting_a_nothing_wanted_selection_wants_it_first() {
     assert!(view.tracks.iter().all(|track| track.wanted));
     assert_eq!(view.summary.rollup.status(), ReleaseStatus::Hunting);
 }
+
+/// The skip withdrew the queued search, so undoing it has to queue one again.
+#[test]
+fn undoing_a_skip_hunts_again_for_the_ticked_tracks_only() {
+    let mut w = World::new();
+    let id = w.sync(&release(
+        1003,
+        "Broadcast - The Noise Made by People",
+        &["1", "2"],
+    ));
+    w.user().untick(id, "2").unwrap();
+    w.user().hunt(id).unwrap();
+    w.user().skip(id).unwrap();
+
+    w.user().undo_skip(id, &["1"], true).unwrap();
+
+    assert_eq!(w.view(id).summary.rollup.status(), ReleaseStatus::Hunting);
+    assert_eq!(
+        w.run_until_idle(),
+        [
+            JobPayload::ReleaseSearch { release: id },
+            JobPayload::TrackSearch {
+                release: id,
+                track: "1".into()
+            },
+        ]
+    );
+}

@@ -56,6 +56,19 @@ pub(super) async fn unskip_release(
     dss_api::release::unskip_release(&api, release_id).await
 }
 
+/// Take back a Skip made just now, with the ticks and the hunt as the page showed them before it.
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(super) async fn undo_skip(
+    api: State<'_, Api>,
+    release_id: u32,
+    wanted: Vec<String>,
+    hunting: bool,
+    paused: bool,
+) -> Result<(), CommandError> {
+    dss_api::release::undo_skip(&api, release_id, wanted, hunting, paused).await
+}
+
 /// Forget the release: remove it and everything the app stores about it. Files already filed stay on disk.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

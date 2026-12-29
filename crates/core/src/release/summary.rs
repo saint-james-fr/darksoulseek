@@ -55,6 +55,7 @@ pub struct ReleaseDetail {
     pub discogs: Option<DiscogsId>,
     pub library_folder: Option<String>,
     pub added_at: Option<Timestamp>,
+    pub hunt_paused: bool,
     pub tracks: Vec<Track>,
     /// In acquisition-rank order: the first is the one to take.
     pub candidates: Vec<Candidate>,
@@ -244,6 +245,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         discogs: release.discogs,
         library_folder,
         added_at: release.added_at,
+        hunt_paused: release.hunt_paused_at.is_some(),
         tracks: release.tracks,
         candidates,
         plan,

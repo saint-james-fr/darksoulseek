@@ -21,6 +21,8 @@ export const commands = {
 	skipRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("skip_release", { releaseId }, options),
 	/**  "Let's hunt": clear the skip, want every track, and start a hunt. */
 	unskipRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("unskip_release", { releaseId }, options),
+	/**  Take back a Skip made just now, with the ticks and the hunt as the page showed them before it. */
+	undoSkip: (releaseId: number, wanted: string[], hunting: boolean, paused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("undo_skip", { releaseId, wanted, hunting, paused }, options),
 	/**  Forget the release: remove it and everything the app stores about it. Files already filed stay on disk. */
 	removeRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_release", { releaseId }, options),
 	/**  Replace on-disk cover art with the Discogs image for this release's library folder. */
@@ -1017,6 +1019,8 @@ export type ReleaseView = {
 	discogsUrl: string | null,
 	/**  Album folder on disk once anything has been filed; used to reveal in the file manager. */
 	libraryFolder: string | null,
+	/**  The hunt was stopped by hand. Undoing a Skip sends it back. */
+	huntPaused: boolean,
 	tracks: TrackRow[],
 	/**  In acquisition-rank order: the first is the one to take. */
 	candidates: CandidateDto[],
@@ -1321,6 +1325,7 @@ export type MockCommandHandlers = {
     huntRelease: (args: { releaseId: number }) => null | Promise<null>,
     skipRelease: (args: { releaseId: number }) => null | Promise<null>,
     unskipRelease: (args: { releaseId: number }) => null | Promise<null>,
+    undoSkip: (args: { releaseId: number; wanted: string[]; hunting: boolean; paused: boolean }) => null | Promise<null>,
     removeRelease: (args: { releaseId: number }) => null | Promise<null>,
     applyDiscogsCoverArt: (args: { releaseId: number }) => CoverArtOutcomeDto | Promise<CoverArtOutcomeDto>,
     scanReleaseArtwork: (args: { releaseId: number }) => ScanReleaseArtworkDto | Promise<ScanReleaseArtworkDto>,
@@ -1439,6 +1444,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "hunt_release": return mockCommandHandler(mockHandlers.huntRelease, "hunt_release", args);
             case "skip_release": return mockCommandHandler(mockHandlers.skipRelease, "skip_release", args);
             case "unskip_release": return mockCommandHandler(mockHandlers.unskipRelease, "unskip_release", args);
+            case "undo_skip": return mockCommandHandler(mockHandlers.undoSkip, "undo_skip", args);
             case "remove_release": return mockCommandHandler(mockHandlers.removeRelease, "remove_release", args);
             case "apply_discogs_cover_art": return mockCommandHandler(mockHandlers.applyDiscogsCoverArt, "apply_discogs_cover_art", args);
             case "scan_release_artwork": return mockCommandHandler(mockHandlers.scanReleaseArtwork, "scan_release_artwork", args);

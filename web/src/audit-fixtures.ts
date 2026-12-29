@@ -1,8 +1,33 @@
 /**
  * Dev-only fixtures for the audit harness that would otherwise keep growing `audit.ts`: the cover-art compare lanes,
- * the Discogs link popover and the jobs that failed inside the app. Kept out of the page fixtures so the harness entry stays under the file-size gate.
+ * the Discogs link popover, Skip with its Undo, the jobs that failed inside the app, and a first launch. Kept out of
+ * the page fixtures so the harness entry stays under the file-size gate.
  */
-import type { MatchDto } from "@/shared/ipc";
+import { events, type MatchDto, type ReleaseView } from "@/shared/ipc";
+
+/** Skip, Unskip and Undo move one flag per release, so the page's "Skipped. Undo" line can be audited. */
+const skipped = new Set<number>();
+
+const setSkipped = (releaseId: number, value: boolean) => {
+  if (value) {
+    skipped.add(releaseId);
+  } else {
+    skipped.delete(releaseId);
+  }
+  void events.notice.emit({ kind: "release_changed", release: releaseId });
+  return null;
+};
+
+export const asSkipped = (view: ReleaseView): ReleaseView =>
+  skipped.has(view.release.id)
+    ? {
+        ...view,
+        release: { ...view.release, status: "nothing_wanted", hunting: false },
+        tracks: view.tracks.map((track) => ({ ...track, wanted: false })),
+        activeTransfers: [],
+        primary: { kind: "unskip", label: "Unskip & hunt" },
+      }
+    : view;
 
 /** Two on-disk covers, so the artwork compare lanes have something to judge (and to tap through). */
 const artSvg = (fill: string, letter: string) =>
@@ -28,6 +53,9 @@ export const extraFixtures = {
     files: 1903,
     hasEnv: true,
   }),
+  skipRelease: ({ releaseId }: { releaseId: number }) => setSkipped(releaseId, true),
+  undoSkip: ({ releaseId }: { releaseId: number }) => setSkipped(releaseId, false),
+  unskipRelease: ({ releaseId }: { releaseId: number }) => setSkipped(releaseId, false),
   scanReleaseArtwork: () => ({
     variants: [
       {

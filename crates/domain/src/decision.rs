@@ -185,6 +185,8 @@ pub enum Rejected {
     UnknownTrack(Position),
     #[error("no wanted track is missing from the library")]
     NothingToHunt,
+    #[error("this release is not skipped")]
+    NotSkipped,
     #[error("track {0} is not wanted")]
     TrackNotWanted(Position),
     #[error("track {0} still has an active transfer")]

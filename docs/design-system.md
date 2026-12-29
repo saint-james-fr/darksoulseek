@@ -130,7 +130,8 @@ The **release page** keeps its single-column order — hero, metrics, tracklist,
 action and overflow menu sit at the hero's top right; the hunt tile leads the metrics and Sources is second. Tracklist
 row actions reveal on hover or keyboard focus. The row is the action; a button that only repeats the row's
 destination is not shipped. `Cancel downloads` takes the primary's place without its accent fill, and the hunt tile
-is gone once nothing is missing. *Missing* on this page always means wanted, not filed and not already downloading;
+is gone once nothing is missing. After **Skip**, a status line under the hero (`Skipped.` and an `Undo` button, which takes
+the focus) offers the way back until the page is left; there is no toast. *Missing* on this page always means wanted, not filed and not already downloading;
 a running download is named beside the count.
 
 `Settings` and `Auto` use the same frame with grouped native surfaces instead of floating cards; `Manual search`
