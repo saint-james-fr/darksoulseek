@@ -120,7 +120,10 @@ it("says why the browser did not open for a token", async () => {
   vi.mocked(openInBrowser).mockRejectedValueOnce(new Error("no default browser"));
   mockApp({ getSettings: () => ({ ...onboarded, discogsConnected: false }) });
   await renderApp("/settings?section=discogs");
-  await userEvent.click(await screen.findByRole("button", { name: "Get a token" }));
+  const link = await screen.findByRole<HTMLAnchorElement>("link", { name: "Get a token" });
+  expect(link.href).toBe("https://www.discogs.com/settings/developers");
+  await userEvent.click(link);
+  expect(openInBrowser).toHaveBeenCalledWith("https://www.discogs.com/settings/developers");
 
   const alert = await toastRegion().findByRole("alert");
   expect(alert.textContent).toContain("The browser did not open");

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inShell } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
@@ -627,7 +628,9 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         {{ page.scanResult.value.jsonPath.split("/").at(-1) }}
       </button>
       · Human summary:
-      <button type="button" :class="REPORT_LINK" @click="void page.openMaintenanceReport('md')">Open</button>
+      <button type="button" :class="REPORT_LINK" @click="void page.openMaintenanceReport('md')">
+        {{ inShell() ? "Save a copy" : "Open" }}
+      </button>
     </p>
   </template>
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef, watch } from "vue";
 
-import { commands } from "@/shared/ipc";
+import { commands, inShell } from "@/shared/ipc";
 import { openLink } from "@/shared/open-outside";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
@@ -13,6 +13,16 @@ import { secretStore } from "./secret-store";
 import { useSettingsMutation } from "./settings-mutation";
 
 defineProps<{ connected: boolean; username: string | null }>();
+
+const TOKEN_PAGE = "https://www.discogs.com/settings/developers";
+
+/** A plain link, so a browser can copy it or open it its own way. The desktop window has to hand it over. */
+const openTokenPage = (event: MouseEvent) => {
+  if (inShell()) {
+    event.preventDefault();
+    void openLink(TOKEN_PAGE);
+  }
+};
 
 const token = ref("");
 const section = useTemplateRef<HTMLElement>("section");
@@ -89,9 +99,9 @@ const submit = () => {
               :error="connect.message()"
             />
             <div class="form-actions">
-              <UiButton size="sm" @click="openLink('https://www.discogs.com/settings/developers')">
+              <a class="token-link" :href="TOKEN_PAGE" target="_blank" rel="noopener" @click="openTokenPage">
                 Get a token
-              </UiButton>
+              </a>
               <UiButton
                 type="submit"
                 variant="primary"
@@ -143,9 +153,25 @@ const submit = () => {
 }
 
 /* A form's action is still a row action: it sits at the trailing edge. */
+.token-link {
+  color: var(--color-link);
+  font-size: var(--font-size-callout);
+  text-decoration: underline;
+}
+
+/* A finger, not a cursor. */
+@media (width < 56.25rem) {
+  .token-link {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--size-tap);
+  }
+}
+
 .form-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--space-sm);
 }

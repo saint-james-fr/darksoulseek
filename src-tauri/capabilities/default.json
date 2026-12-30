@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window: core APIs, the folder and save pickers, and opening Discogs release pages in the browser.",
+  "description": "The main window: core APIs, the folder and save pickers, and opening Discogs release pages and its token page in the browser.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -11,6 +11,7 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://www.discogs.com/release/*" },
+        { "url": "https://www.discogs.com/settings/developers" },
         { "url": "https://github.com/saint-james-fr/darksoulseek/releases/**" },
         { "url": "https://github.com/saint-james-fr/discogs_slskd/releases/**" }
       ]

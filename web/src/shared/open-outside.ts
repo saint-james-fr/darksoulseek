@@ -1,20 +1,16 @@
-import { openInBrowser, revealInFileManager } from "@/shared/ipc";
+import { openInBrowser } from "@/shared/ipc";
 
 import { notify } from "./notify";
 
-const say = async (title: string, open: () => Promise<void>) => {
-  // One place for every link or folder: the next try takes the last refusal away.
-  notify.dismiss(title);
-  try {
-    await open();
-  } catch (error) {
-    notify.failure(title, error, { key: title });
-  }
-};
+const TITLE = "The browser did not open";
 
 /** Opens a page in the user's browser, and says so when it did not open. */
-export const openLink = (url: string) => say("The browser did not open", () => openInBrowser(url));
-
-/** Shows a file or folder in the file manager, and says so when it did not open. */
-export const openFolder = (path: string) =>
-  say("The file manager did not open", () => revealInFileManager(path));
+export const openLink = async (url: string) => {
+  // One place for every link: the next try takes the last refusal away.
+  notify.dismiss(TITLE);
+  try {
+    await openInBrowser(url);
+  } catch (error) {
+    notify.failure(TITLE, error, { key: TITLE });
+  }
+};

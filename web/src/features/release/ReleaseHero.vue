@@ -29,12 +29,9 @@ const props = defineProps<{
   primaryBusy: boolean;
   menu: readonly HeroAction[];
   discogsUrl: string | undefined;
-  libraryFolder: string | undefined;
-  /** Desktop only: revealing a path needs the shell. Hidden in the browser. */
-  canRevealFolder?: boolean;
 }>();
 
-const emit = defineEmits<{ primary: []; openDiscogs: []; openLibrary: []; close: [] }>();
+const emit = defineEmits<{ primary: []; openDiscogs: []; close: [] }>();
 
 const menuItems = computed<MenuItem[]>(() =>
   props.menu.map(({ key, label, icon, danger }) => {
@@ -71,24 +68,9 @@ const choose = (key: string) => {
       </p>
       <div class="title-row">
         <h1 id="release-title" class="title">{{ view.release.title }}</h1>
-        <span v-if="discogsUrl || (libraryFolder && canRevealFolder)" class="title-links">
-          <button
-            v-if="discogsUrl"
-            type="button"
-            class="title-link"
-            aria-label="Open on Discogs"
-            @click="emit('openDiscogs')"
-          >
+        <span v-if="discogsUrl" class="title-links">
+          <button type="button" class="title-link" aria-label="Open on Discogs" @click="emit('openDiscogs')">
             <UiIcon name="album" size="sm" />
-          </button>
-          <button
-            v-if="libraryFolder && canRevealFolder"
-            type="button"
-            class="title-link"
-            aria-label="Show album folder"
-            @click="emit('openLibrary')"
-          >
-            <UiIcon name="folder" size="sm" />
           </button>
         </span>
       </div>

@@ -6,9 +6,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
-import { commands, downloadTextFile, inShell, pickSavePath, type ReportFileDto } from "@/shared/ipc";
+import { commands, type ReportFileDto } from "@/shared/ipc";
 import { failureToast } from "@/shared/failure-toast";
 import { notify } from "@/shared/notify";
+import { REPORTS_TOAST, saveReport } from "@/shared/save-report";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
@@ -23,8 +24,6 @@ const reports = useQuery({
 const maintenanceReports = computed((): ReportFileDto[] =>
   (reports.data.value ?? []).filter((report) => report.kind === "maintenance"),
 );
-
-const REPORTS_TOAST = "library-reports";
 
 const clear = useMutation({
   mutationFn: () => commands.clearLibraryReports(),
@@ -48,32 +47,9 @@ const clearAll = () => {
 const saving = ref<string>();
 
 const saveOne = async (report: ReportFileDto, format: "md" | "json") => {
-  notify.dismiss(REPORTS_TOAST);
   saving.value = `${report.id}-${format}`;
-  const extension = format === "md" ? "md" : "json";
-  const filename = `${report.id}.${extension}`;
-  try {
-    if (!inShell()) {
-      const text = await commands.readLibraryReport(report.id, format);
-      const mime = format === "md" ? "text/markdown;charset=utf-8" : "application/json;charset=utf-8";
-      downloadTextFile(filename, text, mime);
-      notify.success("Report downloaded", { key: REPORTS_TOAST, description: filename });
-      return;
-    }
-    const destination = await pickSavePath(
-      format === "md" ? "Save the report as Markdown" : "Save the report as JSON",
-      filename,
-    );
-    if (destination === undefined) {
-      return;
-    }
-    const path = await commands.saveReportCopy(report.id, format, destination);
-    notify.success("Report saved", { key: REPORTS_TOAST, description: path });
-  } catch (error) {
-    notify.failure("Could not save the report", error, { key: REPORTS_TOAST });
-  } finally {
-    saving.value = undefined;
-  }
+  await saveReport(report.id, format);
+  saving.value = undefined;
 };
 
 const when = (at: number | null): string =>
