@@ -137,8 +137,9 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: "Is there a command palette?",
     paragraphs: [
       "Press ⌘K from anywhere to open the command palette, then type to jump straight to a release or any page in the app.",
+      "Press F8 to move to the newest notification. Escape dismisses it and takes you back to where you were.",
     ],
-    keywords: "command palette keyboard shortcut cmd k jump",
+    keywords: "command palette keyboard shortcut cmd k jump f8 notification toast",
   },
 
   // Legal & safety

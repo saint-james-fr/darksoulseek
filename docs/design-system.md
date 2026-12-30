@@ -137,7 +137,7 @@ action and overflow menu sit at the hero's top right; the hunt tile leads the me
 row actions reveal on hover or keyboard focus. The row is the action; a button that only repeats the row's
 destination is not shipped. `Cancel downloads` takes the primary's place without its accent fill, and the hunt tile
 is gone once nothing is missing. After **Skip**, a status line under the hero (`Skipped.` and an `Undo` button, which takes
-the focus) offers the way back until the page is left; there is no toast. *Missing* on this page always means wanted, not filed and not already downloading;
+the focus) offers the way back until the page is left; it is an offer, not a result, so it is not a toast. *Missing* on this page always means wanted, not filed and not already downloading;
 a running download is named beside the count.
 
 `Settings` and `Auto` use the same frame with grouped native surfaces instead of floating cards; `Manual search`
@@ -148,6 +148,34 @@ after a short pause (and on leaving the page); there is no Save button.
 right-aligned, and stays there when it drops under its label. The sign-in
 and account cards are the exception: one button, as wide as the fields. In a list, a row's verb is a default button; the filled
 accent is for the one action the page is about. Status dots are one size, `--space-md` (8px).
+
+### Feedback
+
+`notify` (`web/src/shared/notify.ts`) is the one way to raise a toast. A toast says how an action ended; it never
+carries what the user must correct or what is still going on, because it leaves.
+
+| Situation | Use |
+| --- | --- |
+| The result is not visible where the user clicked: the row leaves, the page changes, a file or a background effect, an explicit Save or Connect | success toast |
+| An action failed and there is no field to blame | error toast: the title is the action and the record, the description is the reason |
+| A bulk run was partly refused | one warning toast: "2 of 3 hunts stopped", the first refusal and "and N more"; refused rows stay ticked |
+| A switch, a select or an autosave succeeded: the state already changed on screen | nothing |
+| An invalid field, a form that cannot be submitted | inline, on the field |
+| A page or a panel could not load | `UiLoadError` or an empty state |
+| Work is running, a condition is ongoing | inline |
+
+- **Words:** a success is what happened ("3 hunts stopped"), a failure starts with "Could not". No "Success!", no
+  "Error:", no full stop on a title.
+- **Time:** success 4 s, info 5 s, warning 8 s; an error stays until it is dismissed or the action is tried again. With
+  an action, at least 10 s. The countdown holds under the pointer, with the focus inside, and while the window is
+  hidden.
+- **Keys:** the successes of one row verb share a key, so ten clicks are one toast. A failure's key names the record
+  (`library-hunt:12`); trying again dismisses it.
+- **Place:** the bottom of the main column on its starting edge, above the transfer strip and the selection bar, because
+  every verb is on the trailing edge. On a phone, under the top bar. Three at most; the oldest one that would leave by
+  itself goes first.
+- **Raise it from the mutation's own `onSuccess` / `onError`**, not from the callbacks of `mutate(…)`: those are lost
+  when the user leaves the page.
 
 ### Narrow layout
 
@@ -378,7 +406,7 @@ coarse-pointer overrides (32/36px controls on touch screens) are replaced by `--
 | `--layer-raised` †       | 1                           | Sticky headers inside a list            | literal                           |
 | `--layer-popover` †      | 50                          | Popovers and menus                      | literal                           |
 | `--layer-sheet` †        | 60                          | Sheets and their scrim                  | literal                           |
-| `--layer-toast` †        | 70                          | Toasts, above everything                | literal                           |
+| `--z-toast`              | 60                          | Toasts, above every other layer         | literal                           |
 
 Elevation shadows start with a 0.5px hairline ring, which gives macOS edges without a visible border. Their soft
 spread is several times darker in dark mode (24% against 6% for `--shadow-sm`), since shadows read less against
@@ -441,6 +469,8 @@ were moved up from the later list when the doc was approved.
 | `Switch`           | A setting that applies at once                                                                      | `modelValue`, `label`, `disabled`                                                                                                                                                              | Native checkbox with `role="switch"`                                                                                                                    | settings checkboxes                                                                                    |
 | `Select`           | Choose one from many: facet filters, sort, quality floor (moved up from M2 for the library filters) | `options` (`value`, `label`), `modelValue`, `label`, `hideLabel`, `size`                                                                                                                       | Native `<select>` with `<label>`                                                                                                                        | `select`, `SortSelect`                                                                                 |
 | `VisuallyHidden`   | Text for screen readers only                                                                        | default slot                                                                                                                                                                                   | Clipped off screen, still in the accessibility tree; used by `hideLabel`                                                                                | `.visually-hidden`                                                                                     |
+| `Toast`            | How an action ended; raised with `notify`, never mounted by a feature                               | `tone` (`success`·`error`·`warning`·`info`), `title`, `description`, `actionLabel`, `pending`                                                                                                    | An error is `role="alert"`, the others are named groups added to the host's polite list; the tone colours the icon only; a description taller than six lines scrolls | `ToastHost` |
+| `ToastHost`        | The one stack of toasts, mounted in `App.vue`                                                       | none                                                                                                                                                                                            | `role="region"` named Notifications, always mounted; F8 focuses the newest, Escape inside dismisses it and gives the focus back                          | `ToastHost` |
 | `MenuButton`       | A row's `…` actions: teleported popover, bottom sheet under `max-shell`                              | `label`, `items` (`key`, `label`, `icon`, `danger`, `disabled`), `select`                                                                                                                        | `role="menu"`, focus first item, Escape returns focus, Tab closes, repositions on resize, closes on scroll                                                                           | `.menu`, `.menu-item`                                                                                  |
 
 ### Later, with the milestone that first needs them
@@ -449,7 +479,6 @@ were moved up from the later list when the doc was approved.
 | ----------------- | ---------------------------------------- | ------------------ | --------------------------------------------------- |
 | `Sheet`           | Modal dialog on a scrim (`<dialog>`)     | M2 (resolution)    | `.modal-backdrop`, `.modal-sheet`, `.confirm-sheet` |
 | `Popover`         | Anchored floating panel (the row menu is the first use) | M2 (search editor) | `.search-editor-popover`, `.command-list`           |
-| `Toast`           | Transient confirmation                   | M3                 | `ToastHost`                                         |
 | `SelectionBar`    | Floating bar for bulk actions            | M4                 | `.selection-bar`                                    |
 | `CommandPalette`  | ⌘K palette (composes `Sheet` and `Menu`) | M5                 | `CommandPalette`                                    |
 

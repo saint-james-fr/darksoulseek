@@ -4,10 +4,12 @@ import { afterEach } from "vitest";
 import { resetListMemory } from "@/app/list-memory";
 import { stopNoticeBridges } from "@/app/testing-bridges";
 import { clearMocks } from "@/shared/ipc/testing";
+import { resetToasts } from "@/shared/ui/toast-store";
 
 afterEach(() => {
   cleanup();
   stopNoticeBridges();
   clearMocks();
   resetListMemory();
+  resetToasts();
 });
