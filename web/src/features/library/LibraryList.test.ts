@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
+import { mockApp, onboarded, page, renderApp, row, toastRegion } from "@/app/testing";
 import { events, type ListRequest } from "@/shared/ipc";
 
 /** The list's rows, each read by its named cells rather than by position. One cell's text is empty when the row
@@ -77,8 +77,76 @@ it("starts a sync from an empty collection", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
 
-  expect(await screen.findByText("Sync started. Releases appear here as they arrive.")).toBeTruthy();
+  const toast = await toastRegion().findByRole("group", { name: "Sync started" });
+  expect(toast.textContent).toContain("Releases appear here as they arrive.");
   expect(sync).toHaveBeenCalledWith({ full: false });
+});
+
+it("says why a sync did not start", async () => {
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () => page([]),
+    syncDiscogs: () => {
+      throw new Error("Discogs is not connected");
+    },
+  });
+  await renderApp("/library");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("Could not start the sync");
+  expect(alert.textContent).toContain("Discogs is not connected");
+});
+
+it.each([
+  ["Hunt", "not_hunted", "huntRelease", "Could not hunt Broadcast — Tender Buttons"],
+  ["Unskip", "nothing_wanted", "unskipRelease", "Could not unskip Broadcast — Tender Buttons"],
+] as const)(
+  "says why a row's %s was refused, until it is tried again",
+  async (verb, status, command, title) => {
+    let refuse = true;
+    mockApp({
+      getSettings: () => onboarded,
+      listReleases: () => page([row({ status, wanted: status === "nothing_wanted" ? 0 : 1 })]),
+      [command]: () => {
+        if (refuse) {
+          throw new Error("the store is busy");
+        }
+        return null;
+      },
+    });
+    await renderApp("/library");
+    await screen.findByRole("link", { name: /Tender Buttons/ });
+    const press = () =>
+      userEvent.click(
+        within(screen.getByRole("list", { name: "Collection" })).getByRole("button", { name: verb }),
+      );
+
+    await press();
+    const alert = await toastRegion().findByRole("alert");
+    expect(alert.textContent).toContain(title);
+    expect(alert.textContent).toContain("the store is busy");
+
+    refuse = false;
+    await press();
+    await waitFor(() => {
+      expect(toastRegion().queryByRole("alert")).toBeNull();
+    });
+  },
+);
+
+it("counts the selected hunts that started", async () => {
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () => page([row({ id: 1 }), row({ id: 2, title: "Haha Sound" })]),
+    huntSelected: () => 2,
+  });
+  await renderApp("/library");
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select every release on this page" }));
+  await userEvent.click(screen.getByRole("button", { name: "Hunt selected" }));
+
+  expect(await toastRegion().findByRole("group", { name: "2 hunts started" })).toBeTruthy();
 });
 
 it("refreshes when the backend announces a change", async () => {
@@ -155,7 +223,9 @@ it("acknowledges a download before it answers and puts the row back on a refusal
 
   refuse(new Error("nothing left to take"));
 
-  expect(await screen.findByText(/Could not download Broadcast — Haha Sound/)).toBeTruthy();
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("Could not download Broadcast — Haha Sound");
+  expect(alert.textContent).toContain("nothing left to take");
   expect(await screen.findByRole("button", { name: "Download" })).toBeTruthy();
 });
 

@@ -5,7 +5,9 @@ import { useRoute, useRouter } from "vue-router";
 
 import { isListName, rememberListQuery } from "@/app/list-memory";
 import { releaseKeys } from "@/app/queries";
-import { commands, type DecadeDto, errorMessage, type ReleaseRow as Row, type ScopeDto } from "@/shared/ipc";
+import { commands, type DecadeDto, type ReleaseRow as Row, type ScopeDto } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -326,7 +328,20 @@ const summaryLine = computed(() => {
     : cells.map((cell) => `${cell.value.toLocaleString()} ${cell.label.toLowerCase()}`).join(" · ");
 });
 
-const huntSelected = useMutation({ mutationFn: (ids: number[]) => commands.huntSelected(ids) });
+const huntSelected = useMutation({
+  mutationFn: (ids: number[]) => commands.huntSelected(ids),
+  onMutate: () => {
+    notify.dismiss("library-hunt-selected");
+  },
+  onSuccess: (started) => {
+    notify.success(`${started.toLocaleString()} ${started === 1 ? "hunt" : "hunts"} started`, {
+      key: "library-hunt-selected",
+    });
+  },
+  onError: (error) => {
+    notify.failure("Could not start the selected hunts", error, { key: "library-hunt-selected" });
+  },
+});
 
 /**
  * Selection (row checkboxes) is the model the reference app has and the rebuild was missing: "hunt these 40" is the
@@ -355,55 +370,57 @@ const startSelectedHunt = () => {
   );
 };
 
-watch(filters, () => {
-  huntSelected.reset();
-});
-
-const huntResult = computed(() => {
-  const started = huntSelected.data.value;
-  return started === undefined
-    ? undefined
-    : `Started ${String(started)} ${started === 1 ? "hunt" : "hunts"}.`;
-});
-
 /** The row's one action, sent as the command for its status. */
 const client = useQueryClient();
 const acting = ref<number | null>(null);
-const downloadError = ref<string | null>(null);
 
-// A refusal belongs to the list it happened on, not to the filters the user opens next.
-watch(filters, () => {
-  downloadError.value = null;
+const nameOf = (release: Row) => `${release.artist} — ${release.title}`;
+
+const refusal = (verb: "hunt" | "unskip" | "download") =>
+  failureToast((release: Row) => ({
+    key: `library-${verb}:${String(release.id)}`,
+    title: `Could not ${verb} ${nameOf(release)}`,
+  }));
+const downloadRefusal = refusal("download");
+
+const huntOne = useMutation({
+  mutationFn: (release: Row) => commands.huntRelease(release.id),
+  ...refusal("hunt"),
 });
-
-const huntOne = useMutation({ mutationFn: (id: number) => commands.huntRelease(id) });
-const unskipOne = useMutation({ mutationFn: (id: number) => commands.unskipRelease(id) });
-const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
+const unskipOne = useMutation({
+  mutationFn: (release: Row) => commands.unskipRelease(release.id),
+  ...refusal("unskip"),
+});
+const downloadOne = useMutation({
+  mutationFn: (release: Row) => commands.downloadBest(release.id),
+  // The row turns Downloading in this frame: the command commits that same state before it answers.
+  onMutate: (release) => ({
+    ...downloadRefusal.onMutate(release),
+    rows: queueOptimistically(client, release.id),
+  }),
+  onError: (error, release, sent) => {
+    // A refusal commits nothing: put the row back now, then refresh what else the store shows.
+    if (sent) {
+      rollBackRow(client, sent.rows, release.id);
+    }
+    void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+    downloadRefusal.onError(error, release, sent);
+  },
+});
 
 const act = (release: Row) => {
   switch (release.status) {
     case "not_hunted":
       acting.value = release.id;
-      huntOne.mutate(release.id, { onSettled: () => (acting.value = null) });
+      huntOne.mutate(release, { onSettled: () => (acting.value = null) });
       break;
-    case "candidates_found": {
-      downloadError.value = null;
-      // The row turns Downloading in this frame: the command commits that same state before it answers.
-      const snapshot = queueOptimistically(client, release.id);
-      downloadOne.mutate(release.id, {
-        onError: (error) => {
-          // A refusal commits nothing: put the row back now, then refresh what else the store shows.
-          rollBackRow(client, snapshot, release.id);
-          void client.invalidateQueries({ queryKey: releaseKeys.lists() });
-          downloadError.value = `Could not download ${release.artist} — ${release.title}: ${errorMessage(error)}`;
-        },
-      });
+    case "candidates_found":
+      downloadOne.mutate(release);
       break;
-    }
     // A skipped release is not hunted; Unskip is the "let's hunt" action.
     case "nothing_wanted":
       acting.value = release.id;
-      unskipOne.mutate(release.id, { onSettled: () => (acting.value = null) });
+      unskipOne.mutate(release, { onSettled: () => (acting.value = null) });
       break;
     // A row with no action is not clickable; nothing to send.
     case "hunting":
@@ -453,7 +470,13 @@ const emptyTitle = computed(() => {
     }
   }
 });
-const sync = useSettingsMutation(() => commands.syncDiscogs(false));
+const sync = useSettingsMutation(() => commands.syncDiscogs(false), {
+  toast: {
+    failed: "Could not start the sync",
+    done: "Sync started",
+    detail: "Releases appear here as they arrive.",
+  },
+});
 const emptyBody = computed(() => {
   switch (props.fixedScope) {
     case "collection":
@@ -486,7 +509,6 @@ const emptyBody = computed(() => {
       :description="libraryIsEmpty ? undefined : summaryLine"
     />
 
-    <p v-if="downloadError" role="alert">{{ downloadError }}</p>
     <UiSkeleton v-if="releases.isPending.value" shape="row" :lines="4" />
     <UiLoadError
       v-else-if="releases.isError.value && !releases.data.value"
@@ -499,11 +521,13 @@ const emptyBody = computed(() => {
       :title="emptyTitle"
       :body="emptyBody"
     >
-      <template v-if="fixedScope !== 'other'">
-        <p v-if="sync.isSuccess.value" role="status">Sync started. Releases appear here as they arrive.</p>
-        <UiButton v-else :busy="sync.isPending.value" @click="sync.mutate(undefined)">Sync now</UiButton>
-        <p v-if="sync.message()" role="alert">{{ sync.message() }}</p>
-      </template>
+      <UiButton
+        v-if="fixedScope !== 'other'"
+        :busy="sync.isPending.value"
+        :disabled="sync.isSuccess.value"
+        @click="sync.mutate(undefined)"
+        >Sync now</UiButton
+      >
     </UiEmptyState>
     <template v-else-if="page">
       <!-- Status tabs, above the filters: the axis a collector thinks in, each with the count it would show. -->
@@ -583,8 +607,6 @@ const emptyBody = computed(() => {
             >Hunt selected</UiButton
           >
         </UiSelectionBar>
-        <p v-if="huntResult" role="status">{{ huntResult }}</p>
-        <p v-if="huntSelected.error.value" role="alert">{{ errorMessage(huntSelected.error.value) }}</p>
 
         <div
           class="rows-head -mb-lg grid items-center border-b-[length:var(--border-hairline)] border-line py-xs text-callout text-fg-3"

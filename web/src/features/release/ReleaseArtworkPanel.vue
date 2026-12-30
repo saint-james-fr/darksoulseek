@@ -4,11 +4,12 @@ import { computed, ref, watch } from "vue";
 
 import {
   commands,
-  errorMessage,
   type ArtworkVariantDto,
   type CoverArtOutcomeDto,
   type ScanReleaseArtworkDto,
 } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
@@ -26,8 +27,6 @@ const { releaseId, scan, loading, refetching, error, discogsCoverUrl } = defineP
 const client = useQueryClient();
 const selected = ref<string | null>(null);
 const hovered = ref<string | null>(null);
-const outcomeNote = ref<string | null>(null);
-const actionError = ref<string | undefined>(undefined);
 
 const catalogUrl = computed(() => scan?.catalogCoverUrl ?? discogsCoverUrl ?? undefined);
 const hasDiscogs = computed(() => Boolean(catalogUrl.value));
@@ -93,67 +92,54 @@ const hoveredVariant = computed(() => variantById(hovered.value));
 /** Peek: hover wins; one on-disk image needs no empty frame. */
 const peekVariant = computed(() => hoveredVariant.value ?? soleVariant.value);
 
-const formatOutcome = (label: string, outcome: CoverArtOutcomeDto) => {
+const outcomeText = (outcome: CoverArtOutcomeDto) => {
   const parts: string[] = [];
   if (outcome.embedded > 0) {
-    const noun = outcome.embedded === 1 ? "file" : "files";
-    parts.push(`tags in ${String(outcome.embedded)} ${noun}`);
+    parts.push(`tags in ${outcome.embedded.toLocaleString()} ${outcome.embedded === 1 ? "file" : "files"}`);
   }
   if (outcome.written > 0) {
     parts.push("cover.jpg");
   }
-  return parts.length > 0 ? `${label} · ${parts.join(" · ")}` : label;
+  return parts.length > 0 ? `Updated ${parts.join(" and ")}.` : undefined;
 };
 
-const onApplied = async (label: string, outcome: CoverArtOutcomeDto) => {
-  outcomeNote.value = formatOutcome(label, outcome);
-  actionError.value = undefined;
+/** Both covers land in the same files, so both outcomes share one toast per release. */
+const refusal = failureToast<unknown>(() => ({
+  key: `release-cover:${String(releaseId)}`,
+  title: "Could not apply the cover",
+}));
+
+const onApplied = async (title: string, outcome: CoverArtOutcomeDto, key: string) => {
+  notify.success(title, { key, description: outcomeText(outcome) });
   await client.invalidateQueries({ queryKey: releaseArtworkKey(releaseId) });
 };
 
 const applyDiscogs = useMutation({
   mutationFn: () => commands.applyDiscogsCoverArt(releaseId),
-  onSuccess: (outcome) => {
-    void onApplied("Discogs cover applied", outcome);
-  },
-  onError: (failure) => {
-    actionError.value = errorMessage(failure);
-    outcomeNote.value = null;
+  ...refusal,
+  onSuccess: (outcome, _input, said) => {
+    void onApplied("Discogs cover applied", outcome, said.key);
   },
 });
 
 const applyOnDisk = useMutation({
   mutationFn: (fingerprint: string) => commands.applyOnDiskArtworkVariant(releaseId, fingerprint),
-  onSuccess: (outcome) => {
-    void onApplied("On-disk cover applied", outcome);
-  },
-  onError: (failure) => {
-    actionError.value = errorMessage(failure);
-    outcomeNote.value = null;
+  ...refusal,
+  onSuccess: (outcome, _fingerprint, said) => {
+    void onApplied("On-disk cover applied", outcome, said.key);
   },
 });
 
 const pickVariant = (fingerprint: string) => {
   selected.value = selected.value === fingerprint ? null : fingerprint;
-  outcomeNote.value = null;
-  actionError.value = undefined;
 };
 
 const busy = computed(() => applyDiscogs.isPending.value || applyOnDisk.isPending.value);
 
-const useDiscogs = () => {
-  outcomeNote.value = null;
-  actionError.value = undefined;
-  applyDiscogs.mutate();
-};
-
 const useSelected = () => {
-  if (!selected.value) {
-    return;
+  if (selected.value) {
+    applyOnDisk.mutate(selected.value);
   }
-  outcomeNote.value = null;
-  actionError.value = undefined;
-  applyOnDisk.mutate(selected.value);
 };
 
 const clearHover = () => {
@@ -292,7 +278,7 @@ const clearHover = () => {
           size="sm"
           :busy="applyDiscogs.isPending.value"
           :disabled="busy"
-          @click="useDiscogs"
+          @click="applyDiscogs.mutate()"
         >
           Use Discogs cover
         </UiButton>
@@ -309,9 +295,6 @@ const clearHover = () => {
         </UiButton>
       </div>
     </div>
-
-    <p v-if="actionError" role="alert">{{ actionError }}</p>
-    <p v-if="outcomeNote" class="outcome" role="status">{{ outcomeNote }}</p>
   </article>
 </template>
 
@@ -718,12 +701,6 @@ h2 {
   margin: 0;
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
-  color: var(--color-fg-2);
-}
-
-.outcome {
-  margin: 0;
-  font-size: var(--font-size-callout);
   color: var(--color-fg-2);
 }
 

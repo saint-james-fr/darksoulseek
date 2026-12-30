@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { createWebHashHistory } from "vue-router";
 
-import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
+import { mockApp, onboarded, page, renderApp, row, toastRegion } from "@/app/testing";
 import { events, type ReleaseView, type ScanReleaseArtworkDto, type TrackRow } from "@/shared/ipc";
 
 import { a2Pick, plannedView, trackCells, view } from "./release-page-fixtures";
@@ -129,6 +129,24 @@ it("hunts an unticked track from the tracklist (want + hunt)", async () => {
   const tracklist = await screen.findByRole("list", { name: "Tracklist" });
   await userEvent.click(within(tracklist).getByRole("button", { name: "Hunt" }));
   expect(huntTrack).toHaveBeenCalledWith({ releaseId: 7, position: "B1" });
+});
+
+it("names the track whose hunt was refused", async () => {
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => plannedView,
+    huntTrack: () => {
+      throw new Error("the store is busy");
+    },
+  });
+  await renderApp("/release/7");
+
+  const tracklist = await screen.findByRole("list", { name: "Tracklist" });
+  await userEvent.click(within(tracklist).getByRole("button", { name: "Hunt" }));
+
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("Could not hunt Interlude");
+  expect(alert.textContent).toContain("the store is busy");
 });
 
 it("says what a missing track's hunt and retry are doing, and offers Search now", async () => {

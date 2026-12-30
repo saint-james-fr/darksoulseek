@@ -2,15 +2,9 @@
 import { useMutation } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 
-import {
-  commands,
-  errorMessage,
-  type PickDto,
-  type ReleaseView,
-  type TrackPickDto,
-  type TrackRow,
-} from "@/shared/ipc";
+import { commands, type PickDto, type ReleaseView, type TrackPickDto, type TrackRow } from "@/shared/ipc";
 import { useQualityBands } from "@/app/queries";
+import { failureToast } from "@/shared/failure-toast";
 import QualityBadge from "@/shared/QualityBadge.vue";
 import { tierOfFile } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
@@ -125,8 +119,19 @@ const takeAnyway = (track: TrackRow) => {
   }
 };
 
+/** A refused row verb names its track. */
+const refusal = (verb: "search" | "hunt") =>
+  failureToast((position: string) => {
+    const track = view.tracks.find((candidate) => candidate.position === position);
+    return {
+      key: `track-${verb}:${String(view.release.id)}:${position}`,
+      title: `Could not ${verb === "hunt" ? "hunt" : "search for"} ${track?.title ?? position}`,
+    };
+  });
+
 const searchNow = useMutation({
   mutationFn: (position: string) => commands.searchTrackNow(view.release.id, position),
+  ...refusal("search"),
 });
 const searching = ref<string | null>(null);
 const search = (position: string) => {
@@ -140,6 +145,7 @@ const search = (position: string) => {
 
 const huntTrack = useMutation({
   mutationFn: (position: string) => commands.huntTrack(view.release.id, position),
+  ...refusal("hunt"),
 });
 const huntingTrack = ref<string | null>(null);
 const huntUnwanted = (position: string) => {
@@ -428,8 +434,6 @@ const chooseMenu = (track: TrackRow, key: string) => {
         </ul>
       </div>
     </template>
-    <p v-if="searchNow.error.value" role="alert">{{ errorMessage(searchNow.error.value) }}</p>
-    <p v-if="huntTrack.error.value" role="alert">{{ errorMessage(huntTrack.error.value) }}</p>
   </section>
 </template>
 

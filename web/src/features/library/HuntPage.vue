@@ -4,7 +4,7 @@ import { computed, ref, watch } from "vue";
 
 import { releaseKeys } from "@/app/queries";
 import { commands, errorMessage, type ListRequest, type ReleaseRow } from "@/shared/ipc";
-import { notify } from "@/shared/notify";
+import { failureToast } from "@/shared/failure-toast";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -127,15 +127,12 @@ const sendDownload = async (release: ReleaseRow) => {
   }
 };
 const label = (release: ReleaseRow) => `${release.artist} — ${release.title}`;
-const failureKey = (release: ReleaseRow) => `library-download:${String(release.id)}`;
 const downloadOne = useMutation({
   mutationFn: sendDownload,
-  onMutate: (release) => {
-    notify.dismiss(failureKey(release));
-  },
-  onError: (error, release) => {
-    notify.failure(`Could not download ${label(release)}`, error, { key: failureKey(release) });
-  },
+  ...failureToast((release: ReleaseRow) => ({
+    key: `library-download:${String(release.id)}`,
+    title: `Could not download ${label(release)}`,
+  })),
 });
 
 const selection = useSelection(
