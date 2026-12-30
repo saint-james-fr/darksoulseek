@@ -17,7 +17,10 @@ const { preferences } = defineProps<{ preferences: PreferencesDto }>();
 const save = useSettingsMutation(
   (patch: Partial<PreferencesDto>, cached) =>
     commands.savePreferences({ ...(cached?.preferences ?? preferences), ...patch }),
-  (settings, patch) => ({ ...settings, preferences: { ...settings.preferences, ...patch } }),
+  {
+    optimistic: (settings, patch) => ({ ...settings, preferences: { ...settings.preferences, ...patch } }),
+    toast: { failed: "Could not save the preference" },
+  },
 );
 
 const autoTransfer = computed({
@@ -62,8 +65,6 @@ const includeWantlist = computed({
         <UiSwitch v-model="includeWantlist" label="Always include the Discogs wantlist" hide-label />
       </UiSettingsRow>
     </UiSettingsGroup>
-
-    <p v-if="save.message()" role="alert">{{ save.message() }}</p>
   </section>
 </template>
 

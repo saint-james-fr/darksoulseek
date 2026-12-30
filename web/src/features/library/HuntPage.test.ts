@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 
 import { releaseKeys } from "@/app/queries";
 import { events, type LibraryPage } from "@/shared/ipc";
-import { mockApp, onboarded, page, renderApp, row } from "@/app/testing";
+import { mockApp, onboarded, page, renderApp, toastRegion, row } from "@/app/testing";
 
 it("lists the three hunt states", async () => {
   mockApp({
@@ -148,7 +148,9 @@ it("acknowledges a download before the command answers, and puts the row back wh
 
   fail(new Error("No source is holding that album any more."));
 
-  expect(await screen.findByText(/Could not download Broadcast — Tender Buttons/)).toBeTruthy();
+  const refusal = await toastRegion().findByRole("alert");
+  expect(refusal.textContent).toContain("Could not download Broadcast — Tender Buttons");
+  expect(refusal.textContent).toContain("No source is holding that album any more.");
   expect(await screen.findByRole("button", { name: "Download" })).toBeTruthy();
 });
 
@@ -218,6 +220,7 @@ it("downloads every ticked release from sources found", async () => {
   await waitFor(() => {
     expect(downloadBest.mock.calls).toEqual([[{ releaseId: 1 }], [{ releaseId: 2 }]]);
   });
+  expect(await toastRegion().findByText("2 downloads started")).toBeTruthy();
 });
 
 it("stops every ticked hunt, and forgets the ticks on another tab", async () => {

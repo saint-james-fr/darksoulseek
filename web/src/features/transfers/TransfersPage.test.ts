@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 
 import { transfersDetailsKey } from "@/app/queries";
-import { mockApp, onboarded, renderApp, row } from "@/app/testing";
+import { mockApp, onboarded, renderApp, toastRegion, row } from "@/app/testing";
 import type { ActiveTransferDto, ActiveTransferLineDto, CommandError } from "@/shared/ipc";
 
 /** How a refused command arrives: Tauri rejects with the serialized `CommandError`, not an `Error`. */
@@ -185,8 +185,9 @@ it("cancels every ticked file, and keeps the refused one ticked with the reason"
   expect(screen.getByRole("toolbar", { name: "Selection" }).textContent).toContain("2 selected");
   await userEvent.click(screen.getByRole("button", { name: "Cancel selected" }));
 
-  expect((await screen.findByRole("alert")).textContent).toContain("Cancel: 1 of 2 done.");
-  expect(screen.getByRole("alert").textContent).toContain("engine offline");
+  const outcome = await toastRegion().findByRole("group", { name: "1 of 2 downloads cancelled" });
+  expect(outcome.dataset.tone).toBe("warning");
+  expect(outcome.textContent).toContain("engine offline");
   expect(cancelled).toEqual([5]);
   expect(screen.getByRole("toolbar", { name: "Selection" }).textContent).toContain("1 selected");
 });
@@ -210,4 +211,18 @@ it("shows a partly ticked head, and locks every Cancel while a bulk cancel runs"
   for (const button of screen.getAllByRole("button", { name: /^Cancel/ })) {
     expect(button).toHaveProperty("disabled", true);
   }
+});
+
+it("names the file it could not cancel, and why", async () => {
+  mockApp({
+    listActiveTransfers: () => [line(5, downloadingTransfer)],
+    cancelTransfer: () => refuse("engine offline"),
+  });
+  await renderApp("/transfers");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+
+  const refusal = await screen.findByRole("alert");
+  expect(refusal.textContent).toMatch(/Could not cancel .+ 2/);
+  expect(refusal.textContent).toContain("engine offline");
 });

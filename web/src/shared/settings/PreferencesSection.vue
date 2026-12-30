@@ -21,7 +21,10 @@ const floorOptions: SelectOption<string>[] = [{ value: "", label: "No minimum" }
 const save = useSettingsMutation(
   (patch: Partial<PreferencesDto>, cached) =>
     commands.savePreferences({ ...(cached?.preferences ?? preferences), ...patch }),
-  (settings, patch) => ({ ...settings, preferences: { ...settings.preferences, ...patch } }),
+  {
+    optimistic: (settings, patch) => ({ ...settings, preferences: { ...settings.preferences, ...patch } }),
+    toast: { failed: "Could not save the preference" },
+  },
 );
 
 const change = (patch: Partial<PreferencesDto>) => {
@@ -134,8 +137,6 @@ const autoTransfer = computed({
         <UiSwitch v-model="autoTransfer" label="Download the best match automatically" hide-label />
       </UiSettingsRow>
     </UiSettingsGroup>
-
-    <p v-if="save.message()" role="alert">{{ save.message() }}</p>
   </section>
 </template>
 

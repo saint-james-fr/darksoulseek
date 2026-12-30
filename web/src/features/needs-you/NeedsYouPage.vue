@@ -4,7 +4,9 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import { needsYouQuery } from "@/app/queries";
-import { commands, errorMessage } from "@/shared/ipc";
+import type { BulkWords } from "@/shared/bulk-outcome";
+import { commands } from "@/shared/ipc";
+import { notify } from "@/shared/notify";
 import { compareReleaseRows, parseSortParam, sortOptionsForFields } from "@/shared/release-sort";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
@@ -96,6 +98,19 @@ const libraryIsEmpty = computed(() => view.value !== undefined && view.value.row
 /** The "No source" lane's actions: retry the release, pause its hunt, or never hunt it. */
 type Command = "hunt" | "stop" | "skip";
 const COMMAND_LABEL: Record<Command, string> = { hunt: "Hunt again", stop: "Stop", skip: "Skip" };
+/** A row that was acted on leaves the lane, so the toast is the only thing left to say what happened to it. */
+const DONE: Record<Command, BulkWords & { title: string; failed: string }> = {
+  hunt: {
+    one: "release",
+    many: "releases",
+    done: "hunting again",
+    title: "Hunting again",
+    failed: "hunt again for",
+  },
+  stop: { one: "hunt", many: "hunts", done: "stopped", title: "Hunt stopped", failed: "stop the hunt for" },
+  skip: { one: "release", many: "releases", done: "skipped", title: "Release skipped", failed: "skip" },
+};
+const nameOf = (row: LaneRow) => `${row.artist} — ${row.title}`;
 const send = async (row: LaneRow, command: Command) => {
   switch (command) {
     case "hunt":
@@ -117,14 +132,15 @@ const send = async (row: LaneRow, command: Command) => {
 };
 
 const acting = ref<number | null>(null);
-const actError = ref<string | null>(null);
 const act = async (row: LaneRow, command: Command) => {
+  const failure = `needs-you-${command}:${String(row.release)}`;
   acting.value = row.release;
-  actError.value = null;
+  notify.dismiss(failure);
   try {
     await send(row, command);
+    notify.success(DONE[command].title, { description: nameOf(row), key: `needs-you-${command}` });
   } catch (error) {
-    actError.value = errorMessage(error);
+    notify.failure(`Could not ${DONE[command].failed} ${nameOf(row)}`, error, { key: failure });
   } finally {
     acting.value = null;
   }
@@ -136,7 +152,7 @@ const selection = useSelection(
   () => (selectable.value ? shown.value.map((row) => row.release) : []),
   () => current.value,
 );
-const bulk = useBulkAction({ drop: selection.drop, scope: () => current.value });
+const bulk = useBulkAction({ drop: selection.drop });
 
 const sendSelected = (command: Command) => {
   const picked = shown.value.filter((row) => selection.has(row.release));
@@ -151,9 +167,10 @@ const sendSelected = (command: Command) => {
   }
   void bulk.run(
     COMMAND_LABEL[command],
+    DONE[command],
     picked.map((row) => ({
       keys: [row.release],
-      label: `${row.artist} — ${row.title}`,
+      label: nameOf(row),
       send: () => send(row, command),
     })),
   );
@@ -208,8 +225,6 @@ const rowGrid = computed(() =>
         <UiSortControl v-model="order" class="order" label="Sort by" :options="ORDER_OPTIONS" />
       </UiFilterRow>
 
-      <p v-if="actError" role="alert">{{ actError }}</p>
-      <p v-if="bulk.outcome.value" :role="bulk.outcome.value.tone">{{ bulk.outcome.value.text }}</p>
       <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
         <UiButton
           variant="primary"

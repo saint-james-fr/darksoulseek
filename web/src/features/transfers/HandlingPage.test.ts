@@ -2,7 +2,7 @@ import { screen } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { mockApp, renderApp } from "@/app/testing";
+import { mockApp, renderApp, toastRegion } from "@/app/testing";
 
 it("lists what the app is retrying, with the attempt and the next try", async () => {
   const now = Date.now();
@@ -54,7 +54,41 @@ it("retries a release once, however many of its tracks are ticked", async () => 
   await userEvent.click(await screen.findByRole("checkbox", { name: "Select every row" }));
   await userEvent.click(screen.getByRole("button", { name: "Try selected now" }));
 
-  expect((await screen.findByRole("status")).textContent).toContain("Try now: 1 done.");
+  expect(await toastRegion().findByText("1 retry started")).toBeTruthy();
   expect(retryRelease).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("toolbar", { name: "Selection" })).toBeNull();
+});
+
+it("says which retry was refused and why, and takes that back when the user tries again", async () => {
+  let offline = true;
+  mockApp({
+    getHandling: () => [
+      {
+        release: 7,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        thumbUrl: null,
+        track: "A1",
+        attempts: 2,
+        nextTryAt: null,
+      },
+    ],
+    retryRelease: () => {
+      if (offline) {
+        throw new Error("engine offline");
+      }
+      return null;
+    },
+  });
+  await renderApp("/handling");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Try now" }));
+  const refusal = await screen.findByRole("alert");
+  expect(refusal.textContent).toContain("Could not retry Broadcast — Tender Buttons");
+  expect(refusal.textContent).toContain("engine offline");
+
+  offline = false;
+  await userEvent.click(screen.getByRole("button", { name: "Try now" }));
+  expect(await toastRegion().findByText("Retry started")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

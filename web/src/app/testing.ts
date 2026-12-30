@@ -1,5 +1,5 @@
 import { VueQueryPlugin } from "@tanstack/vue-query";
-import { render } from "@testing-library/vue";
+import { render, screen, within } from "@testing-library/vue";
 import { createMemoryHistory, type RouterHistory } from "vue-router";
 
 import type {
@@ -34,6 +34,9 @@ export const renderApp = async (path: string, history: RouterHistory = createMem
   render(App, { global: { plugins: [[VueQueryPlugin, { queryClient }], router] } });
   return { router, queryClient };
 };
+
+/** Where `notify` shows what it is told, so a test cannot take a line in the page for a toast. */
+export const toastRegion = () => within(screen.getByRole("region", { name: "Notifications" }));
 
 export const TIER_ORDER = [...TIERS];
 
