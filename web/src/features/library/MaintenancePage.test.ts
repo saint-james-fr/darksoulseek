@@ -368,6 +368,50 @@ it("says why a tracklist could not be checked or refreshed", async () => {
   expect(await refusal()).toContain("Could not refresh the tracklist of AlbumDiscogs is busy");
 });
 
+it("says why an orphan folder was not adopted, then confirms it", async () => {
+  let works = false;
+  await scanned({
+    libraryMaintenance: () => ({
+      ...maintenance(),
+      health: {
+        ...health(),
+        orphanFolders: [
+          { folder: "/lib/Broadcast - Haha Sound", paths: ["/lib/Broadcast - Haha Sound/1.flac"] },
+        ],
+      },
+    }),
+    searchDiscogs: () => [
+      {
+        discogs: 2001,
+        artist: "Broadcast",
+        title: "Haha Sound",
+        year: 2003,
+        label: null,
+        format: null,
+        catalogNumber: null,
+        thumbUrl: null,
+      },
+    ],
+    adoptOrphanFolder: () => {
+      if (!works) {
+        throw new Error("the folder is empty");
+      }
+      return { release: 7 } as never;
+    },
+  });
+  await openLane(/Orphan/);
+  await userEvent.click(await screen.findByRole("button", { name: "Map to Discogs" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Haha Sound/ }));
+
+  await userEvent.click(screen.getByRole("button", { name: "Adopt folder" }));
+  expect(await refusal()).toContain("Could not adopt Broadcast - Haha Soundthe folder is empty");
+
+  works = true;
+  await userEvent.click(screen.getByRole("button", { name: "Adopt folder" }));
+  expect(await toastRegion().findByRole("group", { name: "Folder adopted" })).toBeTruthy();
+  expect(toastRegion().queryByRole("alert")).toBeNull();
+});
+
 it("reports what dropping duplicate copies did", async () => {
   let works = false;
   await scanned({
