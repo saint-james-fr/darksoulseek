@@ -7,7 +7,6 @@ import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
 import { appInfoQuery, updateCheckQuery } from "@/app/queries";
-import type { UpdateActionDto, UpdateCheckDto } from "@/shared/ipc";
 import { openInBrowser } from "@/shared/ipc/native";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -23,44 +22,6 @@ const info = useQuery(appInfoQuery);
 const build = computed(() => info.data.value?.version);
 const update = useQuery(updateCheckQuery);
 const updateStatus = computed(() => update.data.value ?? null);
-
-const openUpdate = async (check: UpdateCheckDto) => {
-  const action = check.action;
-  if (action === null) {
-    if (check.notesUrl) {
-      await openInBrowser(check.notesUrl);
-    }
-    return;
-  }
-  switch (action.kind) {
-    case "open_url":
-      await openInBrowser(action.url);
-      break;
-    case "show_pull":
-      await navigator.clipboard.writeText(`${action.image}\n${action.compose_hint}`);
-      break;
-    default: {
-      const _exhaustive: never = action;
-      return _exhaustive;
-    }
-  }
-};
-
-const primaryLabel = (action: UpdateActionDto | null, latest: string | null): string => {
-  if (action === null) {
-    return "Open release notes";
-  }
-  switch (action.kind) {
-    case "open_url":
-      return latest === null ? "Download update" : `Download ${latest}`;
-    case "show_pull":
-      return "Copy image and pull commands";
-    default: {
-      const _exhaustive: never = action;
-      return _exhaustive;
-    }
-  }
-};
 
 const selectedCategory = ref<FaqCategory>("all");
 const searchText = ref("");
@@ -192,19 +153,23 @@ const filteredEntries = computed(() => {
       <template v-else-if="updateStatus?.status === 'available'">
         <p class="update-status" data-status="available">{{ updateStatus.latest }} is available</p>
         <p v-if="updateStatus.action?.kind === 'show_pull'" class="update-detail">
-          {{ updateStatus.action.image }}
+          Run <code>{{ updateStatus.action.compose_hint }}</code> to get {{ updateStatus.action.image }}
         </p>
         <p v-else class="update-detail">
           macOS or Windows may ask you to allow this build again. Your library and sign-in stay.
         </p>
-        <UiButton size="sm" @click="updateStatus && openUpdate(updateStatus)">
-          {{ primaryLabel(updateStatus.action, updateStatus.latest) }}
+        <UiButton
+          v-if="updateStatus.action?.kind === 'open_url'"
+          size="sm"
+          @click="void openInBrowser(updateStatus.action.url)"
+        >
+          Download {{ updateStatus.latest }}
         </UiButton>
         <UiButton
           v-if="updateStatus.notesUrl"
           size="sm"
           variant="plain"
-          @click="updateStatus.notesUrl && openInBrowser(updateStatus.notesUrl)"
+          @click="void openInBrowser(updateStatus.notesUrl)"
         >
           Release notes
         </UiButton>
@@ -265,6 +230,10 @@ const filteredEntries = computed(() => {
   color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   line-height: var(--line-height-callout);
+}
+
+.update-detail code {
+  user-select: all;
 }
 
 .update-status[data-status="available"] {

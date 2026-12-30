@@ -18,6 +18,7 @@ import { ensureMaintenanceOpListener } from "@/features/library/maintenance-op-s
 import { listLink } from "./list-memory";
 import { appInfoQuery, handlingQuery, needsYouQuery, railCountsQuery } from "./queries";
 import TransferDock from "./TransferDock.vue";
+import UpdateButton from "./UpdateButton.vue";
 import { useShellDrawer } from "./use-shell-drawer";
 
 ensureMaintenanceOpListener();
@@ -274,6 +275,7 @@ onBeforeUnmount(() => {
         @click="void openDrawer()"
       />
       <span class="topbar-title" data-tauri-drag-region>{{ section }}</span>
+      <UpdateButton />
       <UiIconButton icon="search" label="Search releases and tracks" @click="openSearch" />
     </header>
     <div v-if="navOpen" class="nav-scrim" aria-hidden="true" @click="closeNav" />
@@ -290,6 +292,7 @@ onBeforeUnmount(() => {
           <img class="brand-logo" src="/logo.png" alt="" width="28" height="28" />
           <span class="brand-name">darksoulseek</span>
         </RouterLink>
+        <UpdateButton class="rail-update" />
         <UiIconButton class="rail-close" icon="x" label="Close navigation" @click="closeNav" />
       </div>
       <p v-if="devBadge" class="dev-badge" :data-live="devBadge.live" :title="devBadge.title">
@@ -375,6 +378,12 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
+}
+
+/* Level with the brand, whose margins make the row. */
+.rail-update {
+  margin-block: var(--space-sm) var(--space-2xs);
+  margin-inline-start: auto;
 }
 
 .rail-close {
@@ -573,6 +582,11 @@ onBeforeUnmount(() => {
     transition:
       transform var(--duration-normal) var(--ease-drawer),
       visibility 0s;
+  }
+
+  /* The top bar carries the update mark here. */
+  .rail-update {
+    display: none;
   }
 
   /* Search, close and every destination are finger-sized in the drawer. */

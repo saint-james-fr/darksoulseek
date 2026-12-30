@@ -5,6 +5,8 @@ export const ICON_PATHS = {
   library: ["M4 4v16", "M8 8v12", "M12 6v14", "M16 6l4 14"],
   clock: [CIRCLE, "M12 6v6l4 2"],
   download: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M7 10l5 5 5-5", "M12 15V3"],
+  // A newer version of the app. Not `download`, which means a transfer here.
+  "arrow-up-circle": [CIRCLE, "M16 12l-4-4-4 4", "M12 16V8"],
   alert: [CIRCLE, "M12 8v4", "M12 16h.01"],
   activity: ["M22 12h-4l-3 9L9 3l-3 9H2"],
   sliders: [

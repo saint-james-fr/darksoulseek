@@ -61,7 +61,6 @@ export type {
   TrackPickDto,
   TrackRow,
   TransferStateDto,
-  UpdateActionDto,
   UpdateCheckDto,
 } from "./bindings";
 export { downloadTextFile, openInBrowser, pickFolder, pickSavePath, revealInFileManager } from "./native";
