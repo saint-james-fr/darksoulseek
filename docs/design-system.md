@@ -175,7 +175,8 @@ carries what the user must correct or what is still going on, because it leaves.
   every verb is on the trailing edge. On a phone, under the top bar. Three at most; the oldest one that would leave by
   itself goes first.
 - **Raise it from the mutation's own `onSuccess` / `onError`**, not from the callbacks of `mutate(…)`: those are lost
-  when the user leaves the page.
+  when the user leaves the page. `failureToast` (`web/src/shared/failure-toast.ts`) is the failure half, spread into
+  `useMutation`; `reportBulk` is the summary of a run over many rows.
 
 ### Narrow layout
 

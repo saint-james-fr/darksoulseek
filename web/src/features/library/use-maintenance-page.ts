@@ -86,12 +86,16 @@ export const useMaintenancePage = () => {
   const queryClient = useQueryClient();
   const scope = ref<number | null>(releaseFromRoute(route.query));
 
+  /** A stopped scan hands back the session before it, so the data alone cannot tell the two apart. */
+  let scanStopped = false;
+
   const maintenance = useQuery({
     queryKey: computed(() => ["library-maintenance", scope.value] as const),
     queryFn: async () => {
       const key = ["library-maintenance", scope.value] as const;
       const previous = queryClient.getQueryData<MaintenanceDto>(key);
       const next = await commands.libraryMaintenance(scope.value);
+      scanStopped = next.canceled;
       if (next.canceled && previous !== undefined) {
         return previous;
       }
@@ -147,7 +151,7 @@ export const useMaintenancePage = () => {
       if (action !== undefined) {
         if (scan.error) {
           notify.failure("The library scan could not run", scan.error, { key, action });
-        } else if (scan.data?.canceled !== true) {
+        } else if (!scanStopped) {
           notify.success("Library scan finished", { key, action });
         }
       }

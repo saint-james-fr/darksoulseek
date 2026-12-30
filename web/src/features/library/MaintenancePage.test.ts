@@ -491,6 +491,32 @@ it("tells a scan that ends behind another page, and leads back", async () => {
   });
 });
 
+it("does not call a stopped scan finished", async () => {
+  let finish: (value: ReturnType<typeof maintenance>) => void = () => undefined;
+  let scans = 0;
+  const { router } = await scanned({
+    libraryMaintenance: () => {
+      scans += 1;
+      return scans === 1
+        ? maintenance()
+        : new Promise<ReturnType<typeof maintenance>>((resolve) => {
+            finish = resolve;
+          });
+    },
+    cancelCleanup: () => undefined,
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  await router.push("/needs-you");
+  finish({ ...maintenance(), canceled: true });
+  await router.push("/library/maintenance");
+  await waitFor(() => {
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  expect(toastRegion().queryByText("Library scan finished")).toBeNull();
+});
+
 it("says what a bulk apply changed and what it could not", async () => {
   await scanned({
     libraryMaintenance: () => ({ ...maintenance(), tagChanges: 1, deletions: 2 }),
