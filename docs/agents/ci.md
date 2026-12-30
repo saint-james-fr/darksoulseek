@@ -56,6 +56,16 @@ Keep a release fast and dependable:
 - **The nightly rehearsal is also the only check that builds the desktop bundle.** If it is red, do not tag.
 - **One failed job**: `gh run rerun <run-id> --failed`. The app and the image wait until every build passes.
 
+### Release day
+
+1. **Native arm64 build (optional, maintainer's Mac).** Cross-compiling the arm64 desktop on an Intel runner takes over an
+   hour. The repo is public, so never leave a self-hosted runner up: start a one-job runner (`release-mac-runner`, a script on
+   that Mac) in the background **before** pushing the tag. It sets the repo variable `MACOS_ARM64_RUNNER`, which
+   `release.yml` reads, and removes it on exit. Afterwards, check that no run still waits for the `release-mac` label.
+2. **Bring `main` to the released commit, without a merge commit:** `git push origin origin/develop:main` (fast-forward; an
+   admin bypasses the branch ruleset). A release PR would be rebased, get new SHAs, and make `main` diverge.
+3. **Tag that commit** `v<VERSION>` and push the tag.
+
 The desktop pipeline mirrors local release day:
 
 ```bash
