@@ -579,3 +579,27 @@ fn a_quiet_search_stops_before_the_whole_window() {
         "the search was stopped, and its answers read after it settled"
     );
 }
+
+#[test]
+fn a_folder_filed_under_the_credited_name_downloads() {
+    let mut w = World::new();
+    w.slskd().add_peer(
+        FakePeer::new("credited")
+            .sharing("Music\\BlueBoy - 1997 - Sandman\\01 Sandman.flac")
+            .sharing("Music\\BlueBoy - 1997 - Sandman\\02 The G Track.flac"),
+    );
+    // Discogs names the artist "Blue Boy"; this pressing credits "BlueBoy", which is what Soulseek is asked for.
+    let discogs = release_tracks(
+        3002,
+        "Blue Boy - Sandman",
+        &[("A", "Sandman"), ("B", "The G Track")],
+    );
+    w.discogs().add(&discogs);
+    let link = domain::lookup::CatalogLink::release(discogs.fetched).credited_to("BlueBoy");
+
+    let found = w.lookup_linked("BlueBoy Sandman", LookupMode::Release, Some(&link));
+    let id = w.download_suggestion(&found.suggestions[0], None);
+    w.run_until_idle();
+
+    assert_eq!(w.view(id).summary.rollup.filed, 2);
+}
