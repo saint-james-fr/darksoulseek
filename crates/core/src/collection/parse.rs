@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use domain::search::without_discogs_numbers;
 use domain::{
     Catalog, DiscogsId, DiscogsMatch, FetchedRelease, FetchedTrack, ListedRelease, Position, Scope,
     Timestamp,
@@ -249,6 +250,26 @@ fn duration(text: &str) -> Option<Duration> {
         .then(|| Duration::from_secs(seconds))
 }
 
+/// The artist half of a search row without the marks Discogs adds: `"BlueBoy*"` is a variation of an artist's name,
+/// `"Face (4)"` one of several artists who share it. No peer files a folder under either mark, and Soulseek answers
+/// nothing when asked for one.
+fn search_artist(credit: &str) -> String {
+    without_discogs_numbers(credit)
+        .split_whitespace()
+        .map(|word| {
+            let (name, comma) = word
+                .strip_suffix(',')
+                .map_or((word, ""), |name| (name, ","));
+            match name.strip_suffix('*') {
+                Some(unmarked) if !unmarked.is_empty() => format!("{unmarked}{comma}"),
+                Some(_) | None => word.to_owned(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(" ,", ",")
+}
+
 /// A search row as the manual search page shows it. Discogs sends `"Artist - Title"`, so a spaced dash splits it;
 /// a title with no dash is kept whole and the artist stays empty rather than being invented.
 pub(super) fn search_match(row: SearchResult) -> DiscogsMatch {
@@ -260,7 +281,7 @@ pub(super) fn search_match(row: SearchResult) -> DiscogsMatch {
         });
     DiscogsMatch {
         discogs: DiscogsId(row.id),
-        artist: artist.to_owned(),
+        artist: search_artist(artist),
         title: title.to_owned(),
         year: row.year.trim().parse().ok(),
         label: joined(row.label),
@@ -430,6 +451,30 @@ mod tests {
         ];
         for (artists, expected) in cases {
             assert_eq!(artist_line(&artists), expected);
+        }
+    }
+
+    #[test]
+    fn a_search_hit_loses_the_marks_discogs_adds_to_an_artist() {
+        let artist = |title: &str| {
+            let row = serde_json::json!({ "id": 1, "title": title });
+            let found = search_match(serde_json::from_value(row).unwrap());
+            assert_eq!(found.title, "Sandman");
+            found.artist
+        };
+        let cases = [
+            ("BlueBoy* - Sandman", "BlueBoy"),
+            ("Blueboy (2) - Sandman", "Blueboy"),
+            ("Domu Feat. Face (4) - Sandman", "Domu Feat. Face"),
+            ("A (2), B* & C* - Sandman", "A, B & C"),
+            ("A*, B - Sandman", "A, B"),
+            // An asterisk inside a name, or one that is the whole name, belongs to the artist.
+            ("N*E*R*D - Sandman", "N*E*R*D"),
+            ("E*vax* - Sandman", "E*vax"),
+            ("* - Sandman", "*"),
+        ];
+        for (title, expected) in cases {
+            assert_eq!(artist(title), expected, "{title}");
         }
     }
 

@@ -44,6 +44,8 @@ pub struct CatalogLink {
     /// What a folder is judged against: the catalog's artist and either its release title or the one track searched
     /// for. The typed words stay a second basis, because peers file things their own way (`best_match`).
     pub basis: Basis,
+    /// The same title under the artist name the search was made with, when the user's fields named one.
+    pub credited: Option<Basis>,
     /// The tracklist the page shows as "what the folder should hold": the whole release, or the single track.
     pub tracks: Vec<FetchedTrack>,
     /// The catalog track this search targets, when one track was asked for.
@@ -59,6 +61,7 @@ impl CatalogLink {
         Self {
             release,
             basis,
+            credited: None,
             tracks,
             track: None,
         }
@@ -84,17 +87,32 @@ impl CatalogLink {
         match found {
             Some(track) => Self {
                 basis: catalog_basis(&release, &track.title),
+                credited: None,
                 tracks: vec![track.clone()],
                 track: Some(track),
                 release,
             },
             None => Self {
                 basis: catalog_basis(&release, typed),
+                credited: None,
                 tracks: Vec::new(),
                 track: None,
                 release,
             },
         }
+    }
+
+    /// Also accepts folders filed under `artist`. A pressing can credit a variation of the artist's name (`BlueBoy`
+    /// for `Blue Boy`); Soulseek is asked for the variation, so the folders that answer carry that spelling.
+    #[must_use]
+    pub fn credited_to(mut self, artist: &str) -> Self {
+        let artist = artist.trim();
+        self.credited = (!artist.is_empty()).then(|| Basis {
+            artist: artist.to_owned(),
+            title: self.basis.title.clone(),
+            catalog_number: String::new(),
+        });
+        self
     }
 }
 
@@ -197,7 +215,11 @@ pub fn lookup(
     } else {
         matching
     };
-    let typed_basis = (catalog.is_some() && !typed.artist.is_empty()).then_some(&typed);
+    let typed_basis = catalog.and_then(|link| {
+        link.credited
+            .as_ref()
+            .or_else(|| (!typed.artist.is_empty()).then_some(&typed))
+    });
     let folders = match mode {
         LookupMode::Release => folders_of(answers),
         LookupMode::Track => track_folders_of(answers),
@@ -350,12 +372,18 @@ fn coverage_makes_it_the_release(
 
 /// The catalog's artist, loosely, in the folder. "Various" is not a gate: a compilation is named by its title.
 fn artist_matches(folder: &Folder, link: &CatalogLink) -> bool {
-    let artist = normalize_for_match(&link.basis.artist);
+    std::iter::once(&link.basis)
+        .chain(&link.credited)
+        .any(|basis| artist_in_folder(folder, &basis.artist))
+}
+
+fn artist_in_folder(folder: &Folder, name: &str) -> bool {
+    let artist = normalize_for_match(name);
     if artist.is_empty() || artist == "various" {
         return true;
     }
     let basis = Basis {
-        artist: link.basis.artist.clone(),
+        artist: name.to_owned(),
         title: String::new(),
         catalog_number: String::new(),
     };
