@@ -79,7 +79,9 @@ variant opts into:
 
 - `to` — the record is a stretched link, so the whole row opens the release without nesting the checkbox or the
   action inside the anchor.
-- `pick` slot — the selection checkbox (library and audit lanes).
+- `pick` slot — the selection checkbox, on every list whose rows have a verb that makes sense on many at once
+  (library scopes, audit lanes, Hunt, Transfers, Handling, the Needs you lanes with actions). Pair it with
+  `UiSelectAll` as the list head, `UiSelectionBar` for the verbs, `useSelection` and `useBulkAction`.
 - `cover` — `thumbUrl` (`null` keeps the placeholder, `undefined` omits the cell); the `cover` slot overrides content.
 - `stateHeadline` / `stateDetail` / `stateTone` — the status cell: a dot in its tone plus a label (colour is never the
   only signal).

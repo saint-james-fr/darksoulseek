@@ -166,3 +166,27 @@ it("says the list could not load only when the first list never arrives", async 
   expect(await screen.findByRole("heading", { name: "Could not load transfers" })).toBeTruthy();
   expect(screen.getByText("The app could not read its data.")).toBeTruthy();
 });
+
+it("cancels every ticked file, and keeps the refused one ticked with the reason", async () => {
+  const cancelled: number[] = [];
+  mockApp({
+    listActiveTransfers: () => [line(5, downloadingTransfer), line(6, downloadingTransfer)],
+    cancelTransfer: ({ releaseId }) => {
+      if (releaseId === 6) {
+        return refuse("engine offline");
+      }
+      cancelled.push(releaseId);
+      return null;
+    },
+  });
+  await renderApp("/transfers");
+
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select every row" }));
+  expect(screen.getByRole("toolbar", { name: "Selection" }).textContent).toContain("2 selected");
+  await userEvent.click(screen.getByRole("button", { name: "Cancel selected" }));
+
+  expect((await screen.findByRole("alert")).textContent).toContain("Cancel: 1 of 2 done.");
+  expect(screen.getByRole("alert").textContent).toContain("engine offline");
+  expect(cancelled).toEqual([5]);
+  expect(screen.getByRole("toolbar", { name: "Selection" }).textContent).toContain("1 selected");
+});

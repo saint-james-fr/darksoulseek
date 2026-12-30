@@ -3,12 +3,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 
 import { releaseKeys } from "@/app/queries";
-import { commands } from "@/shared/ipc";
+import { commands, type HandlingRow } from "@/shared/ipc";
+import UiButton from "@/shared/ui/UiButton.vue";
+import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiSelectAll from "@/shared/ui/UiSelectAll.vue";
+import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
+import { useBulkAction } from "@/shared/ui/use-bulk-action";
+import { useSelection } from "@/shared/ui/use-selection";
 
 import { HANDLING_EMPTY, handlingLine } from "./handling-text";
 
@@ -22,17 +28,39 @@ const handling = useQuery({ queryKey: ["handling"] as const, queryFn: () => comm
 
 const rows = computed(() => handling.data.value ?? []);
 
+const refresh = () => {
+  void client.invalidateQueries({ queryKey: ["handling"] });
+  void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+};
 const retryOne = useMutation({
   mutationFn: (releaseId: number) => commands.retryRelease(releaseId),
-  onSuccess: () => {
-    void client.invalidateQueries({ queryKey: ["handling"] });
-    void client.invalidateQueries({ queryKey: releaseKeys.lists() });
-  },
+  onSuccess: refresh,
 });
 
-/** The row grammar is shared; only these three tracks belong to Handling. */
+const rowKey = (row: HandlingRow) => `${String(row.release)}-${row.track}`;
+const selection = useSelection(
+  () => rows.value.map(rowKey),
+  () => "handling",
+);
+const bulk = useBulkAction({ drop: selection.drop, scope: () => "handling", settled: refresh });
+
+/** A retry is per release, so two ticked tracks of one release are one command. */
+const retrySelected = () => {
+  const picked = rows.value.filter((row) => selection.has(rowKey(row)));
+  const releases = [...new Map(picked.map((row) => [row.release, row])).values()];
+  return bulk.run(
+    "Try now",
+    releases.map((release) => ({
+      keys: picked.filter((row) => row.release === release.release).map(rowKey),
+      label: `${release.artist} — ${release.title}`,
+      send: () => commands.retryRelease(release.release),
+    })),
+  );
+};
+
+/** The row grammar is shared; only these four tracks belong to Handling. */
 const rowGrid =
-  "grid-cols-[var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row-compact)_minmax(0,1fr)_auto]";
+  "grid-cols-[2rem_var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
@@ -51,6 +79,12 @@ const rowGrid =
         {{ rows.length }} {{ rows.length === 1 ? "track" : "tracks" }} retrying
       </template>
     </UiPageHeader>
+    <p v-if="bulk.outcome.value" :role="bulk.outcome.value.tone">{{ bulk.outcome.value.text }}</p>
+    <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
+      <UiButton variant="primary" size="sm" :busy="bulk.running.value !== null" @click="retrySelected"
+        >Try selected now</UiButton
+      >
+    </UiSelectionBar>
     <UiSkeleton v-if="handling.isPending.value" shape="row" :lines="2" />
     <UiLoadError
       v-else-if="handling.isError.value && !handling.data.value"
@@ -63,7 +97,15 @@ const rowGrid =
       title="Nothing to retry"
       :body="HANDLING_EMPTY"
     />
-    <ul v-else class="list m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0">
+    <UiSelectAll
+      v-if="rows.length > 0"
+      :model-value="selection.all.value"
+      @update:model-value="selection.toggleAll"
+    />
+    <ul
+      v-if="rows.length > 0"
+      class="list m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0"
+    >
       <li v-for="row in rows" :key="`${String(row.release)}-${row.track}`">
         <UiListRow
           :to="{ name: 'release', params: { id: row.release } }"
@@ -75,6 +117,14 @@ const rowGrid =
           :class="rowGrid"
           @action="retryOne.mutate(row.release)"
         >
+          <template #pick>
+            <UiCheckbox
+              :model-value="selection.has(rowKey(row))"
+              :label="`Select ${row.artist} — ${row.title} ${row.track}`"
+              hide-label
+              @update:model-value="(on) => selection.toggle(rowKey(row), on === true)"
+            />
+          </template>
           <template #meta>
             <span class="max-shell:whitespace-normal">{{ row.track }} · {{ handlingLine(row) }}</span>
           </template>
