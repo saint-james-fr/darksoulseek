@@ -1,6 +1,6 @@
-import { commands, errorMessage } from "@/shared/ipc";
-import { revealInFileManager } from "@/shared/ipc/native";
-import { inShell } from "@/shared/ipc/transport";
+import { commands, inShell } from "@/shared/ipc";
+import { notify } from "@/shared/notify";
+import { openFolder } from "@/shared/open-outside";
 
 import { reportStemFromPath } from "./maintenance-display";
 
@@ -23,41 +23,44 @@ const openTextBlob = (text: string, type: string, downloadName: string): void =>
 export const openMaintenanceReportFile = async (
   format: "md" | "json",
   session: { reportPath: string; jsonPath: string },
-): Promise<string | undefined> => {
+): Promise<void> => {
   const path = format === "md" ? session.reportPath : session.jsonPath;
-  const id = reportStemFromPath(path);
   if (inShell()) {
-    await revealInFileManager(path);
-    return undefined;
+    await openFolder(path);
+    return;
   }
+  const id = reportStemFromPath(path);
+  const key = "maintenance-report";
+  notify.dismiss(key);
   try {
     const text = await commands.readLibraryReport(id, format);
     const type = format === "md" ? "text/markdown;charset=utf-8" : "application/json;charset=utf-8";
-    const extension = format === "md" ? "md" : "json";
-    openTextBlob(text, type, `${id}.${extension}`);
-    return undefined;
+    openTextBlob(text, type, `${id}.${format}`);
   } catch (error) {
-    return errorMessage(error);
+    notify.failure("Could not open the report", error, { key });
   }
 };
 
 export const openLibraryPathLog = async (
   kind: "deletes" | "renames",
   shellPath: string | undefined,
-): Promise<string | undefined> => {
+): Promise<void> => {
   if (shellPath !== undefined && shellPath !== "" && inShell()) {
-    await revealInFileManager(shellPath);
-    return undefined;
+    await openFolder(shellPath);
+    return;
   }
+  const deletes = kind === "deletes";
+  const key = `maintenance-log:${kind}`;
+  notify.dismiss(key);
   try {
     const text = await commands.readLibraryPathLog(kind);
-    const name = kind === "deletes" ? "library-deletes.tsv" : "library-renames.tsv";
     if (text === "") {
-      return kind === "deletes" ? "Nothing has been deleted yet." : "Nothing has been renamed yet.";
+      notify.info(deletes ? "Nothing has been deleted yet" : "Nothing has been renamed yet", { key });
+      return;
     }
+    const name = deletes ? "library-deletes.tsv" : "library-renames.tsv";
     openTextBlob(text, "text/tab-separated-values;charset=utf-8", name);
-    return undefined;
   } catch (error) {
-    return errorMessage(error);
+    notify.failure(`Could not open the ${deletes ? "deletion" : "rename"} log`, error, { key });
   }
 };

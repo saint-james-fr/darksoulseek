@@ -1,15 +1,30 @@
+import type { BulkWords } from "@/shared/bulk-outcome";
 import { commands, type HealthRowDto } from "@/shared/ipc";
 
 import { maintenanceRowIsName, maintenanceRowIsTag } from "./maintenance-display";
-import { maintenanceFilesLabel, runMaintenanceBatch } from "./maintenance-page-batch";
+import {
+  maintenanceFilesLabel,
+  type MaintenanceRunState,
+  runMaintenanceBatch,
+  runMaintenanceEach,
+} from "./maintenance-page-batch";
 import { auditRowKey, missingRowKey, untrackedRowKey } from "./maintenance-row-settle";
 
-type BatchState = Parameters<typeof runMaintenanceBatch>[4];
+const files = (done: string): BulkWords => ({ one: "file", many: "files", done });
+const RENAME = { verb: "Renaming", words: files("renamed") };
+const FILE = { verb: "Filing", words: files("filed") };
+const WRITE_TAGS = { verb: "Writing tags to", words: files("retagged") };
+const CLEAR = {
+  verb: "Clearing references to",
+  words: { one: "broken reference", many: "broken references", done: "cleared" },
+};
+const DELETE = { verb: "Deleting", words: files("deleted") };
+
+type MissingRow = { release: number; position: string; path: string };
 
 export const startRenameAllNames = (args: {
   rows: HealthRowDto[];
-  stopRequested: () => boolean;
-  batchState: BatchState;
+  state: MaintenanceRunState;
   completeAuditRow: (row: HealthRowDto) => void;
 }): void => {
   const targets = args.rows.filter((row) => maintenanceRowIsName(row));
@@ -23,47 +38,39 @@ export const startRenameAllNames = (args: {
     return;
   }
   void runMaintenanceBatch(
-    "rename",
-    targets,
+    { ...RENAME, targets, settle: args.completeAuditRow, state: args.state },
     (batch) => commands.renameTracks(batch),
-    (row) => {
-      args.completeAuditRow(row);
-    },
-    args.batchState,
-    args.stopRequested,
   );
 };
 
 export const startFileAllMissing = (args: {
-  rows: { release: number; position: string; path: string }[];
-  stopRequested: () => boolean;
-  batchState: BatchState;
+  rows: MissingRow[];
+  state: MaintenanceRunState;
   completeMissingRow: (row: { path: string }) => void;
 }): void => {
   if (args.rows.length === 0) {
     return;
   }
   void runMaintenanceBatch(
-    "file",
-    args.rows,
+    { ...FILE, targets: args.rows, settle: args.completeMissingRow, state: args.state },
     (batch) => commands.fileTracks(batch),
-    (row) => {
-      args.completeMissingRow(row);
-    },
-    args.batchState,
-    args.stopRequested,
   );
 };
 
-export const runSelectedNameActions = (args: {
-  kind: "rename" | "tag";
+/** A row that went through is unticked as it settles, so what was refused is what stays ticked. */
+type Selected = {
   selected: ReadonlySet<string>;
-  rows: HealthRowDto[];
-  stopRequested: () => boolean;
-  batchState: BatchState;
-  completeAuditRow: (row: HealthRowDto) => void;
-  clearSelection: () => void;
-}): void => {
+  untick: (key: string) => void;
+  state: MaintenanceRunState;
+};
+
+export const runSelectedNameActions = (
+  args: Selected & {
+    kind: "rename" | "tag";
+    rows: HealthRowDto[];
+    completeAuditRow: (row: HealthRowDto) => void;
+  },
+): void => {
   const targets = args.rows.filter((row) => {
     if (!args.selected.has(auditRowKey(row))) {
       return false;
@@ -73,101 +80,86 @@ export const runSelectedNameActions = (args: {
   if (targets.length === 0) {
     return;
   }
-  if (args.kind === "rename") {
-    const ok = window.confirm(
-      `Rename ${maintenanceFilesLabel(targets.length)} to their Discogs titles?\n\nEach rename is noted in the rename log.`,
+  const settle = (row: HealthRowDto) => {
+    args.untick(auditRowKey(row));
+    args.completeAuditRow(row);
+  };
+  if (args.kind === "tag") {
+    void runMaintenanceEach({ ...WRITE_TAGS, targets, settle, state: args.state }, (row) =>
+      commands.writeTrackTags(row.release, row.position),
     );
-    if (!ok) {
-      return;
-    }
-    void runMaintenanceBatch(
-      "rename",
-      targets,
-      (batch) => commands.renameTracks(batch),
-      (row) => {
-        args.completeAuditRow(row);
-      },
-      args.batchState,
-      args.stopRequested,
-    ).then(() => {
-      args.clearSelection();
-    });
     return;
   }
-  void (async () => {
-    for (const row of targets) {
-      if (args.stopRequested()) {
-        break;
-      }
-      await commands.writeTrackTags(row.release, row.position);
-      args.completeAuditRow(row);
-    }
-    args.clearSelection();
-  })();
+  const ok = window.confirm(
+    `Rename ${maintenanceFilesLabel(targets.length)} to their Discogs titles?\n\nEach rename is noted in the rename log.`,
+  );
+  if (ok) {
+    void runMaintenanceBatch({ ...RENAME, targets, settle, state: args.state }, (batch) =>
+      commands.renameTracks(batch),
+    );
+  }
 };
 
-export const runSelectedBrokenActions = (args: {
-  selected: ReadonlySet<string>;
-  rows: HealthRowDto[];
-  completeAuditRow: (row: HealthRowDto) => void;
-  clearSelection: () => void;
-}): void => {
+export const runSelectedBrokenActions = (
+  args: Selected & { rows: HealthRowDto[]; completeAuditRow: (row: HealthRowDto) => void },
+): void => {
   const targets = args.rows.filter((row) => args.selected.has(auditRowKey(row)));
-  void (async () => {
-    for (const row of targets) {
-      await commands.clearStaleFiled(row.release, row.position);
-      args.completeAuditRow(row);
-    }
-    args.clearSelection();
-  })();
+  if (targets.length === 0) {
+    return;
+  }
+  const settle = (row: HealthRowDto) => {
+    args.untick(auditRowKey(row));
+    args.completeAuditRow(row);
+  };
+  void runMaintenanceEach({ ...CLEAR, targets, settle, state: args.state }, (row) =>
+    commands.clearStaleFiled(row.release, row.position),
+  );
 };
 
-export const runSelectedMissingActions = (args: {
-  selected: ReadonlySet<string>;
-  rows: { release: number; position: string; path: string }[];
-  stopRequested: () => boolean;
-  batchState: BatchState;
-  completeMissingRow: (row: { path: string }) => void;
-  clearSelection: () => void;
-}): void => {
+export const runSelectedMissingActions = (
+  args: Selected & { rows: MissingRow[]; completeMissingRow: (row: { path: string }) => void },
+): void => {
   const targets = args.rows.filter((row) => args.selected.has(missingRowKey(row.path)));
   if (targets.length === 0) {
     return;
   }
-  void runMaintenanceBatch(
-    "file",
-    targets,
-    (batch) => commands.fileTracks(batch),
-    (row) => {
-      args.completeMissingRow(row);
-    },
-    args.batchState,
-    args.stopRequested,
-  ).then(() => {
-    args.clearSelection();
-  });
+  const settle = (row: MissingRow) => {
+    args.untick(missingRowKey(row.path));
+    args.completeMissingRow(row);
+  };
+  void runMaintenanceBatch({ ...FILE, targets, settle, state: args.state }, (batch) =>
+    commands.fileTracks(batch),
+  );
 };
 
-export const runSelectedUntrackedActions = (args: {
-  selected: ReadonlySet<string>;
-  rows: { path: string }[];
+/** Deletes files no track points at, after the user confirmed which. */
+export const deleteUntrackedFiles = (args: {
+  paths: readonly string[];
+  untick: (key: string) => void;
+  state: MaintenanceRunState;
   completeUntrackedRow: (path: string) => void;
-  clearSelection: () => void;
 }): void => {
-  const targets = args.rows.filter((row) => args.selected.has(untrackedRowKey(row.path)));
+  const settle = ({ path }: { path: string }) => {
+    args.untick(untrackedRowKey(path));
+    args.completeUntrackedRow(path);
+  };
+  void runMaintenanceEach(
+    { ...DELETE, targets: args.paths.map((path) => ({ path })), settle, state: args.state },
+    (row) => commands.deleteUntracked(row.path),
+  );
+};
+
+export const runSelectedUntrackedActions = (
+  args: Selected & { rows: { path: string }[]; completeUntrackedRow: (path: string) => void },
+): void => {
+  const paths = args.rows.map((row) => row.path).filter((path) => args.selected.has(untrackedRowKey(path)));
   if (
-    targets.length === 0 ||
+    paths.length === 0 ||
     !window.confirm(
-      `Delete ${String(targets.length)} untracked file(s)?\n\nEach deletion is noted in the deletion log.`,
+      `Delete ${String(paths.length)} untracked file(s)?\n\nEach deletion is noted in the deletion log.`,
     )
   ) {
     return;
   }
-  void (async () => {
-    for (const row of targets) {
-      await commands.deleteUntracked(row.path);
-      args.completeUntrackedRow(row.path);
-    }
-    args.clearSelection();
-  })();
+  deleteUntrackedFiles({ ...args, paths });
 };

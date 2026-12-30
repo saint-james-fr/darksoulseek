@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch, type Ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import {
@@ -15,6 +15,8 @@ import {
   type ReportFileDto,
   type ScopeDto,
 } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
+import { notify } from "@/shared/notify";
 import {
   maintenanceOp,
   maintenanceOpDetail,
@@ -29,6 +31,7 @@ import {
   maintenanceClassTone,
   maintenanceRowIsName,
   maintenanceRowIsTag,
+  pathFileName,
   pathInLibrary,
 } from "./maintenance-display";
 import {
@@ -39,8 +42,13 @@ import {
   type MaintenanceLane,
   type MaintenanceTabItem,
 } from "./maintenance-lanes";
-import { canApplyMaintenanceSelection, maintenanceApplyLabel } from "./maintenance-page-apply";
-import { maintenanceFilesLabel } from "./maintenance-page-batch";
+import {
+  canApplyMaintenanceSelection,
+  MAINTENANCE_APPLY_TOAST,
+  maintenanceApplyLabel,
+  reportMaintenanceApply,
+} from "./maintenance-page-apply";
+import { maintenanceFilesLabel, type MaintenanceRunState } from "./maintenance-page-batch";
 import { openLibraryPathLog, openMaintenanceReportFile } from "./maintenance-page-open";
 import {
   createOrphanInspector,
@@ -51,6 +59,7 @@ import {
 } from "./maintenance-page-orphans";
 import { releaseFromRoute } from "./maintenance-page-route";
 import {
+  deleteUntrackedFiles,
   runSelectedBrokenActions,
   runSelectedMissingActions,
   runSelectedNameActions,
@@ -117,9 +126,31 @@ export const useMaintenancePage = () => {
     (reports.data.value ?? []).filter((report) => report.kind === "maintenance"),
   );
 
+  /** A scan or an apply takes minutes. When it ends behind another page, its toast leads back here. */
+  const wayBack = () =>
+    router.currentRoute.value.name === "library-maintenance"
+      ? undefined
+      : {
+          label: "Open Maintenance",
+          run: () => {
+            void router.push({ name: "library-maintenance" });
+          },
+        };
+
   const startScan = () => {
+    const key = "maintenance-scan";
+    notify.dismiss(key);
     markMaintenanceOpRunning("scan");
-    void maintenance.refetch().finally(() => {
+    void maintenance.refetch().then((scan) => {
+      // On this page the results, or the reason there are none, are what the user sees.
+      const action = wayBack();
+      if (action !== undefined) {
+        if (scan.error) {
+          notify.failure("The library scan could not run", scan.error, { key, action });
+        } else if (scan.data?.canceled !== true) {
+          notify.success("Library scan finished", { key, action });
+        }
+      }
       // Unit tests and quiet cancels never get a progress event — clear a stuck "running" overlay.
       if (maintenanceOp.current?.op === "scan" && maintenanceOp.current.status === "running") {
         resetMaintenanceOp();
@@ -272,20 +303,17 @@ export const useMaintenancePage = () => {
     { immediate: true },
   );
 
-  const reportOpenError = ref<string>();
-
   const openMaintenanceReport = async (format: "md" | "json") => {
-    reportOpenError.value = undefined;
     const session = scanResult.value;
     if (session?.reportPath && session.jsonPath) {
-      reportOpenError.value = await openMaintenanceReportFile(format, session);
+      await openMaintenanceReportFile(format, session);
       return;
     }
     const latest = maintenanceReports.value[0];
     if (latest === undefined) {
       return;
     }
-    reportOpenError.value = await openMaintenanceReportFile(format, {
+    await openMaintenanceReportFile(format, {
       reportPath: latest.markdown,
       jsonPath: latest.json,
     });
@@ -308,59 +336,48 @@ export const useMaintenancePage = () => {
     });
   });
 
+  /** One toast per file and verb. What went through is the row's own "Done", so only a refusal is raised. */
+  const fileRefusal = <Row extends { path: string }>(action: string, describe: (file: string) => string) =>
+    failureToast((row: Row) => ({
+      key: `maintenance-${action}:${row.path}`,
+      title: `Could not ${describe(pathFileName(row.path))}`,
+    }));
+
   const rename = useMutation({
     mutationFn: (row: HealthRowDto) => commands.renameTrack(row.release, row.position),
+    ...fileRefusal<HealthRowDto>("rename", (file) => `rename ${file}`),
     onSuccess: (_path, row) => {
       completeAuditRow(row);
     },
   });
   const tag = useMutation({
     mutationFn: (row: HealthRowDto) => commands.writeTrackTags(row.release, row.position),
+    ...fileRefusal<HealthRowDto>("tag", (file) => `write the tags of ${file}`),
     onSuccess: (_result, row) => {
       completeAuditRow(row);
     },
   });
+  const clearRefusal = fileRefusal<HealthRowDto>("clear", (file) => `clear the reference to ${file}`);
   const clearStale = useMutation({
     mutationFn: (row: HealthRowDto) => commands.clearStaleFiled(row.release, row.position),
+    onMutate: clearRefusal.onMutate,
     onSuccess: (_result, row) => {
       completeAuditRow(row);
     },
-    onError: (error, row) => {
+    onError: (error, row, said) => {
       const text = errorMessage(error);
+      // The reference is already gone, which is what was asked for.
       if (
         text.includes("not filed") ||
         text.includes("no track at position") ||
         text.includes("Unknown track")
       ) {
         completeAuditRow(row);
-        queueMicrotask(() => {
-          clearStale.reset();
-        });
         return;
       }
+      clearRefusal.onError(error, row, said);
     },
   });
-  const dropDuplicate = useMutation({
-    mutationFn: (args: { release: number; keeperPath: string; dropPath: string }) =>
-      commands.dropDuplicateCopy(args.release, args.keeperPath, args.dropPath),
-    onSuccess: (_result, args) => {
-      droppedDupes.value = [...droppedDupes.value, args.dropPath];
-    },
-  });
-  const confirmDropDupe = (group: DuplicateDto, drop: DuplicateCopyDto) => {
-    const keeper = dupeKeeper(group);
-    if (keeper === undefined) {
-      return;
-    }
-    if (!window.confirm(`Drop this copy?\n\nKeep: ${displayPath(keeper)}\nDrop: ${displayPath(drop.path)}`)) {
-      return;
-    }
-    dropDuplicate.mutate({
-      release: group.release,
-      keeperPath: keeper,
-      dropPath: drop.path,
-    });
-  };
   const droppingDupes = ref(false);
   const dropOtherDuplicateCopies = async (group: DuplicateDto) => {
     const keeper = dupeKeeper(group);
@@ -379,6 +396,8 @@ export const useMaintenancePage = () => {
     ) {
       return;
     }
+    const key = `maintenance-dupes:${dupeKey(group)}`;
+    notify.dismiss(key);
     droppingDupes.value = true;
     try {
       for (const copy of drops) {
@@ -387,30 +406,38 @@ export const useMaintenancePage = () => {
       }
       closeDupeInspector();
       completeDupeGroup(group);
+      notify.success(`Dropped ${String(drops.length)} ${drops.length === 1 ? "copy" : "copies"}`, {
+        key,
+        description: `Kept ${displayPath(keeper)}`,
+      });
     } catch (failure) {
-      batchError.value = errorMessage(failure);
+      notify.failure(`Could not drop every other copy of ${group.title}`, failure, { key });
     } finally {
       droppingDupes.value = false;
     }
   };
+  type MissingRow = { release: number; position: string; path: string; title: string };
+  const linkRefusal = fileRefusal<MissingRow>("link", (file) => `link ${file}`);
   const fileIt = useMutation({
-    mutationFn: (row: { release: number; position: string; path: string; title: string }) =>
-      commands.fileLocalFile(row.release, row.position, row.path),
+    mutationFn: (row: MissingRow) => commands.fileLocalFile(row.release, row.position, row.path),
+    onMutate: linkRefusal.onMutate,
     onSuccess: (_result, row) => {
       completeMissingRow(row);
     },
-    onError: (error, row) => {
-      const text = errorMessage(error);
-      if (text.includes("already filed")) {
+    onError: (error, row, said) => {
+      if (errorMessage(error).includes("already filed")) {
         completeMissingRow(row);
-        queueMicrotask(() => {
-          fileIt.reset();
-        });
+        return;
       }
+      linkRefusal.onError(error, row, said);
     },
   });
   const remove = useMutation({
     mutationFn: (path: string) => commands.deleteUntracked(path),
+    ...failureToast((path: string) => ({
+      key: `maintenance-delete:${path}`,
+      title: `Could not delete ${pathFileName(path)}`,
+    })),
     onSuccess: (_result, path) => {
       completeUntrackedRow(path);
     },
@@ -423,18 +450,13 @@ export const useMaintenancePage = () => {
   const running = ref(false);
   const stopRequested = ref(false);
   const progress = ref<string>();
-  const batchError = ref<string>();
-  const logError = ref<string>();
 
-  const shouldStop = (): boolean => stopRequested.value;
-
-  const batchRunState = () => ({ running, stopRequested, progress, batchError, logError });
+  const runState: MaintenanceRunState = { running, stopRequested, progress };
 
   const startRename = () => {
     startRenameAllNames({
       rows: rows.value,
-      stopRequested: shouldStop,
-      batchState: batchRunState(),
+      state: runState,
       completeAuditRow,
     });
   };
@@ -442,8 +464,7 @@ export const useMaintenancePage = () => {
   const startFileAll = () => {
     startFileAllMissing({
       rows: missingOnDisk.value,
-      stopRequested: shouldStop,
-      batchState: batchRunState(),
+      state: runState,
       completeMissingRow,
     });
   };
@@ -452,13 +473,44 @@ export const useMaintenancePage = () => {
     stopRequested.value = true;
   };
 
+  const folderOf = (release: number) => {
+    const folder = view.value?.extraCopies.find((row) => row.release === release)?.folder;
+    return folder === undefined ? "this release" : pathFileName(folder);
+  };
+  const tracklistRefusal = (action: "check" | "refresh") =>
+    failureToast((release: number) => ({
+      key: `maintenance-tracklist-${action}:${String(release)}`,
+      title: `Could not ${action} the tracklist of ${folderOf(release)}`,
+    }));
   const check = useMutation({
     mutationFn: (release: number) => commands.checkTracklist(release),
+    ...tracklistRefusal("check"),
   });
   const refreshTracklist = useMutation({
     mutationFn: (release: number) => commands.refreshTracklist(release),
-    onSuccess: refresh,
+    ...tracklistRefusal("refresh"),
+    onSuccess: () => {
+      notify.success("Tracklist refreshed", {
+        key: "maintenance-tracklist",
+        description: "Files followed their titles to the new positions.",
+      });
+      refresh();
+    },
   });
+
+  const requestStop = async (stopping: Ref<boolean>, what: "scan" | "apply") => {
+    const key = `maintenance-stop-${what}`;
+    notify.dismiss(key);
+    stopping.value = true;
+    try {
+      await commands.cancelCleanup();
+    } catch (error) {
+      stopping.value = false;
+      notify.failure(what === "scan" ? "Could not stop the scan" : "Could not stop the apply", error, {
+        key,
+      });
+    }
+  };
 
   const scanStopping = ref(false);
   watch(
@@ -474,8 +526,7 @@ export const useMaintenancePage = () => {
   );
 
   const stopScan = () => {
-    scanStopping.value = true;
-    void commands.cancelCleanup();
+    void requestStop(scanStopping, "scan");
   };
 
   const applyRetag = ref(true);
@@ -492,7 +543,6 @@ export const useMaintenancePage = () => {
   };
   const applyStopping = ref(false);
   const applySettled = ref(false);
-  const applyNote = ref<string>();
 
   const applyProgress = computed(() =>
     maintenanceOp.current?.op === "apply" ? maintenanceOp.current : null,
@@ -549,6 +599,9 @@ export const useMaintenancePage = () => {
   };
 
   const apply = useMutation({
+    onMutate: () => {
+      notify.dismiss(MAINTENANCE_APPLY_TOAST);
+    },
     mutationFn: (jsonPath: string) => {
       markMaintenanceOpRunning("apply");
       return commands.applyLibraryMaintenance(jsonPath, {
@@ -576,19 +629,16 @@ export const useMaintenancePage = () => {
         deleted > 0 ? `deleted ${String(deleted)}` : null,
         cleared > 0 ? `cleared ${String(cleared)} broken references` : null,
       ].filter((part) => part !== null);
-      if (data.canceled && bits.length === 0) {
-        applyNote.value = "Apply stopped before anything changed.";
-      } else if (bits.length === 0) {
-        applyNote.value =
-          "Nothing on disk needed changing for the options you picked. Scan again to refresh this report.";
-      } else if (data.canceled) {
-        applyNote.value = `${bits.join(", ")}. Run Scan again when you are ready to save a new report.`;
-      } else {
-        applyNote.value = `${bits.join(", ")}. Tab counts reflect this session; Scan again writes a fresh report.`;
-      }
+      reportMaintenanceApply({ ...data, changes: bits }, wayBack());
       window.setTimeout(() => {
         applySettled.value = false;
       }, ROW_SETTLE_MS);
+    },
+    onError: (error) => {
+      notify.failure("Could not apply the bulk plan", error, {
+        key: MAINTENANCE_APPLY_TOAST,
+        action: wayBack(),
+      });
     },
     onSettled: () => {
       applyStopping.value = false;
@@ -603,8 +653,7 @@ export const useMaintenancePage = () => {
   );
 
   const stopApply = () => {
-    applyStopping.value = true;
-    void commands.cancelCleanup();
+    void requestStop(applyStopping, "apply");
   };
 
   const applyBulk = () => {
@@ -686,7 +735,12 @@ export const useMaintenancePage = () => {
   const adoptOrphan = useMutation({
     mutationFn: (args: { folder: string; discogsRelease: number; scope: ScopeDto }) =>
       commands.adoptOrphanFolder(args.folder, args.discogsRelease, args.scope),
+    ...failureToast((args: { folder: string; discogsRelease: number; scope: ScopeDto }) => ({
+      key: `maintenance-adopt:${args.folder}`,
+      title: `Could not adopt ${pathFileName(args.folder)}`,
+    })),
     onSuccess: (result, args) => {
+      notify.success("Folder adopted", { key: "maintenance-adopt", description: pathFileName(args.folder) });
       settleRow(orphanRowKey(args.folder), () => {
         resolvedOrphans.value = [...resolvedOrphans.value, args.folder];
       });
@@ -743,25 +797,12 @@ export const useMaintenancePage = () => {
         `Delete ${maintenanceFilesLabel(paths.length)} from the library?\n\n${preview}\n\nThis cannot be undone.`,
       )
     ) {
-      for (const path of paths) {
-        remove.mutate(path);
-      }
+      deleteUntrackedFiles({ paths, untick, state: runState, completeUntrackedRow });
       closeExtraInspector();
     }
   };
 
   const displayPath = (path: string) => pathInLibrary(path, libraryRoot.value);
-
-  const failure = computed(
-    () =>
-      maintenance.error.value ??
-      rename.error.value ??
-      tag.error.value ??
-      clearStale.error.value ??
-      fileIt.error.value ??
-      remove.error.value ??
-      apply.error.value,
-  );
 
   const confirmDelete = (path: string) => {
     if (window.confirm(`Delete this file from the library?\n\n${displayPath(path)}`)) {
@@ -785,15 +826,18 @@ export const useMaintenancePage = () => {
     untrackedPaths: untracked,
   });
 
+  const untick = (key: string) => {
+    toggleSelected(key, false);
+  };
+
   const thumbUrlFor = (release: number): string | null => {
     const entry = view.value?.thumbs?.find((thumb) => thumb.release === release);
     return entry?.thumbUrl ?? null;
   };
 
   const openPathLog = async (kind: "deletes" | "renames") => {
-    reportOpenError.value = undefined;
     const path = kind === "deletes" ? view.value?.deleteLogPath : view.value?.renameLogPath;
-    reportOpenError.value = await openLibraryPathLog(kind, path);
+    await openLibraryPathLog(kind, path);
   };
 
   const runSelectedNames = (kind: "rename" | "tag") => {
@@ -801,10 +845,9 @@ export const useMaintenancePage = () => {
       kind,
       selected: selected.value,
       rows: rows.value,
-      stopRequested: shouldStop,
-      batchState: batchRunState(),
+      state: runState,
       completeAuditRow,
-      clearSelection,
+      untick,
     });
   };
 
@@ -812,8 +855,9 @@ export const useMaintenancePage = () => {
     runSelectedBrokenActions({
       selected: selected.value,
       rows: brokenRows.value,
+      state: runState,
       completeAuditRow,
-      clearSelection,
+      untick,
     });
   };
 
@@ -821,10 +865,9 @@ export const useMaintenancePage = () => {
     runSelectedMissingActions({
       selected: selected.value,
       rows: missingOnDisk.value,
-      stopRequested: shouldStop,
-      batchState: batchRunState(),
+      state: runState,
       completeMissingRow,
-      clearSelection,
+      untick,
     });
   };
 
@@ -832,8 +875,9 @@ export const useMaintenancePage = () => {
     runSelectedUntrackedActions({
       selected: selected.value,
       rows: untracked.value,
+      state: runState,
       completeUntrackedRow,
-      clearSelection,
+      untick,
     });
   };
 
@@ -845,12 +889,9 @@ export const useMaintenancePage = () => {
     running.value = false;
     stopRequested.value = false;
     progress.value = undefined;
-    batchError.value = undefined;
-    logError.value = undefined;
     scanStopping.value = false;
     applyStopping.value = false;
     applySettled.value = false;
-    applyNote.value = undefined;
     applyRetag.value = true;
     applyDelete.value = true;
     applyClearStale.value = false;
@@ -862,7 +903,6 @@ export const useMaintenancePage = () => {
     rename.reset();
     tag.reset();
     clearStale.reset();
-    dropDuplicate.reset();
     fileIt.reset();
     remove.reset();
     apply.reset();
@@ -891,9 +931,6 @@ export const useMaintenancePage = () => {
     untracked,
     progress,
     running,
-    batchError,
-    logError,
-    failure,
     scanStopping,
     stopScan,
     rename,
@@ -902,10 +939,8 @@ export const useMaintenancePage = () => {
     duplicateGroups,
     dupeKeeper,
     pickDupeKeeper,
-    confirmDropDupe,
     dropOtherDuplicateCopies,
     dupeKey,
-    dropDuplicate,
     missingForPath,
     fileIt,
     remove,
@@ -946,8 +981,6 @@ export const useMaintenancePage = () => {
     dupeGroupRowKey,
     droppingDupes,
     openMaintenanceReport,
-    reportOpenError,
-    applyNote,
     displayPath,
     libraryRoot,
     dupeInspector,
