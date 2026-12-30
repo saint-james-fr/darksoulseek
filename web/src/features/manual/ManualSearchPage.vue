@@ -17,6 +17,7 @@ import {
   type MatchDto,
   type SuggestionDto,
 } from "@/shared/ipc";
+import { notify } from "@/shared/notify";
 import { TIERS } from "@/shared/quality-tier";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
@@ -27,7 +28,6 @@ import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
-import UiVisuallyHidden from "@/shared/ui/UiVisuallyHidden.vue";
 
 import DiscogsLinkField from "./DiscogsLinkField.vue";
 import ManualResultRow from "./ManualResultRow.vue";
@@ -149,7 +149,6 @@ const clearAll = () => {
   state.searching = false;
   state.expanded = null;
   state.downloads = {};
-  state.statusLine = "";
   state.peers = 0;
 };
 
@@ -157,7 +156,6 @@ const clearAll = () => {
 const edited = () => {
   state.linked = null;
   state.error = "";
-  state.statusLine = "";
   if (state.result !== null) {
     state.result = null;
     state.downloads = {};
@@ -212,7 +210,6 @@ const applyDeepLink = (startRun = true) => {
   state.linked = null;
   state.result = null;
   state.error = "";
-  state.statusLine = "";
   state.expanded = null;
   state.downloads = {};
   state.peers = 0;
@@ -233,7 +230,6 @@ const run = async () => {
   state.requestId = request;
   state.searching = true;
   state.error = "";
-  state.statusLine = "";
   state.result = null;
   state.downloads = {};
   state.expanded = null;
@@ -275,10 +271,10 @@ const download = async (suggestion: SuggestionDto, positions: string[] | null, a
       ? await commands.downloadSuggestionUnverified(found.searchId, suggestion.rank)
       : await commands.downloadSuggestion(found.searchId, suggestion.rank, positions);
     state.downloads[suggestion.rank] = { status: "started", release };
-    state.statusLine =
-      positions === null
-        ? `Download started for ${suggestion.name}.`
-        : `Download started for one track of ${suggestion.name}.`;
+    notify.success("Download started", {
+      key: "manual-download",
+      description: positions === null ? suggestion.name : `One track of ${suggestion.name}`,
+    });
   } catch (failure) {
     state.downloads[suggestion.rank] = { status: "failed", error: errorMessage(failure) };
   }
@@ -420,10 +416,6 @@ onBeforeUnmount(() => {
         <UiCover :url="linked.thumbUrl" size="sm" />
       </template>
     </UiChoiceCard>
-
-    <UiVisuallyHidden>
-      <span role="status">{{ state.statusLine }}</span>
-    </UiVisuallyHidden>
 
     <UiProgress v-if="waitingForFirstResult" :detail="peersSoFar" />
     <p v-if="state.error" role="alert">{{ state.error }}</p>

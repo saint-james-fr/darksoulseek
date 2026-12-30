@@ -138,7 +138,6 @@ const onRowClick = (event: MouseEvent) => {
       </span>
     </div>
 
-    <p v-if="started !== null" class="note" role="status">Download started for “{{ suggestion.name }}”.</p>
     <p v-if="failure !== null" class="note bad" role="alert">{{ failure }}</p>
     <p v-if="canTakeAnyway" class="note-action">
       <UiButton size="sm" icon="download" @click.stop="emit('downloadAnyway')">Download anyway</UiButton>

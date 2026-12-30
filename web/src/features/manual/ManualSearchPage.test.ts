@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { mockApp, renderApp } from "@/app/testing";
+import { mockApp, renderApp, toastRegion } from "@/app/testing";
 import type { CatalogDto, LookupDto, MatchDto, SuggestionDto } from "@/shared/ipc";
 
 import { resetManualState } from "./manual-store";
@@ -215,7 +215,8 @@ it("downloads a whole folder and lets another start while the first is still sta
   expect(downloadSuggestion).toHaveBeenCalledTimes(2);
 
   first.resolve(7);
-  expect(await screen.findByText(/Download started for Tender Buttons/)).toBeTruthy();
+  const toast = await toastRegion().findByRole("group", { name: "Download started" });
+  expect(toast.textContent).toContain("Tender Buttons");
   expect(within(firstRow).getByRole("link", { name: "Open release" })).toBeTruthy();
 });
 
@@ -446,7 +447,8 @@ it("lets the user take a folder anyway after a length refusal", async () => {
   await waitFor(() => {
     expect(downloadSuggestionUnverified).toHaveBeenCalledTimes(1);
   });
-  expect(await within(results).findByText(/Download started for “Clair Obscur OST”/)).toBeTruthy();
+  const toast = await toastRegion().findByRole("group", { name: "Download started" });
+  expect(toast.textContent).toContain("Clair Obscur OST");
   expect(within(results).queryByRole("button", { name: "Download anyway" })).toBeNull();
 });
 

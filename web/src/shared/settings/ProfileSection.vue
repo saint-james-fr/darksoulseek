@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 
 import { authStatus, changeCredentials, endSession, failureText, MIN_PASSWORD_LENGTH } from "@/app/auth";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
@@ -23,7 +24,8 @@ const currentPassword = ref("");
 const password = ref("");
 const confirm = ref("");
 const error = ref<string>();
-const saved = ref(false);
+/** A wrong current password is said on its own field: the rest of the form is fine. */
+const passwordError = ref<string>();
 const busy = ref(false);
 
 watch(
@@ -35,6 +37,10 @@ watch(
   },
   { immediate: true },
 );
+
+watch(currentPassword, () => {
+  passwordError.value = undefined;
+});
 
 const accountId = computed(() => status.data.value?.username ?? "—");
 
@@ -51,7 +57,7 @@ const save = async () => {
     return;
   }
   error.value = undefined;
-  saved.value = false;
+  passwordError.value = undefined;
   busy.value = true;
   try {
     const outcome = await changeCredentials(currentPassword.value, username.value, password.value);
@@ -59,7 +65,10 @@ const save = async () => {
       currentPassword.value = "";
       password.value = "";
       confirm.value = "";
-      saved.value = true;
+      notify.success("Account saved", {
+        key: "profile-saved",
+        description: "Use the new credentials the next time you sign in.",
+      });
       await client.invalidateQueries({ queryKey: ["auth-status"] });
       return;
     }
@@ -67,10 +76,11 @@ const save = async () => {
       endSession();
       return;
     }
-    error.value =
-      outcome === "wrong"
-        ? "The current password is wrong."
-        : `Pick a username, and a password of at least ${String(MIN_PASSWORD_LENGTH)} characters.`;
+    if (outcome === "wrong") {
+      passwordError.value = "The current password is wrong.";
+      return;
+    }
+    error.value = `Pick a username, and a password of at least ${String(MIN_PASSWORD_LENGTH)} characters.`;
   } catch (failure) {
     error.value = failureText(failure);
   } finally {
@@ -105,6 +115,7 @@ const save = async () => {
             label="Current password"
             type="password"
             autocomplete="current-password"
+            :error="passwordError"
           />
           <UiTextField v-model="password" label="New password" type="password" autocomplete="new-password" />
           <UiTextField
@@ -114,9 +125,6 @@ const save = async () => {
             autocomplete="new-password"
           />
           <p v-if="error" role="alert">{{ error }}</p>
-          <p v-if="saved" class="status" role="status">
-            Saved. Use the new credentials the next time you sign in.
-          </p>
           <div class="form-actions">
             <UiButton type="submit" variant="primary" size="sm" :busy="busy" :disabled="!canSave">
               Save account
@@ -174,11 +182,5 @@ const save = async () => {
 .form-actions {
   display: flex;
   justify-content: flex-end;
-}
-
-.status {
-  margin: 0;
-  color: var(--color-ok);
-  font-size: var(--font-size-callout);
 }
 </style>

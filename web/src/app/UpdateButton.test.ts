@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import type { UpdateCheckDto } from "@/shared/ipc";
 import { openInBrowser } from "@/shared/ipc/native";
 
-import { mockApp, renderApp } from "./testing";
+import { mockApp, renderApp, toastRegion } from "./testing";
 
 vi.mock("@/shared/ipc/native", async (original) => ({
   ...(await original<object>()),
@@ -75,4 +75,44 @@ it.each(["up_to_date", "unknown"] as const)("shows no mark when the answer is %s
     expect(checkForUpdate).toHaveBeenCalled();
   });
   expect(screen.queryByRole("button", { name: /Update available/ })).toBeNull();
+});
+
+it("says why a link did not open", async () => {
+  vi.mocked(openInBrowser).mockRejectedValueOnce(new Error("no default browser"));
+  mockApp({ checkForUpdate: () => available() });
+  await renderApp("/library");
+  await rail().findByRole("button", MARK);
+  await userEvent.click(rail().getByRole("button", { name: "Release notes", hidden: true }));
+
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("The browser did not open");
+  expect(alert.textContent).toContain("no default browser");
+});
+
+it("takes Copied back after a moment, and says why a copy failed", async () => {
+  const user = userEvent.setup();
+  mockApp({
+    checkForUpdate: () =>
+      available({ action: { kind: "show_pull", image: "darksoulseek:3.5.0", compose_hint: COMMAND } }),
+  });
+  await renderApp("/library");
+  await rail().findByRole("button", MARK);
+  const button = (name: string) => rail().getByRole("button", { name, hidden: true });
+  const writeText = vi.spyOn(navigator.clipboard, "writeText");
+
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await user.click(button("Copy"));
+    expect(button("Copied")).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(button("Copy")).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+
+  writeText.mockRejectedValueOnce(new Error("clipboard blocked"));
+  await user.click(button("Copy"));
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("Could not copy the command");
+  expect(alert.textContent).toContain("clipboard blocked");
 });

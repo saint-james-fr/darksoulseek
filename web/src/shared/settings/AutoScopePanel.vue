@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import { autoQuery, railCountsQuery, settingsQuery } from "@/app/queries";
-import { commands, errorMessage, type AutoScopeDto, type DecadeDto } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
+import { commands, type AutoScopeDto, type DecadeDto } from "@/shared/ipc";
 import UiMultiSelect, { type MultiSelectOption } from "@/shared/ui/UiMultiSelect.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -50,6 +51,7 @@ const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(copy
 
 const save = useMutation({
   mutationFn: (next: AutoScopeDto) => commands.saveAutoScope(next),
+  ...failureToast<AutoScopeDto>(() => ({ key: "auto-scope", title: "Could not save the automation scope" })),
   onSuccess: () => {
     void client.invalidateQueries({ queryKey: settingsQuery.queryKey });
     void client.invalidateQueries({ queryKey: autoQuery.queryKey });
@@ -175,8 +177,6 @@ const summary = computed(() => {
   ].filter((part): part is string => part !== null && part !== "");
   return parts.length === 0 ? "Every release in the collection." : `Filtered: ${parts.join(" · ")}`;
 });
-
-const error = computed(() => (save.error.value ? errorMessage(save.error.value) : undefined));
 </script>
 
 <template>
@@ -218,7 +218,6 @@ const error = computed(() => (save.error.value ? errorMessage(save.error.value) 
         @update:model-value="(value) => (draft = { ...draft, text: value || null })"
       />
     </div>
-    <p v-if="error" role="alert">{{ error }}</p>
   </div>
 </template>
 

@@ -211,11 +211,4 @@ const page = useMaintenancePage();
   color: var(--color-fg-2);
   font-size: var(--font-size-callout);
 }
-
-.status {
-  margin: 0;
-  color: var(--color-ok);
-  font-size: var(--font-size-callout);
-  font-weight: var(--font-weight-medium);
-}
 </style>

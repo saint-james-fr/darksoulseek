@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 
 import type { ConnectionDto } from "@/shared/ipc";
 
-import { mockApp, renderApp } from "@/app/testing";
+import { mockApp, renderApp, toastRegion } from "@/app/testing";
 
 it("names each connection, its state and what it means", async () => {
   mockApp({
@@ -54,4 +54,6 @@ it("re-checks the port only when asked, since it costs a round trip", async () =
     expect(screen.getByText("Reachable from outside (port 50300).")).toBeTruthy();
   });
   expect(getConnections).toHaveBeenCalledTimes(2);
+  const toast = await toastRegion().findByRole("group", { name: "Connections checked" });
+  expect(toast.textContent).toContain("No problem found.");
 });

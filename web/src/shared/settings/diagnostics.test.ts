@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { mockApp, renderApp } from "@/app/testing";
+import { mockApp, renderApp, toastRegion } from "@/app/testing";
 import type { StatisticsView } from "@/shared/ipc";
 
 const stats = (overrides: Partial<StatisticsView> = {}): StatisticsView => ({
@@ -71,7 +71,8 @@ it("recalculates the counts from the failing check and says what changed", async
   await userEvent.click(await screen.findByRole("button", { name: "Recalculate counts" }));
 
   expect(repairRollups).toHaveBeenCalled();
-  expect(await screen.findByText("Recalculated counts for 2 releases — 1 changed status.")).toBeTruthy();
+  const toast = await toastRegion().findByRole("group", { name: "Recalculated counts for 2 releases" });
+  expect(toast.textContent).toContain("1 release changed status.");
 });
 
 it("shows genre completion, enrichment coverage and failure reasons", async () => {
@@ -146,7 +147,7 @@ it("lists the doctor's checks and saves a bundle", async () => {
 
   await userEvent.click(screen.getByRole("button", { name: "Save a bundle" }));
   expect(writeDiagnostics).toHaveBeenCalled();
-  expect(await screen.findByText(/Saved to/)).toBeTruthy();
+  expect(await toastRegion().findByRole("group", { name: "Diagnostics bundle saved" })).toBeTruthy();
 });
 
 it("says a healthy store passes every check", async () => {

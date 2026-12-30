@@ -5,7 +5,7 @@ import { useRouter } from "vue-router";
 
 import { listLink } from "@/app/list-memory";
 import { settingsQuery } from "@/app/queries";
-import { commands, inShell } from "@/shared/ipc";
+import { commands, errorMessage, inShell } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
@@ -44,9 +44,6 @@ const imported = useMutation({
     }
   },
 });
-
-const errorMessage = (error: unknown): string =>
-  typeof error === "object" && error !== null && "message" in error ? String(error.message) : String(error);
 
 const importError = computed(() => (imported.error.value ? errorMessage(imported.error.value) : undefined));
 

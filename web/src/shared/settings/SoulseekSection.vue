@@ -4,7 +4,8 @@ import { computed, ref, watch } from "vue";
 
 import { engineLight } from "@/app/engine-light";
 import { engineStatusQuery } from "@/app/queries";
-import { commands, errorMessage, inShell, type SettingsDto } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
+import { commands, inShell, type SettingsDto } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
@@ -29,8 +30,9 @@ const modes: Segment<Mode>[] = [
 /** What the screen shows. A server never runs an engine of its own, so it only offers the user's. The stored mode changes only once the user's own slskd answered, or on going back. */
 const shown = ref<Mode>(inShell() ? settings.engine.kind : "external");
 
-const useBundled = useSettingsMutation(() => commands.useBundledEngine());
-const bundledError = computed(() => useBundled.message());
+const useBundled = useSettingsMutation(() => commands.useBundledEngine(), {
+  toast: { failed: "Could not switch to the built-in engine" },
+});
 
 const mode = computed({
   get: () => shown.value,
@@ -51,8 +53,10 @@ const password = ref("");
 /** Set when the user typed another account than the saved one: saving it signs the saved one out (1.8). */
 const swapping = ref<string>();
 
-const saveAccount = useSettingsMutation((confirmSwap: boolean) =>
-  commands.saveSoulseekAccount(username.value, password.value, confirmSwap),
+const saveAccount = useSettingsMutation(
+  (confirmSwap: boolean) => commands.saveSoulseekAccount(username.value, password.value, confirmSwap),
+  // Saving checks nothing, so this must not say the user is signed in.
+  { toast: { done: "Soulseek account saved" } },
 );
 
 watch([username, password], () => {
@@ -79,7 +83,9 @@ const save = (confirmSwap: boolean) => {
 const url = ref(settings.engine.kind === "external" ? settings.engine.url : "");
 const apiKey = ref("");
 
-const connect = useSettingsMutation(() => commands.useExternalEngine(url.value, apiKey.value));
+const connect = useSettingsMutation(() => commands.useExternalEngine(url.value, apiKey.value), {
+  toast: { done: "Connected to your slskd" },
+});
 
 watch([url, apiKey], () => {
   if (!connect.isPending.value) {
@@ -102,9 +108,11 @@ const port = computed(() => engine.data.value?.listenPort ?? 50300);
 const {
   mutate: checkPort,
   data: portCheck,
-  error: portCheckError,
   isPending: checkingPort,
-} = useMutation({ mutationFn: () => commands.checkListenPort() });
+} = useMutation({
+  mutationFn: () => commands.checkListenPort(),
+  ...failureToast(() => ({ key: "port-check", title: "Could not check the port" })),
+});
 </script>
 
 <template>
@@ -211,8 +219,6 @@ const {
       </UiSettingsRow>
     </UiSettingsGroup>
 
-    <p v-if="bundledError" role="alert">{{ bundledError }}</p>
-
     <UiSettingsGroup title="Port forwarding (optional)" title-id="port-title">
       <UiSettingsRow
         :label="`Inbound TCP port ${String(port)}`"
@@ -230,8 +236,6 @@ const {
         </p>
       </UiSettingsRow>
     </UiSettingsGroup>
-
-    <p v-if="portCheckError" role="alert">{{ errorMessage(portCheckError) }}</p>
 
     <UiSettingsGroup title="Copyright and safety" title-id="safety-title">
       <UiSettingsRow

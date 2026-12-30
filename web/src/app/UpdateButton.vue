@@ -6,9 +6,10 @@
  * The panel is a native popover: Escape, a click outside, focus return and `aria-expanded` come from the browser.
  */
 import { useQuery } from "@tanstack/vue-query";
-import { computed, ref, useId } from "vue";
+import { computed, onBeforeUnmount, ref, useId } from "vue";
 
-import { openInBrowser } from "@/shared/ipc/native";
+import { notify } from "@/shared/notify";
+import { openLink } from "@/shared/open-outside";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiIconButton from "@/shared/ui/UiIconButton.vue";
 
@@ -20,11 +21,28 @@ const update = computed(() => (check.data.value?.status === "available" ? check.
 
 /** Browsers offer the clipboard on HTTPS and localhost only; on a plain LAN address the command is still selectable. */
 const canCopy = "clipboard" in navigator;
+const COPIED_MS = 2_000;
 const copied = ref(false);
+let revert: number | undefined;
+
 const copy = async (text: string) => {
-  await navigator.clipboard.writeText(text);
-  copied.value = true;
+  notify.dismiss("update-copy");
+  window.clearTimeout(revert);
+  copied.value = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    copied.value = true;
+    revert = window.setTimeout(() => {
+      copied.value = false;
+    }, COPIED_MS);
+  } catch (error) {
+    notify.failure("Could not copy the command", error, { key: "update-copy" });
+  }
 };
+
+onBeforeUnmount(() => {
+  window.clearTimeout(revert);
+});
 </script>
 
 <template>
@@ -58,14 +76,14 @@ const copy = async (text: string) => {
           v-if="update.notesUrl"
           variant="plain"
           class="max-shell:min-h-(--size-tap)"
-          @click="void openInBrowser(update.notesUrl)"
+          @click="void openLink(update.notesUrl)"
         >
           Release notes
         </UiButton>
         <UiButton
           v-if="update.action?.kind === 'open_url'"
           variant="primary"
-          @click="void openInBrowser(update.action.url)"
+          @click="void openLink(update.action.url)"
         >
           Download
         </UiButton>

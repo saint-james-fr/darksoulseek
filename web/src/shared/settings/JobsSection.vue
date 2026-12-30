@@ -8,8 +8,10 @@ import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
 import { jobsQuery } from "@/app/queries";
+import { failureToast } from "@/shared/failure-toast";
 import { commands, errorMessage, type JobGroupDto } from "@/shared/ipc";
 import { jobKindLabel, jobOriginLabel, jobReason } from "@/shared/job-text";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
@@ -39,7 +41,11 @@ const jobs = useQuery(jobsQuery);
  */
 const clear = useMutation({
   mutationFn: () => commands.clearFailedJobs(),
-  onSuccess: () => {
+  ...failureToast(() => ({ key: "jobs-cleared", title: "Could not clear the failed jobs" })),
+  onSuccess: (removed) => {
+    notify.success(`Cleared ${removed.toLocaleString()} failed ${removed === 1 ? "job" : "jobs"}`, {
+      key: "jobs-cleared",
+    });
     void client.invalidateQueries({ queryKey: jobsQuery.queryKey });
   },
 });
@@ -187,18 +193,6 @@ const clearFilters = () => {
   query.value = "";
 };
 
-const clearLine = computed(() => {
-  const removed = clear.data.value;
-  return removed === undefined
-    ? undefined
-    : `Cleared ${removed.toLocaleString()} failed ${removed === 1 ? "job" : "jobs"}.`;
-});
-
-const clearError = computed(() => {
-  const failure = clear.error.value;
-  return failure ? errorMessage(failure) : undefined;
-});
-
 const confirmClear = () => {
   const failed = count("failed");
   const confirmed = window.confirm(
@@ -261,8 +255,6 @@ const busy = computed(() => jobs.isFetching.value);
       {{ failedWarnings }} are expected hunt outcomes (warnings); {{ failedErrors }}
       {{ failedErrors === 1 ? "is an error" : "are errors" }}.
     </p>
-    <p v-if="clearLine" class="status" role="status">{{ clearLine }}</p>
-    <p v-if="clearError" role="alert">{{ clearError }}</p>
 
     <UiSkeleton v-if="jobs.isPending.value" shape="text" :lines="4" />
     <UiEmptyState
@@ -562,13 +554,6 @@ a.job-release:hover {
   color: var(--color-fg-3);
   font-size: var(--font-size-callout);
   font-variant-numeric: tabular-nums;
-}
-
-.status {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-callout);
-  font-weight: var(--font-weight-medium);
 }
 
 .footnote {

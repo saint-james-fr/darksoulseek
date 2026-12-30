@@ -1,8 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/vue";
+import { screen, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { mockApp, nothingRunning, renderApp, stopped } from "@/app/testing";
+import { mockApp, nothingRunning, renderApp, toastRegion, stopped } from "@/app/testing";
 
 it("offers nothing to stop when nothing is running", async () => {
   mockApp({ getRunning: () => nothingRunning });
@@ -41,12 +41,9 @@ it("asks before clearing the hunts, and says what it stopped", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Yes, clear" }));
 
   expect(clearSearchQueue).toHaveBeenCalledTimes(1);
-  const page = screen.getByRole("region", { name: "Settings" });
-  await waitFor(() => {
-    expect(within(page).getByText(/3 hunts cleared/)).toBeTruthy();
-  });
+  const toast = await toastRegion().findByRole("group", { name: "3 hunts cleared" });
   // The sentence that matters: this is not a delete.
-  expect(within(page).getByText(/Nothing in your library was deleted/)).toBeTruthy();
+  expect(toast.textContent).toContain("Nothing in your library was deleted.");
 });
 
 it("cancels the downloads and says how many stopped", async () => {
@@ -61,10 +58,7 @@ it("cancels the downloads and says how many stopped", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Yes, cancel" }));
 
   expect(cancelAllDownloads).toHaveBeenCalledTimes(1);
-  const page = screen.getByRole("region", { name: "Settings" });
-  await waitFor(() => {
-    expect(within(page).getByText(/2 downloads stopped/)).toBeTruthy();
-  });
+  expect(await toastRegion().findByRole("group", { name: "2 downloads stopped" })).toBeTruthy();
 });
 
 it("turns the stages off, and takes the downloads only when the box is ticked", async () => {
@@ -85,10 +79,11 @@ it("turns the stages off, and takes the downloads only when the box is ticked", 
   await userEvent.click(screen.getByRole("button", { name: "Yes, stop" }));
 
   expect(stopAllAutomation).toHaveBeenCalledWith({ cancelDownloads: true });
-  const page = screen.getByRole("region", { name: "Settings" });
-  await waitFor(() => {
-    expect(within(page).getByText(/Automatic stages are off/)).toBeTruthy();
-  });
+  expect(
+    await toastRegion().findByRole("group", {
+      name: "Automatic stages are off; 1 hunt cleared; 1 download stopped",
+    }),
+  ).toBeTruthy();
 });
 
 it("says so when a stop did not finish", async () => {
@@ -101,8 +96,7 @@ it("says so when a stop did not finish", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Clear search queue" }));
   await userEvent.click(screen.getByRole("button", { name: "Yes, clear" }));
 
-  const page = screen.getByRole("region", { name: "Settings" });
-  await waitFor(() => {
-    expect(within(page).getByText(/1 could not be stopped/)).toBeTruthy();
-  });
+  const toast = await toastRegion().findByRole("group", { name: "1 could not be stopped" });
+  expect(toast.dataset.tone).toBe("warning");
+  expect(toast.textContent).toContain("release 4: database is locked");
 });

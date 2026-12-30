@@ -6,7 +6,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 
-import { commands, errorMessage, type ConnectionDto } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
+import { commands, type ConnectionDto } from "@/shared/ipc";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
@@ -77,11 +79,27 @@ const folderPaths = (detail: string): { label: string; path: string }[] | null =
   ];
 };
 
+const CHECKED = "connections-checked";
+
 /** Re-checks everything, including the port: the one thing that may have changed since the page opened. */
 const refresh = useMutation({
   mutationFn: () => commands.getConnections(),
+  ...failureToast(() => ({ key: CHECKED, title: "Could not check the connections" })),
   onSuccess: (rows) => {
     client.setQueryData(["connections"], rows);
+    const problems = rows.filter((row) => row.link === "fail");
+    const [first] = problems;
+    if (first === undefined) {
+      notify.success("Connections checked", { key: CHECKED, description: "No problem found." });
+    } else {
+      notify.warning(
+        `${String(problems.length)} ${problems.length === 1 ? "connection has" : "connections have"} a problem`,
+        {
+          key: CHECKED,
+          description: `${first.name}: ${first.detail}`,
+        },
+      );
+    }
   },
 });
 </script>
@@ -127,8 +145,6 @@ const refresh = useMutation({
         </UiButton>
       </UiSettingsRow>
     </UiSettingsGroup>
-
-    <p v-if="refresh.error.value" role="alert">{{ errorMessage(refresh.error.value) }}</p>
   </section>
 </template>
 

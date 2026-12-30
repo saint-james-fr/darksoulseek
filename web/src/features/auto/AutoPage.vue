@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import { autoQuery, settingsQuery } from "@/app/queries";
 import { commands, errorMessage, type ScheduleDto } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
 import AutoScopePanel from "@/shared/settings/AutoScopePanel.vue";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
@@ -30,6 +31,10 @@ const saveStage = useMutation({
     }
     return commands.savePreferences({ ...preferences, ...patch });
   },
+  ...failureToast<{ autoSearch?: boolean; autoTransfer?: boolean; autoIncludeWantlist?: boolean }>(() => ({
+    key: "auto-stages",
+    title: "Could not save the automation settings",
+  })),
   onSuccess: () => {
     void client.invalidateQueries({ queryKey: settingsQuery.queryKey });
     // The switches read AutoView, not Settings: without this the master switch snaps back until a reload.
@@ -103,6 +108,11 @@ const range = computed({
 
 const saveSchedule = useMutation({
   mutationFn: (schedule: ScheduleDto) => commands.saveSchedule(schedule),
+  // Also sent while the page is being left, where no inline line could be read.
+  ...failureToast<ScheduleDto>(() => ({
+    key: "auto-window",
+    title: "Could not save the automation window",
+  })),
   onSuccess: () => {
     void client.invalidateQueries({ queryKey: autoQuery.queryKey });
     void client.invalidateQueries({ queryKey: settingsQuery.queryKey });
@@ -171,14 +181,7 @@ const pauseLine = computed(() => {
     : pausedText[paused];
 });
 
-const error = computed(() => {
-  for (const failure of [auto.error.value, saveStage.error.value, saveSchedule.error.value]) {
-    if (failure) {
-      return errorMessage(failure);
-    }
-  }
-  return undefined;
-});
+const error = computed(() => (auto.error.value ? errorMessage(auto.error.value) : undefined));
 </script>
 
 <template>
