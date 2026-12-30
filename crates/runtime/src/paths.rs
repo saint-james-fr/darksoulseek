@@ -90,10 +90,12 @@ impl Paths {
             .flatten()
             .map(|entry| entry.path())
             .filter(|path| is_log(path))
+            // Two files can share a modification time on Linux (coarse timestamps): the later date in the name wins.
             .max_by_key(|path| {
-                std::fs::metadata(path)
+                let modified = std::fs::metadata(path)
                     .and_then(|meta| meta.modified())
-                    .ok()
+                    .ok();
+                (modified, path.clone())
             });
         newest.unwrap_or_else(|| self.data_dir.join(LOG_FILE))
     }
@@ -135,6 +137,15 @@ mod tests {
         std::fs::write(dir.path().join("darksoulseek.2026-11-30.log"), "old").unwrap();
         std::fs::write(dir.path().join("darksoulseek.2026-12-01.log"), "new").unwrap();
         std::fs::write(dir.path().join("other.log"), "not ours").unwrap();
+        let same_instant = std::time::SystemTime::now();
+        for name in ["darksoulseek.2026-11-30.log", "darksoulseek.2026-12-01.log"] {
+            std::fs::File::options()
+                .write(true)
+                .open(dir.path().join(name))
+                .unwrap()
+                .set_modified(same_instant)
+                .unwrap();
+        }
 
         let paths = Paths::daemon(dir.path());
         assert_eq!(
