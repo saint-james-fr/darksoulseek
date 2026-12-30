@@ -59,7 +59,8 @@ watch(
   { immediate: true },
 );
 
-const FOLDERS_TOAST = "folders-saved";
+/** Kept apart from a plain save, which must not replace the toast that offers to try the rewrite again. */
+const REWRITE_TOAST = "folders-rewrite";
 const rewriting = ref(false);
 
 const rewriteNote = (count: number): string =>
@@ -91,7 +92,7 @@ const rewritePaths = (from: string, to: string) => {
         },
       },
     },
-    { key: FOLDERS_TOAST },
+    { key: REWRITE_TOAST },
   );
 };
 
@@ -100,7 +101,7 @@ type Save = { folders: FoldersDto; moved: { from: string; to: string } | null };
 const save = useSettingsMutation(({ folders: input }: Save) => commands.saveFolders(input), {
   saved: ({ moved }) => {
     if (moved === null) {
-      notify.success("Folders saved", { key: FOLDERS_TOAST });
+      notify.success("Folders saved", { key: "folders-saved" });
     } else {
       rewritePaths(moved.from, moved.to);
     }

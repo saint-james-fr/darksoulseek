@@ -72,13 +72,21 @@ it("offers to rewrite the filed paths again when only the folder was saved", asy
   expect(alert.textContent).toContain("filed paths still point at the old library");
   expect(alert.textContent).toContain("the store is busy");
 
+  // Saving another folder says so beside it: it must not take the way to try again with it.
+  const downloads = screen.getByRole("textbox", { name: "Downloads" });
+  await userEvent.clear(downloads);
+  await userEvent.type(downloads, "/new/downloads");
+  await userEvent.click(screen.getByRole("button", { name: "Save folders" }));
+  await toastRegion().findByRole("group", { name: "Folders saved" });
+  expect(repointLibraryRoot).toHaveBeenCalledTimes(1);
+
   works = true;
-  await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-  const toast = await toastRegion().findByRole("group", { name: "Folders saved" });
-  expect(toast.textContent).toContain("Rewrote 1 filed path to");
+  const refusal = toastRegion().getByRole("alert");
+  await userEvent.click(within(refusal).getByRole("button", { name: "Try again" }));
+  await toastRegion().findByText(/Rewrote 1 filed path to/);
   expect(repointLibraryRoot).toHaveBeenCalledTimes(2);
   expect(repointLibraryRoot).toHaveBeenLastCalledWith({ from: previous, to: "/new/library" });
-  expect(saveFolders).toHaveBeenCalledTimes(1);
+  expect(saveFolders).toHaveBeenCalledTimes(2);
 });
 
 it("says why the reports were not cleared", async () => {
