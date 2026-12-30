@@ -8,6 +8,12 @@ export const ICON_PATHS = {
   // A newer version of the app. Not `download`, which means a transfer here.
   "arrow-up-circle": [CIRCLE, "M16 12l-4-4-4 4", "M12 16V8"],
   alert: [CIRCLE, "M12 8v4", "M12 16h.01"],
+  "alert-triangle": [
+    "M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
+    "M12 9v4",
+    "M12 17h.01",
+  ],
+  info: [CIRCLE, "M12 16v-4", "M12 8h.01"],
   activity: ["M22 12h-4l-3 9L9 3l-3 9H2"],
   sliders: [
     "M21 4h-7",
@@ -45,6 +51,7 @@ export const ICON_PATHS = {
     "M20 12a1 1 0 1 1-2 0a1 1 0 1 1 2 0z",
   ],
   check: ["M20 6L9 17l-5-5"],
+  "check-circle": [CIRCLE, "M8 12.5l2.7 2.7L16 9.5"],
   music: ["M9 18V5l12-2v13", "M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0z", "M21 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0z"],
   plus: ["M12 5v14", "M5 12h14"],
   save: ["M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z", "M17 21v-8H7v8", "M7 3v5h8"],

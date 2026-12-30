@@ -66,9 +66,10 @@
   /* Floating glass bars (selection pill): translucent panel + blur, quiet edge. */
   --blur-vibrancy: blur(20px) saturate(1.4);
 
-  /* Layers, low to high: the window foot sits over page content but under the ⌘K palette. */
+  /* Layers, low to high: the window foot sits over page content but under the ⌘K palette; a toast is over both. */
   --z-dock: 10;
   --z-overlay: 50;
+  --z-toast: 60;
 
   /* Motion: these curves instead of CSS keyword easings. Reduced motion collapses them (base.css). */
   --duration-press: 100ms;
