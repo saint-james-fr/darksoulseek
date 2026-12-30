@@ -86,7 +86,7 @@ onMounted(() => {
 }
 
 .mark[data-pending] {
-  animation: turn var(--duration-pulse) linear infinite;
+  animation: turn var(--duration-pulse) var(--ease-in-out) infinite;
 }
 
 @keyframes turn {

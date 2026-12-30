@@ -171,13 +171,13 @@ onBeforeUnmount(() => {
 
   /* Above the transfer strip, level with the selection bar's own foot. */
   inset-block-end: calc(var(--space-lg) + var(--size-control-sm));
-  inline-size: min(22.5rem, calc(100vw - 2 * var(--space-2xl)));
+  inline-size: min(27.75rem, calc(100vw - 2 * var(--space-2xl)));
   pointer-events: none;
 }
 
 body:has(.shell) .toasts {
   inset-inline-start: calc(var(--size-rail) + var(--space-2xl));
-  inline-size: min(22.5rem, calc(100vw - var(--size-rail) - 2 * var(--space-2xl)));
+  inline-size: min(27.75rem, calc(100vw - var(--size-rail) - 2 * var(--space-2xl)));
 }
 
 /* The selection bar floats in this column too: the stack rises above it. */

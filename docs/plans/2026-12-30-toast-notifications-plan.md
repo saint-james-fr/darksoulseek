@@ -16,6 +16,7 @@ stay in the page. The table is in `docs/design-system.md` under "Feedback".
 | `notify`                | `web/src/shared/notify.ts`: the only entry point                                   |
 | Stack, countdowns, keys | `web/src/shared/ui/toast-store.ts`                                                 |
 | Card, host              | `web/src/shared/ui/UiToast.vue`, `UiToastHost.vue` (mounted once in `app/App.vue`) |
+| Failure of a command    | `web/src/shared/failure-toast.ts`, spread into `useMutation`                       |
 | Bulk wording            | `web/src/shared/bulk-outcome.ts`, used by `useBulkAction` and Maintenance          |
 
 ## Decisions
