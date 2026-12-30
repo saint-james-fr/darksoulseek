@@ -10,13 +10,14 @@ import {
   commands,
   errorMessage,
   inShell,
-  openInBrowser,
-  revealInFileManager,
   type MatchDto,
   type PickDto,
   type TrackPickDto,
   type TrackRow,
 } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
+import { notify } from "@/shared/notify";
+import { openFolder, openLink } from "@/shared/open-outside";
 import { releaseState } from "@/shared/release-status";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
@@ -69,11 +70,36 @@ const artworkError = computed(() =>
   artwork.isError.value && artwork.error.value ? errorMessage(artwork.error.value) : undefined,
 );
 
-const hunt = useMutation({ mutationFn: () => commands.huntRelease(releaseId) });
-const stopHunt = useMutation({ mutationFn: () => commands.stopHunt(releaseId) });
-const skip = useMutation({ mutationFn: () => commands.skipRelease(releaseId) });
-const unskip = useMutation({ mutationFn: () => commands.unskipRelease(releaseId) });
-const cancel = useMutation({ mutationFn: () => commands.cancelTransfers(releaseId) });
+const releaseName = computed(() =>
+  view.value ? `${view.value.release.artist} — ${view.value.release.title}` : "this release",
+);
+
+const refusal = <Input = void,>(action: string, describe: (name: string, input: Input) => string) =>
+  failureToast<Input>((input) => ({
+    key: `release-${action}:${String(releaseId)}`,
+    title: `Could not ${describe(releaseName.value, input)}`,
+  }));
+
+const hunt = useMutation({
+  mutationFn: () => commands.huntRelease(releaseId),
+  ...refusal("hunt", (name) => `hunt ${name}`),
+});
+const stopHunt = useMutation({
+  mutationFn: () => commands.stopHunt(releaseId),
+  ...refusal("stop", (name) => `stop the hunt for ${name}`),
+});
+const skip = useMutation({
+  mutationFn: () => commands.skipRelease(releaseId),
+  ...refusal("skip", (name) => `skip ${name}`),
+});
+const unskip = useMutation({
+  mutationFn: () => commands.unskipRelease(releaseId),
+  ...refusal("unskip", (name) => `unskip ${name}`),
+});
+const cancel = useMutation({
+  mutationFn: () => commands.cancelTransfers(releaseId),
+  ...refusal("cancel", (name) => `cancel the downloads of ${name}`),
+});
 
 type BeforeSkip = { wanted: string[]; hunting: boolean; paused: boolean; downloading: boolean };
 /** What Skip took away, kept until the page is left so Undo can hand it back. */
@@ -81,6 +107,7 @@ const beforeSkip = ref<BeforeSkip | null>(null);
 const undoSkip = useMutation({
   mutationFn: (before: BeforeSkip) =>
     commands.undoSkip(releaseId, before.wanted, before.hunting, before.paused),
+  ...refusal<BeforeSkip>("undo-skip", (name) => `undo the skip of ${name}`),
   onSuccess: () => {
     beforeSkip.value = null;
   },
@@ -108,6 +135,7 @@ const runSkip = () => {
 const queue = useMutation({
   mutationFn: (input: { picks: PickDto[]; wholeRelease: boolean }) =>
     commands.downloadPicks(releaseId, input.picks, input.wholeRelease),
+  ...refusal<{ picks: PickDto[]; wholeRelease: boolean }>("download", (name) => `download ${name}`),
 });
 
 /** Stays busy until the notice refetch shows the transfer, so the button cannot be clicked twice. */
@@ -365,33 +393,20 @@ const backToLibrary = () => {
   }
 };
 
-const openError = ref<string>();
-
-const openOnDiscogs = async (url: string) => {
-  openError.value = undefined;
-  try {
-    await openInBrowser(url);
-  } catch (error) {
-    openError.value = `The browser did not open: ${errorMessage(error)}`;
-  }
-};
-
-const folderError = ref<string>();
-
-const openLibraryFolder = async (path: string) => {
-  folderError.value = undefined;
-  try {
-    await revealInFileManager(path);
-  } catch (error) {
-    folderError.value = `The folder did not open: ${errorMessage(error)}`;
-  }
-};
-
 const checkFiles = () => {
   void router.push({ name: "library-maintenance", query: { release: String(releaseId) } });
 };
 
-const remove = useMutation({ mutationFn: () => commands.removeRelease(releaseId) });
+const removeRefusal = refusal("remove", (name) => `remove ${name}`);
+const remove = useMutation({
+  mutationFn: () => commands.removeRelease(releaseId),
+  // The name leaves with the release, so it is read before the command goes.
+  onMutate: () => ({ ...removeRefusal.onMutate(), name: releaseName.value }),
+  onSuccess: (_done, _input, said) => {
+    notify.success("Removed from the app", { key: "release-removed", description: said.name });
+  },
+  onError: removeRefusal.onError,
+});
 
 const confirmRemove = () => {
   const current = view.value;
@@ -418,25 +433,34 @@ const refetchAfterFiles = async () => {
   await client.invalidateQueries({ queryKey: releaseKeys.lists() });
 };
 
-const deleteNote = ref<string | null>(null);
 watch(
   () => releaseId,
   () => {
-    deleteNote.value = null;
     beforeSkip.value = null;
   },
 );
 
+/** The result of a deletion: the rows change far from the menu that asked for it. */
+const FILES_CHANGED = "release-files-changed";
+
+const deleteTrackRefusal = refusal<string>(
+  "delete-track",
+  (name, position) => `delete the file of ${position} from ${name}`,
+);
 const deleteFiledTrack = useMutation({
   mutationFn: (position: string) => commands.deleteFiledTrack(releaseId, position),
-  onMutate: () => {
-    deleteNote.value = null;
-  },
+  onMutate: deleteTrackRefusal.onMutate,
   onSuccess: async () => {
-    deleteNote.value = "Deleted the filed file · path logged.";
+    notify.success("Deleted the filed file", {
+      key: FILES_CHANGED,
+      description: "Its path is in the deletion log.",
+    });
     await refetchAfterFiles();
   },
-  onError: refetchAfterFiles,
+  onError: async (error, position, said) => {
+    deleteTrackRefusal.onError(error, position, said);
+    await refetchAfterFiles();
+  },
 });
 
 const confirmDeleteFiledTrack = (track: TrackRow) => {
@@ -453,16 +477,21 @@ const confirmDeleteFiledTrack = (track: TrackRow) => {
   }
 };
 
+const removeRowRefusal = refusal<string>(
+  "remove-track",
+  (name, position) => `remove ${position} from ${name}`,
+);
 const removeRow = useMutation({
   mutationFn: (position: string) => commands.removeTrack(releaseId, position),
-  onMutate: () => {
-    deleteNote.value = null;
-  },
+  onMutate: removeRowRefusal.onMutate,
   onSuccess: async () => {
-    deleteNote.value = "Track removed from the release.";
+    notify.success("Track removed from the release", { key: FILES_CHANGED });
     await refetchAfterFiles();
   },
-  onError: refetchAfterFiles,
+  onError: async (error, position, said) => {
+    removeRowRefusal.onError(error, position, said);
+    await refetchAfterFiles();
+  },
 });
 
 const confirmRemoveRow = (track: TrackRow) => {
@@ -476,16 +505,21 @@ const confirmRemoveRow = (track: TrackRow) => {
   }
 };
 
+const deleteFilesRefusal = refusal("delete-files", (name) => `delete the files of ${name}`);
 const deleteFiles = useMutation({
   mutationFn: () => commands.deleteReleaseFiles(releaseId),
-  onMutate: () => {
-    deleteNote.value = null;
-  },
+  onMutate: deleteFilesRefusal.onMutate,
   onSuccess: async (deleted) => {
-    deleteNote.value = `Deleted ${String(deleted)} ${deleted === 1 ? "file" : "files"} · paths logged.`;
+    notify.success(`Deleted ${deleted.toLocaleString()} ${deleted === 1 ? "file" : "files"}`, {
+      key: FILES_CHANGED,
+      description: `${deleted === 1 ? "Its path is" : "Their paths are"} in the deletion log.`,
+    });
     await refetchAfterFiles();
   },
-  onError: refetchAfterFiles,
+  onError: async (error, _input, said) => {
+    deleteFilesRefusal.onError(error, undefined, said);
+    await refetchAfterFiles();
+  },
 });
 
 const confirmDeleteFiles = () => {
@@ -642,6 +676,7 @@ const menuActions = computed(() => actions.value);
 
 const searchAlternatives = useMutation({
   mutationFn: () => commands.searchDiscogs(alternativesFor.value, 10),
+  ...refusal("search-discogs", () => "search Discogs"),
   onSuccess: (matches) => {
     alternatives.value = matches;
     searchedAlternatives.value = true;
@@ -649,8 +684,13 @@ const searchAlternatives = useMutation({
 });
 
 const repick = useMutation({
-  mutationFn: (discogs: number) => commands.repickManualRelease(releaseId, discogs),
-  onSuccess: async (opened) => {
+  mutationFn: (match: MatchDto) => commands.repickManualRelease(releaseId, match.discogs),
+  ...refusal<MatchDto>("repick", (name) => `change the release ${name} stands for`),
+  onSuccess: async (opened, match) => {
+    notify.success("Release changed", {
+      key: "release-repicked",
+      description: `${match.artist} — ${match.title}`,
+    });
     picking.value = false;
     alternatives.value = [];
     searchedAlternatives.value = false;
@@ -663,12 +703,16 @@ const repick = useMutation({
 });
 
 const applyMetadata = useMutation({
-  mutationFn: (discogs: number) => commands.applyDiscogsMetadata(releaseId, discogs),
+  mutationFn: (match: MatchDto) => commands.applyDiscogsMetadata(releaseId, match.discogs),
+  ...refusal<MatchDto>("apply-metadata", (name) => `apply the metadata to ${name}`),
   onSuccess: async (files) => {
-    appliedNote.value =
-      files > 0
-        ? `Metadata applied · retagged ${String(files)} ${files === 1 ? "file" : "files"}.`
-        : "Metadata applied. The file will be tagged when it is written to the library.";
+    notify.success("Metadata applied", {
+      key: "release-metadata",
+      description:
+        files > 0
+          ? `Retagged ${files.toLocaleString()} ${files === 1 ? "file" : "files"}.`
+          : "The file will be tagged when it is written to the library.",
+    });
     picking.value = false;
     alternatives.value = [];
     searchedAlternatives.value = false;
@@ -676,30 +720,6 @@ const applyMetadata = useMutation({
     await client.invalidateQueries({ queryKey: releaseKeys.lists() });
   },
 });
-const appliedNote = ref<string | null>(null);
-
-const repickError = computed(() => {
-  const failure = applyMetadata.error.value ?? repick.error.value ?? searchAlternatives.error.value;
-  return failure ? errorMessage(failure) : undefined;
-});
-
-const errors = computed(() =>
-  [
-    openError.value,
-    folderError.value,
-    hunt.error.value ? errorMessage(hunt.error.value) : undefined,
-    stopHunt.error.value ? errorMessage(stopHunt.error.value) : undefined,
-    skip.error.value ? errorMessage(skip.error.value) : undefined,
-    unskip.error.value ? errorMessage(unskip.error.value) : undefined,
-    undoSkip.error.value ? errorMessage(undoSkip.error.value) : undefined,
-    cancel.error.value ? errorMessage(cancel.error.value) : undefined,
-    queue.error.value ? errorMessage(queue.error.value) : undefined,
-    remove.error.value ? errorMessage(remove.error.value) : undefined,
-    deleteFiledTrack.error.value ? errorMessage(deleteFiledTrack.error.value) : undefined,
-    removeRow.error.value ? errorMessage(removeRow.error.value) : undefined,
-    deleteFiles.error.value ? errorMessage(deleteFiles.error.value) : undefined,
-  ].filter((message): message is string => message !== undefined),
-);
 </script>
 
 <template>
@@ -749,8 +769,8 @@ const errors = computed(() =>
         :library-folder="view.libraryFolder ?? undefined"
         :can-reveal-folder="inShell()"
         @primary="runPrimary"
-        @open-discogs="openOnDiscogs(view.discogsUrl ?? '')"
-        @open-library="openLibraryFolder(view.libraryFolder ?? '')"
+        @open-discogs="openLink(view.discogsUrl ?? '')"
+        @open-library="openFolder(view.libraryFolder ?? '')"
       />
       <p v-if="activityLine" class="status-line">
         <span class="status-dot" aria-hidden="true" />
@@ -770,7 +790,6 @@ const errors = computed(() =>
           >Undo</UiButton
         >
       </p>
-      <p v-for="message in errors" :key="message" role="alert">{{ message }}</p>
 
       <ReleaseMetrics
         :filed="library.filed"
@@ -830,7 +849,7 @@ const errors = computed(() =>
               :title="`${match.artist} — ${match.title}`"
               :meta="[match.year, match.label, match.format].filter(Boolean).join(' · ') || undefined"
               :disabled="repick.isPending.value || applyMetadata.isPending.value"
-              @select="view.discogsUrl ? repick.mutate(match.discogs) : applyMetadata.mutate(match.discogs)"
+              @select="view.discogsUrl ? repick.mutate(match) : applyMetadata.mutate(match)"
             >
               <template #leading>
                 <UiCover :url="match.thumbUrl" size="sm" />
@@ -838,11 +857,7 @@ const errors = computed(() =>
             </UiChoiceCard>
           </li>
         </ul>
-        <p v-if="repickError" role="alert">{{ repickError }}</p>
-        <p v-if="appliedNote" class="note" role="status">{{ appliedNote }}</p>
       </div>
-
-      <p v-if="deleteNote" class="note" role="status">{{ deleteNote }}</p>
 
       <ReleaseTracklist
         :view="view"

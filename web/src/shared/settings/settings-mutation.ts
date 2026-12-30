@@ -15,13 +15,13 @@ const settingsMutationKey = ["settings"] as const;
  * replaces the cache when no other settings command is waiting, so an older reply never undoes a newer change.
  *
  * `toast` names the outcomes worth a toast: `failed` where no field can carry the reason, `done` where the change is
- * not visible by itself. A form that shows the refusal on its field reads `message()` instead.
+ * not visible by itself (`detail` is its second line). A form that shows the refusal on its field reads `message()` instead.
  */
 export const useSettingsMutation = <Input>(
   send: (input: Input, cached: SettingsDto | undefined) => Promise<SettingsDto>,
   options: {
     optimistic?: (settings: SettingsDto, input: Input) => SettingsDto;
-    toast?: { failed?: string; done?: string };
+    toast?: { failed?: string; done?: string; detail?: string };
   } = {},
 ) => {
   const { optimistic, toast } = options;
@@ -47,7 +47,7 @@ export const useSettingsMutation = <Input>(
         client.setQueryData(settingsQuery.queryKey, settings);
       }
       if (toast?.done !== undefined) {
-        notify.success(toast.done, { key });
+        notify.success(toast.done, { key, description: toast.detail });
       }
     },
     onError: (error) => {

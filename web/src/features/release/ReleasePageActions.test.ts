@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { mockApp, onboarded, renderApp } from "@/app/testing";
+import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
 import { events, openInBrowser, type ReleaseView } from "@/shared/ipc";
 
 import { clickMenuItem, openMenu, otherView, releaseButton, view } from "./release-page-fixtures";
@@ -35,6 +35,8 @@ it("applies Discogs artwork from the cover art panel", async () => {
   await user.click(await screen.findByRole("button", { name: "Use Discogs cover" }));
 
   expect(applyDiscogsCoverArt).toHaveBeenCalledWith({ releaseId: 7 });
+  const toast = await toastRegion().findByRole("group", { name: "Discogs cover applied" });
+  expect(toast.textContent).toContain("Updated tags in 2 files.");
 });
 
 it("sends you to the health page scoped to this release", async () => {
@@ -63,7 +65,35 @@ it("says why the browser did not open", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: "Open on Discogs" }));
 
-  expect((await screen.findByRole("alert")).textContent).toContain("no default browser");
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("The browser did not open");
+  expect(alert.textContent).toContain("no default browser");
+});
+
+it("names the action and the release when a command is refused, and forgets it on the next try", async () => {
+  let refuse = true;
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => view,
+    skipRelease: () => {
+      if (refuse) {
+        throw new Error("the store is busy");
+      }
+      return null;
+    },
+  });
+  await renderApp("/release/7");
+
+  await clickMenuItem("Skip");
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("Could not skip Broadcast — Tender Buttons");
+  expect(alert.textContent).toContain("the store is busy");
+
+  refuse = false;
+  await clickMenuItem("Skip");
+  await waitFor(() => {
+    expect(toastRegion().queryByRole("alert")).toBeNull();
+  });
 });
 
 it("hunts and stops from the metrics tile", async () => {
@@ -257,6 +287,8 @@ it("re-picks another pressing and reloads the release", async () => {
   await waitFor(() => {
     expect(getRelease).toHaveBeenCalledTimes(2);
   });
+  const toast = await toastRegion().findByRole("group", { name: "Release changed" });
+  expect(toast.textContent).toContain("Broadcast — Work and Non Work (reissue)");
 });
 
 it("enriches an unlinked Other release from the menu", async () => {
@@ -294,6 +326,9 @@ it("enriches an unlinked Other release from the menu", async () => {
   await userEvent.click(within(alternatives).getByRole("button", { name: /Work and Non Work/ }));
 
   expect(applyDiscogsMetadata).toHaveBeenCalledWith({ release: 7, discogsRelease: 2001 });
+  const toast = await toastRegion().findByRole("group", { name: "Metadata applied" });
+  expect(toast.textContent).toContain("Retagged 1 file.");
+  expect(screen.queryByRole("heading", { name: "Enrich with Discogs" })).toBeNull();
 });
 
 it("says why a pick that is already in the library was not kept here", async () => {
@@ -324,8 +359,9 @@ it("says why a pick that is already in the library was not kept here", async () 
   const alternatives = await screen.findByRole("list", { name: "Other releases" });
   await userEvent.click(within(alternatives).getByRole("button", { name: /Work and Non Work/ }));
 
-  const alert = await screen.findByRole("alert");
-  expect(alert.textContent).toBe("That release is already in your library (release 3).");
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("Could not change the release Broadcast — Tender Buttons stands for");
+  expect(alert.textContent).toContain("That release is already in your library (release 3).");
 });
 
 it("removes a release only after the user confirms, then returns to the list", async () => {
@@ -345,6 +381,8 @@ it("removes a release only after the user confirms, then returns to the list", a
       expect(removeRelease).toHaveBeenCalledWith({ releaseId: 7 });
       expect(router.currentRoute.value.name).toBe("library");
     });
+    const toast = await toastRegion().findByRole("group", { name: "Removed from the app" });
+    expect(toast.textContent).toContain("Broadcast — Tender Buttons");
   } finally {
     confirm.mockRestore();
   }
@@ -373,7 +411,8 @@ it("deletes one filed row from the library after confirming", async () => {
     await waitFor(() => {
       expect(deleteFiledTrack).toHaveBeenCalledWith({ release: 7, position: "A1" });
     });
-    expect(await screen.findByText("Deleted the filed file · path logged.")).toBeTruthy();
+    const toast = await toastRegion().findByRole("group", { name: "Deleted the filed file" });
+    expect(toast.textContent).toContain("Its path is in the deletion log.");
   } finally {
     confirm.mockRestore();
   }
@@ -459,6 +498,7 @@ it("removes a row from the release after confirming", async () => {
     await waitFor(() => {
       expect(removeTrack).toHaveBeenCalledWith({ release: 7, position: "B1" });
     });
+    expect(await toastRegion().findByRole("group", { name: "Track removed from the release" })).toBeTruthy();
   } finally {
     confirm.mockRestore();
   }
@@ -503,7 +543,8 @@ it("deletes every filed file of a release from the hero menu", async () => {
     await waitFor(() => {
       expect(deleteReleaseFiles).toHaveBeenCalledWith({ release: 7 });
     });
-    expect(await screen.findByText("Deleted 1 file · paths logged.")).toBeTruthy();
+    const toast = await toastRegion().findByRole("group", { name: "Deleted 1 file" });
+    expect(toast.textContent).toContain("Its path is in the deletion log.");
   } finally {
     confirm.mockRestore();
   }

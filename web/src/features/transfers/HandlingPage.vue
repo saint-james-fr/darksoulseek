@@ -4,6 +4,7 @@ import { computed } from "vue";
 
 import { releaseKeys } from "@/app/queries";
 import { commands, type HandlingRow } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
 import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
@@ -34,18 +35,15 @@ const refresh = () => {
   void client.invalidateQueries({ queryKey: releaseKeys.lists() });
 };
 const nameOf = (row: HandlingRow) => `${row.artist} — ${row.title}`;
-const failureKey = (row: HandlingRow) => `handling-retry:${String(row.release)}`;
 const retryOne = useMutation({
   mutationFn: (row: HandlingRow) => commands.retryRelease(row.release),
-  onMutate: (row) => {
-    notify.dismiss(failureKey(row));
-  },
+  ...failureToast((row: HandlingRow) => ({
+    key: `handling-retry:${String(row.release)}`,
+    title: `Could not retry ${nameOf(row)}`,
+  })),
   onSuccess: (_result, row) => {
     refresh();
     notify.success("Retry started", { description: nameOf(row), key: "handling-retry" });
-  },
-  onError: (error, row) => {
-    notify.failure(`Could not retry ${nameOf(row)}`, error, { key: failureKey(row) });
   },
 });
 

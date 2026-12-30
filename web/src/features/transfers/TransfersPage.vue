@@ -5,6 +5,7 @@ import { useRoute } from "vue-router";
 
 import { releaseKeys, transfersDetailsKey } from "@/app/queries";
 import { commands, type ActiveTransferLineDto } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
 import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -72,18 +73,15 @@ const sendCancel = (line: ActiveTransferLineDto) =>
 const lineKey = (line: ActiveTransferLineDto) => `${String(line.release.id)}-${line.transfer.position}`;
 const lineName = (line: ActiveTransferLineDto) =>
   `${line.release.artist} — ${line.release.title} ${line.transfer.position}`;
-const failureKey = (line: ActiveTransferLineDto) => `transfer-cancel:${lineKey(line)}`;
 const cancel = useMutation({
   mutationFn: sendCancel,
-  onMutate: (line) => {
-    notify.dismiss(failureKey(line));
-  },
+  ...failureToast((line: ActiveTransferLineDto) => ({
+    key: `transfer-cancel:${lineKey(line)}`,
+    title: `Could not cancel ${lineName(line)}`,
+  })),
   onSuccess: (_result, line) => {
     refresh();
     notify.success("Download cancelled", { description: lineName(line), key: "transfer-cancel" });
-  },
-  onError: (error, line) => {
-    notify.failure(`Could not cancel ${lineName(line)}`, error, { key: failureKey(line) });
   },
 });
 
