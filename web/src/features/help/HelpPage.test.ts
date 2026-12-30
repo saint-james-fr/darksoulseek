@@ -76,8 +76,9 @@ it("shows the GHCR image when a server update is available", async () => {
   await renderApp("/help");
 
   const aside = await screen.findByRole("complementary", { name: "About this app" });
-  expect(await within(aside).findByText("ghcr.io/saint-james-fr/darksoulseek:2.2.0")).toBeTruthy();
-  expect(within(aside).getByRole("button", { name: "Copy image and pull commands" })).toBeTruthy();
+  expect(await within(aside).findByText(/ghcr\.io\/saint-james-fr\/darksoulseek:2\.2\.0/)).toBeTruthy();
+  expect(within(aside).getByText("docker compose pull && docker compose up -d")).toBeTruthy();
+  expect(within(aside).queryByRole("button", { name: /Download/ })).toBeNull();
 });
 
 it("filters FAQ items by topic and search query", async () => {

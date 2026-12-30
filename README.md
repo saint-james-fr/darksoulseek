@@ -131,7 +131,7 @@ Before the first launch:
 - The builds are **unsigned**. On macOS, right-click the app → **Open** the first time (or
   `xattr -dr com.apple.quarantine /Applications/darksoulseek.app`). On Windows, SmartScreen may ask you to confirm:
   **More info → Run anyway**.
-- There is **no auto-updater** yet: download the next DMG or installer and replace the app.
+- There is **no auto-updater**: the app says when a new version is out, then you download it and replace the app.
 
 ### Server
 

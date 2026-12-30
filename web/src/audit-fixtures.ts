@@ -3,7 +3,7 @@
  * the Discogs link popover, Skip with its Undo, the jobs that failed inside the app, and a first launch. Kept out of
  * the page fixtures so the harness entry stays under the file-size gate.
  */
-import { events, type MatchDto, type ReleaseView } from "@/shared/ipc";
+import { events, type MatchDto, type ReleaseView, type UpdateCheckDto } from "@/shared/ipc";
 
 /** Skip, Unskip and Undo move one flag per release, so the page's "Skipped. Undo" line can be audited. */
 const skipped = new Set<number>();
@@ -53,6 +53,26 @@ export const extraFixtures = {
     files: 1903,
     hasEnv: true,
   }),
+  // Add `?audit-update=desktop` or `=container` to any route for the update mark and its panel.
+  checkForUpdate: (): UpdateCheckDto => {
+    const channel = /audit-update=(desktop|container)/.exec(location.hash)?.[1];
+    const releases = "https://github.com/saint-james-fr/darksoulseek/releases";
+    return {
+      status: channel === undefined ? "up_to_date" : "available",
+      current: "0.1.0",
+      latest: channel === undefined ? "0.1.0" : "0.2.0",
+      notesUrl: `${releases}/tag/v0.2.0`,
+      action:
+        channel === "container"
+          ? {
+              kind: "show_pull",
+              image: "ghcr.io/saint-james-fr/darksoulseek:0.2.0",
+              compose_hint: "docker compose pull && docker compose up -d",
+            }
+          : { kind: "open_url", url: `${releases}/latest` },
+      detail: null,
+    };
+  },
   skipRelease: ({ releaseId }: { releaseId: number }) => setSkipped(releaseId, true),
   undoSkip: ({ releaseId }: { releaseId: number }) => setSkipped(releaseId, false),
   unskipRelease: ({ releaseId }: { releaseId: number }) => setSkipped(releaseId, false),

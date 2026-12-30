@@ -123,6 +123,10 @@ idle branches collapsible (a closed branch keeps a total count), and the app's f
 and foot glyphs share one left edge; branch labels, branch children and foot labels share the text edge after the
 glyph. Search is a visible place, not only a shortcut.
 
+While a newer version of the app is out, an accent **update mark** (`UpdateButton`) sits on the brand's row, or in the top
+bar on a phone. It opens a popover (a sheet on a phone) with the download, or the command on a container. It never
+covers the page by itself, never installs, and goes when the app is up to date.
+
 The **bottom chrome** is a stack. The transfer strip is pinned to the window foot; the bulk selection bar floats
 above it, never through it, and the main column reserves that height so the last row stays reachable.
 

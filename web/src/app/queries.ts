@@ -23,11 +23,12 @@ export const appInfoQuery = queryOptions({
   staleTime: Infinity,
 });
 
-/** Soft GitHub manifest check. Cached for a day; Help can refetch on demand. */
+/** Soft GitHub manifest check: at launch, then when the window gets focus and the answer is over a day old. */
 export const updateCheckQuery = queryOptions({
   queryKey: ["update-check"] as const,
   queryFn: () => commands.checkForUpdate(),
   staleTime: 24 * 60 * 60 * 1000,
+  refetchOnWindowFocus: true,
   retry: false,
 });
 

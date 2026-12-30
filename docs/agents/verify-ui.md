@@ -26,7 +26,8 @@ cd web && yarn dev
 `#/library`, `#/needs-you`, `#/transfers`, `#/handling`, `#/hunts`. Maintenance is seeded too: open
 `#/library/maintenance?lane=names` and click **Scan the library** once, then move between lanes (the laneless
 fixtures include `?lane=dupes` for the inspector sheet). `#/setup?audit-onboarding=1` renders onboarding after it is
-done, so the setup screen can be audited without resetting the harness.
+done, so the setup screen can be audited without resetting the harness. `?audit-update=desktop` or
+`=container` on any route shows the update mark and its panel.
 
 The browser-only account screens are there too (`src/audit-auth.ts`): `#/login`, with `?audit-login=first`, `=new` or
 `=ended` for the first start, the sign-up form and an ended session; `#/account` for the first-start setup; `#/profile`
