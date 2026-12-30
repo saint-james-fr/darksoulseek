@@ -1,5 +1,6 @@
 import { screen } from "@testing-library/vue";
-import { expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { expect, it, vi } from "vitest";
 
 import { mockApp, renderApp } from "@/app/testing";
 
@@ -34,4 +35,26 @@ it("says nothing is being retried rather than leaving a gap", async () => {
 
   expect(await screen.findByRole("heading", { name: "Nothing to retry" })).toBeTruthy();
   expect(screen.getByText(/Nothing is being retried/)).toBeTruthy();
+});
+
+it("retries a release once, however many of its tracks are ticked", async () => {
+  const retryRelease = vi.fn(() => null);
+  const failing = (track: string) => ({
+    release: 7,
+    artist: "Broadcast",
+    title: "Tender Buttons",
+    thumbUrl: null,
+    track,
+    attempts: 2,
+    nextTryAt: null,
+  });
+  mockApp({ getHandling: () => [failing("A1"), failing("A2")], retryRelease });
+  await renderApp("/handling");
+
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select every row" }));
+  await userEvent.click(screen.getByRole("button", { name: "Try selected now" }));
+
+  expect((await screen.findByRole("status")).textContent).toContain("Try now: 1 done.");
+  expect(retryRelease).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("toolbar", { name: "Selection" })).toBeNull();
 });

@@ -4,12 +4,18 @@ import { computed, ref, watch } from "vue";
 
 import { releaseKeys } from "@/app/queries";
 import { commands, errorMessage, type ListRequest, type ReleaseRow } from "@/shared/ipc";
+import UiButton from "@/shared/ui/UiButton.vue";
+import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiSelectAll from "@/shared/ui/UiSelectAll.vue";
+import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
+import { useBulkAction } from "@/shared/ui/use-bulk-action";
+import { useSelection } from "@/shared/ui/use-selection";
 
 import { DEFAULT_FILTERS, listRequest } from "./library-url";
 import { queueOptimistically, rollBackRow } from "./optimistic-download";
@@ -103,9 +109,23 @@ const tabs = computed((): TabItem[] => {
   }));
 });
 
-/** Queue every missing track's best above-floor source. The all-green tab's one verb. */
+/** Queue every missing track's best above-floor source. */
 const client = useQueryClient();
-const downloadOne = useMutation({ mutationFn: (id: number) => commands.downloadBest(id) });
+const sendDownload = async (release: ReleaseRow) => {
+  queued.value.add(release.id);
+  // The row turns Downloading in this frame: the command commits that same state before it answers.
+  const snapshot = queueOptimistically(client, release.id);
+  try {
+    await commands.downloadBest(release.id);
+  } catch (error) {
+    // A refusal commits nothing: put the row back now, then refresh what else the store shows.
+    queued.value.delete(release.id);
+    rollBackRow(client, snapshot, release.id);
+    void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+    throw error;
+  }
+};
+const downloadOne = useMutation({ mutationFn: sendDownload });
 const downloadError = ref<string | null>(null);
 
 // A refusal belongs to the list it happened on, not to the next tab the user opens.
@@ -115,19 +135,41 @@ watch(current, () => {
 
 const download = (release: ReleaseRow) => {
   downloadError.value = null;
-  queued.value.add(release.id);
-  // The row turns Downloading in this frame: the command commits that same state before it answers.
-  const snapshot = queueOptimistically(client, release.id);
-  downloadOne.mutate(release.id, {
-    onError: (error) => {
-      // A refusal commits nothing: put the row back now, then refresh what else the store shows.
-      queued.value.delete(release.id);
-      rollBackRow(client, snapshot, release.id);
-      void client.invalidateQueries({ queryKey: releaseKeys.lists() });
-      downloadError.value = `Could not download ${release.artist} — ${release.title}: ${errorMessage(error)}`;
-    },
+  downloadOne.mutateAsync(release).catch((error: unknown) => {
+    downloadError.value = `Could not download ${release.artist} — ${release.title}: ${errorMessage(error)}`;
   });
 };
+
+const selection = useSelection(
+  () => shown.value.map((release) => release.id),
+  () => current.value,
+);
+const bulk = useBulkAction({
+  drop: selection.drop,
+  scope: () => current.value,
+  settled: () => void client.invalidateQueries({ queryKey: releaseKeys.lists() }),
+});
+
+const picked = () => shown.value.filter((release) => selection.has(release.id));
+const label = (release: ReleaseRow) => `${release.artist} — ${release.title}`;
+
+const downloadSelected = () =>
+  bulk.run(
+    "Download",
+    picked()
+      .filter((release) => !queued.value.has(release.id))
+      .map((release) => ({ keys: [release.id], label: label(release), send: () => sendDownload(release) })),
+  );
+
+const stopSelected = () =>
+  bulk.run(
+    "Stop",
+    picked().map((release) => ({
+      keys: [release.id],
+      label: label(release),
+      send: () => commands.stopHunt(release.id),
+    })),
+  );
 
 const emptyTitle = computed(() => {
   switch (current.value) {
@@ -168,9 +210,9 @@ const listLabel = computed(
     })[current.value],
 );
 
-/** The shared row, with Hunt's four tracks: art, record, track bar and the action cell the row always keeps. */
+/** The shared row, with Hunt's five tracks: pick, art, record, track bar and the action cell the row always keeps. */
 const rowGrid =
-  "grid-cols-[var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[var(--size-row-compact)_minmax(0,1fr)_auto]";
+  "grid-cols-[2rem_var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
@@ -183,6 +225,24 @@ const rowGrid =
     />
     <UiTabRow :tabs="tabs" :current="current" label="Hunt state" />
     <p v-if="downloadError" role="alert">{{ downloadError }}</p>
+    <p v-if="bulk.outcome.value" :role="bulk.outcome.value.tone">{{ bulk.outcome.value.text }}</p>
+    <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
+      <UiButton
+        v-if="current === 'hunting'"
+        size="sm"
+        :busy="bulk.running.value !== null"
+        @click="stopSelected"
+        >Stop selected</UiButton
+      >
+      <UiButton
+        v-else
+        variant="primary"
+        size="sm"
+        :busy="bulk.running.value !== null"
+        @click="downloadSelected"
+        >Download selected</UiButton
+      >
+    </UiSelectionBar>
     <UiLoadError
       v-if="releases.isError.value && !releases.data.value"
       title="Could not load the hunts"
@@ -191,8 +251,13 @@ const rowGrid =
     />
     <UiSkeleton v-else-if="huntsLoading" shape="row" :lines="3" />
     <UiEmptyState v-else-if="shown.length === 0" icon="search" :title="emptyTitle" :body="emptyBody" />
+    <UiSelectAll
+      v-if="!huntsLoading && shown.length > 0"
+      :model-value="selection.all.value"
+      @update:model-value="selection.toggleAll"
+    />
     <ul
-      v-else
+      v-if="!huntsLoading && shown.length > 0"
       class="rows m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0"
       :aria-label="listLabel"
     >
@@ -212,6 +277,14 @@ const rowGrid =
           :class="rowGrid"
           @action="download(release)"
         >
+          <template #pick>
+            <UiCheckbox
+              :model-value="selection.has(release.id)"
+              :label="`Select ${release.artist} — ${release.title}`"
+              hide-label
+              @update:model-value="(on) => selection.toggle(release.id, on === true)"
+            />
+          </template>
           <template #state>
             <TrackProgressBar :release="release" />
             <span

@@ -198,3 +198,48 @@ it("keeps the optimistic row when a list read started before the click lands aft
     .find((entry) => entry.id === 1);
   expect(cached?.status).toBe("transferring");
 });
+
+it("downloads every ticked release from sources found", async () => {
+  const downloadBest = vi.fn(() => null);
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () =>
+      page([
+        row({ id: 1, title: "Tender Buttons", status: "candidates_found" }),
+        row({ id: 2, title: "Haha Sound", status: "candidates_found" }),
+      ]),
+    downloadBest,
+  });
+  await renderApp("/hunts/candidates_found");
+
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select every row" }));
+  await userEvent.click(screen.getByRole("button", { name: "Download selected" }));
+
+  await waitFor(() => {
+    expect(downloadBest.mock.calls).toEqual([[{ releaseId: 1 }], [{ releaseId: 2 }]]);
+  });
+});
+
+it("stops every ticked hunt, and forgets the ticks on another tab", async () => {
+  const stopHunt = vi.fn(() => null);
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () => page([row({ id: 3, status: "hunting", hunting: true })]),
+    stopHunt,
+  });
+  await renderApp("/hunts/hunting");
+
+  await userEvent.click(await screen.findByRole("checkbox", { name: /^Select Broadcast/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Stop selected" }));
+  await waitFor(() => {
+    expect(stopHunt).toHaveBeenCalledWith({ releaseId: 3 });
+  });
+
+  await userEvent.click(screen.getByRole("checkbox", { name: /^Select Broadcast/ }));
+  const tabs = within(screen.getByRole("navigation", { name: "Hunt state" }));
+  await userEvent.click(tabs.getByRole("link", { name: /Sources found/ }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole("toolbar", { name: "Selection" })).toBeNull();
+  });
+});

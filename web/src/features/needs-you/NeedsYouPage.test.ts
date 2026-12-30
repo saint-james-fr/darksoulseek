@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { mockApp, needsYouEmpty, renderApp } from "@/app/testing";
 import type { NeedsYouView } from "@/shared/ipc";
@@ -251,4 +251,51 @@ it("lets the No source lane retry, pause or skip without opening the release", a
   await userEvent.click(screen.getByRole("button", { name: "Skip" }));
 
   expect(calls).toEqual(["hunt A1", "stop", "skip"]);
+});
+
+const unfound = (release: number, title: string) => ({
+  release,
+  artist: "Broadcast",
+  title,
+  thumbUrl: null,
+  lastSearchedAt: null,
+  lanes: [{ lane: "not_found_yet" as const, track: "A1" }],
+});
+
+it("skips the ticked releases only once confirmed, and only those the filter shows", async () => {
+  const skipRelease = vi.fn(() => null);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  mockApp({
+    getNeedsYou: () => view({ rows: [unfound(1, "Tender Buttons"), unfound(2, "Haha Sound")] }),
+    skipRelease,
+  });
+  await renderApp("/needs-you/not_found_yet");
+
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select every row" }));
+  await userEvent.type(screen.getByRole("searchbox", { name: "Filter by artist or title" }), "haha");
+  const bar = () => within(screen.getByRole("toolbar", { name: "Selection" }));
+  await userEvent.click(bar().getByRole("button", { name: "Skip" }));
+  expect(confirm).toHaveBeenCalledWith("Skip 1 release? Its tracks will no longer be hunted.");
+  expect(skipRelease).not.toHaveBeenCalled();
+
+  confirm.mockReturnValue(true);
+  await userEvent.click(bar().getByRole("button", { name: "Skip" }));
+
+  await waitFor(() => {
+    expect(skipRelease.mock.calls).toEqual([[{ releaseId: 2 }]]);
+  });
+  confirm.mockRestore();
+});
+
+it("offers no selection on a lane that is decided on the release page", async () => {
+  mockApp({
+    getNeedsYou: () =>
+      view({
+        rows: [{ ...unfound(1, "Tender Buttons"), lanes: [{ lane: "under_your_floor", track: "A2" }] }],
+      }),
+  });
+  await renderApp("/needs-you/under_your_floor");
+
+  await screen.findByRole("link", { name: /Tender Buttons/ });
+  expect(screen.queryByRole("checkbox")).toBeNull();
 });

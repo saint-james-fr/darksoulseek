@@ -10,9 +10,14 @@ import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiProgress from "@/shared/ui/UiProgress.vue";
+import UiSelectAll from "@/shared/ui/UiSelectAll.vue";
+import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
+import { useBulkAction } from "@/shared/ui/use-bulk-action";
+import { useSelection } from "@/shared/ui/use-selection";
 import { transferLine, transferProgress } from "@/shared/transfer-text";
 
 import {
@@ -57,14 +62,32 @@ const shown = computed(() =>
 
 /** Cancel one file; its siblings keep running. */
 const client = useQueryClient();
-const cancel = useMutation({
-  mutationFn: (line: ActiveTransferLineDto) =>
-    commands.cancelTransfer(line.release.id, line.transfer.position),
-  onSuccess: () => {
-    void client.invalidateQueries({ queryKey: transfersDetailsKey });
-    void client.invalidateQueries({ queryKey: releaseKeys.lists() });
-  },
-});
+const refresh = () => {
+  void client.invalidateQueries({ queryKey: transfersDetailsKey });
+  void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+};
+const sendCancel = (line: ActiveTransferLineDto) =>
+  commands.cancelTransfer(line.release.id, line.transfer.position);
+const cancel = useMutation({ mutationFn: sendCancel, onSuccess: refresh });
+
+const lineKey = (line: ActiveTransferLineDto) => `${String(line.release.id)}-${line.transfer.position}`;
+const selection = useSelection(
+  () => shown.value.map(lineKey),
+  () => activeTab.value,
+);
+const bulk = useBulkAction({ drop: selection.drop, scope: () => activeTab.value, settled: refresh });
+
+const cancelSelected = () =>
+  bulk.run(
+    "Cancel",
+    shown.value
+      .filter((line) => selection.has(lineKey(line)))
+      .map((line) => ({
+        keys: [lineKey(line)],
+        label: `${line.release.artist} — ${line.release.title} ${line.transfer.position}`,
+        send: () => sendCancel(line),
+      })),
+  );
 
 /** The states as the shared tab row: each its own address, each with its file count. */
 const tabItems = computed((): TabItem[] =>
@@ -85,9 +108,9 @@ const loading = computed(() => details.isPending.value && details.data.value ===
  */
 const loadFailed = computed(() => details.isError.value && details.data.value === undefined);
 
-/** The shared row: cover, the record and the transfer reason, then the one action. */
+/** The shared row: pick, cover, the record and the transfer reason, then the one action. */
 const rowGrid =
-  "grid-cols-[var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row-compact)_minmax(0,1fr)_auto]";
+  "grid-cols-[2rem_var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
@@ -99,11 +122,22 @@ const rowGrid =
       description="What is moving, and what is waiting at a peer."
     />
     <UiTabRow :tabs="tabItems" :current="activeTab" label="Transfer state" />
+    <p v-if="bulk.outcome.value" :role="bulk.outcome.value.tone">{{ bulk.outcome.value.text }}</p>
+    <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
+      <UiButton size="sm" :busy="bulk.running.value !== null" @click="cancelSelected"
+        >Cancel selected</UiButton
+      >
+    </UiSelectionBar>
     <UiSkeleton v-if="loading" shape="text" :lines="4" />
     <UiLoadError v-else-if="loadFailed" title="Could not load transfers" @retry="details.refetch()" />
     <UiEmptyState v-else-if="shown.length === 0" icon="download" :title="empty.title" :body="empty.body" />
+    <UiSelectAll
+      v-if="!loading && !loadFailed && shown.length > 0"
+      :model-value="selection.all.value"
+      @update:model-value="selection.toggleAll"
+    />
     <TransitionGroup
-      v-else
+      v-if="!loading && !loadFailed && shown.length > 0"
       tag="ul"
       name="transfer-row"
       class="list m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0"
@@ -117,6 +151,14 @@ const rowGrid =
           reveal-action
           :class="rowGrid"
         >
+          <template #pick>
+            <UiCheckbox
+              :model-value="selection.has(lineKey(line))"
+              :label="`Select ${line.release.artist} — ${line.release.title} ${line.transfer.position}`"
+              hide-label
+              @update:model-value="(on) => selection.toggle(lineKey(line), on === true)"
+            />
+          </template>
           <template #meta>
             <span class="flex min-w-0 items-center gap-md max-shell:flex-wrap">
               <span class="min-w-0 truncate max-shell:whitespace-normal">{{

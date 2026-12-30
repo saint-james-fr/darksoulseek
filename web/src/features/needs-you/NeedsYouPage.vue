@@ -7,15 +7,20 @@ import { needsYouQuery } from "@/app/queries";
 import { commands, errorMessage } from "@/shared/ipc";
 import { compareReleaseRows, parseSortParam, sortOptionsForFields } from "@/shared/release-sort";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiSelectAll from "@/shared/ui/UiSelectAll.vue";
+import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
+import { useBulkAction } from "@/shared/ui/use-bulk-action";
+import { useSelection } from "@/shared/ui/use-selection";
 
 import type { LaneRow } from "./lane-text";
 import { defaultLane, isLaneName, lanes, type LaneName, rowsForLane, trackLine } from "./lane-text";
@@ -89,21 +94,35 @@ const shown = computed(() => {
 const libraryIsEmpty = computed(() => view.value !== undefined && view.value.rows.length === 0);
 
 /** The "No source" lane's actions: retry the release, pause its hunt, or never hunt it. */
-const acting = ref<number | null>(null);
-const actError = ref<string | null>(null);
-const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
-  acting.value = row.release;
-  actError.value = null;
-  try {
-    if (command === "hunt") {
+type Command = "hunt" | "stop" | "skip";
+const COMMAND_LABEL: Record<Command, string> = { hunt: "Hunt again", stop: "Stop", skip: "Skip" };
+const send = async (row: LaneRow, command: Command) => {
+  switch (command) {
+    case "hunt":
       for (const position of row.tracks) {
         await commands.searchTrackNow(row.release, position);
       }
-    } else if (command === "stop") {
+      break;
+    case "stop":
       await commands.stopHunt(row.release);
-    } else {
+      break;
+    case "skip":
       await commands.skipRelease(row.release);
+      break;
+    default: {
+      const unhandled: never = command;
+      return unhandled;
     }
+  }
+};
+
+const acting = ref<number | null>(null);
+const actError = ref<string | null>(null);
+const act = async (row: LaneRow, command: Command) => {
+  acting.value = row.release;
+  actError.value = null;
+  try {
+    await send(row, command);
   } catch (error) {
     actError.value = errorMessage(error);
   } finally {
@@ -111,9 +130,41 @@ const act = async (row: LaneRow, command: "hunt" | "stop" | "skip") => {
   }
 };
 
-/** The shared row, with Needs you's three tracks. A lane with several actions puts them under the record on a phone. */
-const rowGrid =
-  "grid-cols-[var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row-compact)_minmax(0,1fr)]";
+/** Only the lanes whose rows have a verb of their own can be ticked: the others are decided on the release page. */
+const selectable = computed(() => current.value === "not_found_yet" || current.value === "out_of_retries");
+const selection = useSelection(
+  () => (selectable.value ? shown.value.map((row) => row.release) : []),
+  () => current.value,
+);
+const bulk = useBulkAction({ drop: selection.drop, scope: () => current.value });
+
+const sendSelected = (command: Command) => {
+  const picked = shown.value.filter((row) => selection.has(row.release));
+  const releases = picked.length === 1 ? "1 release" : `${String(picked.length)} releases`;
+  if (
+    command === "skip" &&
+    !window.confirm(
+      `Skip ${releases}? ${picked.length === 1 ? "Its" : "Their"} tracks will no longer be hunted.`,
+    )
+  ) {
+    return;
+  }
+  void bulk.run(
+    COMMAND_LABEL[command],
+    picked.map((row) => ({
+      keys: [row.release],
+      label: `${row.artist} — ${row.title}`,
+      send: () => send(row, command),
+    })),
+  );
+};
+
+/** The shared row, with Needs you's tracks. A lane with several actions puts them under the record on a phone. */
+const rowGrid = computed(() =>
+  selectable.value
+    ? "grid-cols-[2rem_var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)]"
+    : "grid-cols-[var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row-compact)_minmax(0,1fr)]",
+);
 </script>
 
 <template>
@@ -158,6 +209,33 @@ const rowGrid =
       </UiFilterRow>
 
       <p v-if="actError" role="alert">{{ actError }}</p>
+      <p v-if="bulk.outcome.value" :role="bulk.outcome.value.tone">{{ bulk.outcome.value.text }}</p>
+      <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
+        <UiButton
+          variant="primary"
+          size="sm"
+          :busy="bulk.running.value === COMMAND_LABEL.hunt"
+          :disabled="bulk.running.value !== null"
+          @click="sendSelected('hunt')"
+          >Hunt again</UiButton
+        >
+        <UiButton
+          v-if="current === 'not_found_yet'"
+          size="sm"
+          :busy="bulk.running.value === COMMAND_LABEL.stop"
+          :disabled="bulk.running.value !== null"
+          @click="sendSelected('stop')"
+          >Stop</UiButton
+        >
+        <UiButton
+          variant="plain"
+          size="sm"
+          :busy="bulk.running.value === COMMAND_LABEL.skip"
+          :disabled="bulk.running.value !== null"
+          @click="sendSelected('skip')"
+          >Skip</UiButton
+        >
+      </UiSelectionBar>
       <UiEmptyState v-if="rows.length === 0" icon="check" :title="info.emptyTitle" :body="info.empty" />
       <!-- A filter that matches nothing is not an empty lane: say which, and offer the way back. -->
       <UiEmptyState
@@ -168,8 +246,13 @@ const rowGrid =
       >
         <UiButton size="sm" @click="filter = ''">Clear filter</UiButton>
       </UiEmptyState>
+      <UiSelectAll
+        v-if="selectable && shown.length > 0"
+        :model-value="selection.all.value"
+        @update:model-value="selection.toggleAll"
+      />
       <ul
-        v-else
+        v-if="shown.length > 0"
         class="lane-rows m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0"
         :aria-label="info.label"
       >
@@ -184,6 +267,14 @@ const rowGrid =
             stack-action
             :class="rowGrid"
           >
+            <template v-if="selectable" #pick>
+              <UiCheckbox
+                :model-value="selection.has(row.release)"
+                :label="`Select ${row.artist} — ${row.title}`"
+                hide-label
+                @update:model-value="(on) => selection.toggle(row.release, on === true)"
+              />
+            </template>
             <template v-if="current === 'not_found_yet' || current === 'out_of_retries'" #trailing>
               <span class="flex gap-xs max-shell:gap-lg">
                 <UiButton size="sm" :busy="acting === row.release" @click.prevent.stop="act(row, 'hunt')"

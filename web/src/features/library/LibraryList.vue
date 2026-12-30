@@ -18,6 +18,7 @@ import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import type { SummaryCell } from "@/shared/ui/summary-cell";
+import { useSelection } from "@/shared/ui/use-selection";
 
 import { sortOptionsForFields } from "@/shared/release-sort";
 import { useSettingsMutation } from "@/shared/settings/settings-mutation";
@@ -332,40 +333,15 @@ const huntSelected = useMutation({ mutationFn: (ids: number[]) => commands.huntS
  * app's main verb, and picking rows is how a collector says which. It is not the same as a filter — the rows stay
  * picked while the filter changes, which is the point.
  */
-const selected = ref<Set<number>>(new Set());
-const isSelected = (id: number) => selected.value.has(id);
-const toggle = (id: number, on: boolean) => {
-  const next = new Set(selected.value);
-  if (on) {
-    next.add(id);
-  } else {
-    next.delete(id);
-  }
-  selected.value = next;
-};
-/** Only the rows on screen: a "select all" that silently reached other pages would act on what the user cannot see. */
-const allOnPageSelected = computed(() => {
-  const rows = page.value?.rows ?? [];
-  return rows.length > 0 && rows.every((release) => selected.value.has(release.id));
-});
-const toggleAllOnPage = (on: boolean) => {
-  const next = new Set(selected.value);
-  for (const release of page.value?.rows ?? []) {
-    if (on) {
-      next.add(release.id);
-    } else {
-      next.delete(release.id);
-    }
-  }
-  selected.value = next;
-};
-const clearSelection = () => {
-  selected.value = new Set();
-};
+const selection = useSelection(
+  // Only the rows on screen: a "select all" that silently reached other pages would act on what the user cannot see.
+  () => (page.value?.rows ?? []).map((release) => release.id),
+  () => filters.value,
+);
 
 const selectedHuntable = computed(() => {
   const rows = page.value?.rows ?? [];
-  return rows.filter((release) => selected.value.has(release.id) && release.status === "not_hunted");
+  return rows.filter((release) => selection.has(release.id) && release.status === "not_hunted");
 });
 
 const startSelectedHunt = () => {
@@ -373,7 +349,7 @@ const startSelectedHunt = () => {
     selectedHuntable.value.map((release) => release.id),
     {
       onSuccess: () => {
-        clearSelection();
+        selection.clear();
       },
     },
   );
@@ -381,9 +357,6 @@ const startSelectedHunt = () => {
 
 watch(filters, () => {
   huntSelected.reset();
-  // A selection belongs to the list it was made in. Filters can hide the picked rows, and acting on ids the user can
-  // no longer see is how a bulk action goes wrong.
-  clearSelection();
 });
 
 const huntResult = computed(() => {
@@ -596,8 +569,8 @@ const emptyBody = computed(() => {
         <UiButton :disabled="!filtersActive" @click="clearFilters">Clear filters</UiButton>
       </UiEmptyState>
       <template v-else>
-        <UiSelectionBar :count="selected.size" @clear="clearSelection">
-          <span v-if="selectedHuntable.length !== selected.size" class="text-callout text-fg-2">
+        <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
+          <span v-if="selectedHuntable.length !== selection.size.value" class="text-callout text-fg-2">
             {{ selectedHuntable.length }} to hunt
           </span>
           <UiButton
@@ -619,10 +592,10 @@ const emptyBody = computed(() => {
         >
           <span class="pick flex justify-center">
             <UiCheckbox
-              :model-value="allOnPageSelected"
+              :model-value="selection.all.value"
               label="Select every release on this page"
               hide-label
-              @update:model-value="(on) => toggleAllOnPage(on === true)"
+              @update:model-value="(on) => selection.toggleAll(on === true)"
             />
           </span>
           <span class="cover" aria-hidden="true" />
@@ -653,10 +626,10 @@ const emptyBody = computed(() => {
             >
               <template #pick>
                 <UiCheckbox
-                  :model-value="isSelected(release.id)"
+                  :model-value="selection.has(release.id)"
                   :label="`Select ${release.artist} — ${release.title}`"
                   hide-label
-                  @update:model-value="(on) => toggle(release.id, on === true)"
+                  @update:model-value="(on) => selection.toggle(release.id, on === true)"
                 />
               </template>
               <template #state>
