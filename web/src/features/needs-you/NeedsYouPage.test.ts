@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { mockApp, needsYouEmpty, renderApp } from "@/app/testing";
+import { mockApp, needsYouEmpty, renderApp, toastRegion } from "@/app/testing";
 import type { NeedsYouView } from "@/shared/ipc";
 
 const view = (overrides: Partial<NeedsYouView> = {}): NeedsYouView => ({
@@ -251,6 +251,10 @@ it("lets the No source lane retry, pause or skip without opening the release", a
   await userEvent.click(screen.getByRole("button", { name: "Skip" }));
 
   expect(calls).toEqual(["hunt A1", "stop", "skip"]);
+  // The row leaves the lane once the store answers: the toast is what says where it went.
+  expect(toastRegion().getByText("Hunt stopped")).toBeTruthy();
+  const skipped = await toastRegion().findByRole("group", { name: "Release skipped" });
+  expect(skipped.textContent).toContain("Stereolab — Dots and Loops");
 });
 
 const unfound = (release: number, title: string) => ({
@@ -298,4 +302,49 @@ it("offers no selection on a lane that is decided on the release page", async ()
 
   await screen.findByRole("link", { name: /Tender Buttons/ });
   expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+it("names the release and the verb when a row action is refused, and forgets it on the next try", async () => {
+  let refusing = true;
+  mockApp({
+    getNeedsYou: () => view({ rows: [unfound(1, "Tender Buttons")] }),
+    stopHunt: () => {
+      if (refusing) {
+        throw new Error("store busy");
+      }
+      return null;
+    },
+  });
+  await renderApp("/needs-you/not_found_yet");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+  const refusal = await screen.findByRole("alert");
+  expect(refusal.textContent).toContain("Could not stop the hunt for Broadcast — Tender Buttons");
+  expect(refusal.textContent).toContain("store busy");
+
+  refusing = false;
+  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  expect(await toastRegion().findByText("Hunt stopped")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("reports a bulk run that ends after the user has moved on", async () => {
+  let finish: (value: null) => void = () => undefined;
+  const answer = new Promise<null>((resolve) => {
+    finish = resolve;
+  });
+  mockApp({
+    getNeedsYou: () => view({ rows: [unfound(1, "Tender Buttons")] }),
+    stopHunt: () => answer,
+  });
+  const { router } = await renderApp("/needs-you/not_found_yet");
+
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select every row" }));
+  const bar = within(screen.getByRole("toolbar", { name: "Selection" }));
+  await userEvent.click(bar.getByRole("button", { name: "Stop" }));
+  await router.push("/transfers");
+  await screen.findByRole("heading", { name: "Transfers" });
+
+  finish(null);
+  expect(await toastRegion().findByText("1 hunt stopped")).toBeTruthy();
 });

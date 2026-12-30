@@ -4,6 +4,7 @@ import { computed } from "vue";
 
 import { releaseKeys } from "@/app/queries";
 import { commands, type HandlingRow } from "@/shared/ipc";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -32,9 +33,20 @@ const refresh = () => {
   void client.invalidateQueries({ queryKey: ["handling"] });
   void client.invalidateQueries({ queryKey: releaseKeys.lists() });
 };
+const nameOf = (row: HandlingRow) => `${row.artist} — ${row.title}`;
+const failureKey = (row: HandlingRow) => `handling-retry:${String(row.release)}`;
 const retryOne = useMutation({
-  mutationFn: (releaseId: number) => commands.retryRelease(releaseId),
-  onSuccess: refresh,
+  mutationFn: (row: HandlingRow) => commands.retryRelease(row.release),
+  onMutate: (row) => {
+    notify.dismiss(failureKey(row));
+  },
+  onSuccess: (_result, row) => {
+    refresh();
+    notify.success("Retry started", { description: nameOf(row), key: "handling-retry" });
+  },
+  onError: (error, row) => {
+    notify.failure(`Could not retry ${nameOf(row)}`, error, { key: failureKey(row) });
+  },
 });
 
 const rowKey = (row: HandlingRow) => `${String(row.release)}-${row.track}`;
@@ -42,7 +54,7 @@ const selection = useSelection(
   () => rows.value.map(rowKey),
   () => "handling",
 );
-const bulk = useBulkAction({ drop: selection.drop, scope: () => "handling", settled: refresh });
+const bulk = useBulkAction({ drop: selection.drop, settled: refresh });
 
 /** A retry is per release, so two ticked tracks of one release are one command. */
 const retrySelected = () => {
@@ -50,9 +62,10 @@ const retrySelected = () => {
   const releases = [...new Map(picked.map((row) => [row.release, row])).values()];
   return bulk.run(
     "Try now",
+    { one: "retry", many: "retries", done: "started" },
     releases.map((release) => ({
       keys: picked.filter((row) => row.release === release.release).map(rowKey),
-      label: `${release.artist} — ${release.title}`,
+      label: nameOf(release),
       send: () => commands.retryRelease(release.release),
     })),
   );
@@ -79,7 +92,6 @@ const rowGrid =
         {{ rows.length }} {{ rows.length === 1 ? "track" : "tracks" }} retrying
       </template>
     </UiPageHeader>
-    <p v-if="bulk.outcome.value" :role="bulk.outcome.value.tone">{{ bulk.outcome.value.text }}</p>
     <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
       <UiButton
         variant="primary"
@@ -122,7 +134,7 @@ const rowGrid =
           :action-disabled="bulk.running.value !== null"
           reveal-action
           :class="rowGrid"
-          @action="retryOne.mutate(row.release)"
+          @action="retryOne.mutate(row)"
         >
           <template #pick>
             <UiCheckbox
@@ -138,6 +150,5 @@ const rowGrid =
         </UiListRow>
       </li>
     </ul>
-    <p v-if="retryOne.error.value" role="alert">The retry could not be started.</p>
   </section>
 </template>

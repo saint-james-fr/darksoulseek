@@ -24,7 +24,10 @@ const floorOptions: SelectOption<string>[] = [{ value: "", label: "No minimum" }
 const save = useSettingsMutation(
   (patch: Partial<PreferencesDto>, cached) =>
     commands.savePreferences({ ...(cached?.preferences ?? preferences), ...patch }),
-  (settings, patch) => ({ ...settings, preferences: { ...settings.preferences, ...patch } }),
+  {
+    optimistic: (settings, patch) => ({ ...settings, preferences: { ...settings.preferences, ...patch } }),
+    toast: { failed: "Could not save the preference" },
+  },
 );
 
 const floor = computed({
@@ -107,8 +110,6 @@ const move = (index: number, step: -1 | 1) => {
         </p>
       </template>
     </UiSettingsGroup>
-
-    <p v-if="save.message()" role="alert">{{ save.message() }}</p>
   </section>
 </template>
 

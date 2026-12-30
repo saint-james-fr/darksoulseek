@@ -4,7 +4,8 @@ import { computed } from "vue";
 import { useRoute } from "vue-router";
 
 import { releaseKeys, transfersDetailsKey } from "@/app/queries";
-import { commands, errorMessage, type ActiveTransferLineDto } from "@/shared/ipc";
+import { commands, type ActiveTransferLineDto } from "@/shared/ipc";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
@@ -68,23 +69,39 @@ const refresh = () => {
 };
 const sendCancel = (line: ActiveTransferLineDto) =>
   commands.cancelTransfer(line.release.id, line.transfer.position);
-const cancel = useMutation({ mutationFn: sendCancel, onSuccess: refresh });
-
 const lineKey = (line: ActiveTransferLineDto) => `${String(line.release.id)}-${line.transfer.position}`;
+const lineName = (line: ActiveTransferLineDto) =>
+  `${line.release.artist} — ${line.release.title} ${line.transfer.position}`;
+const failureKey = (line: ActiveTransferLineDto) => `transfer-cancel:${lineKey(line)}`;
+const cancel = useMutation({
+  mutationFn: sendCancel,
+  onMutate: (line) => {
+    notify.dismiss(failureKey(line));
+  },
+  onSuccess: (_result, line) => {
+    refresh();
+    notify.success("Download cancelled", { description: lineName(line), key: "transfer-cancel" });
+  },
+  onError: (error, line) => {
+    notify.failure(`Could not cancel ${lineName(line)}`, error, { key: failureKey(line) });
+  },
+});
+
 const selection = useSelection(
   () => shown.value.map(lineKey),
   () => activeTab.value,
 );
-const bulk = useBulkAction({ drop: selection.drop, scope: () => activeTab.value, settled: refresh });
+const bulk = useBulkAction({ drop: selection.drop, settled: refresh });
 
 const cancelSelected = () =>
   bulk.run(
     "Cancel",
+    { one: "download", many: "downloads", done: "cancelled" },
     shown.value
       .filter((line) => selection.has(lineKey(line)))
       .map((line) => ({
         keys: [lineKey(line)],
-        label: `${line.release.artist} — ${line.release.title} ${line.transfer.position}`,
+        label: lineName(line),
         send: () => sendCancel(line),
       })),
   );
@@ -122,7 +139,6 @@ const rowGrid =
       description="What is moving, and what is waiting at a peer."
     />
     <UiTabRow :tabs="tabItems" :current="activeTab" label="Transfer state" />
-    <p v-if="bulk.outcome.value" :role="bulk.outcome.value.tone">{{ bulk.outcome.value.text }}</p>
     <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
       <UiButton
         size="sm"
@@ -159,7 +175,7 @@ const rowGrid =
           <template #pick>
             <UiCheckbox
               :model-value="selection.has(lineKey(line))"
-              :label="`Select ${line.release.artist} — ${line.release.title} ${line.transfer.position}`"
+              :label="`Select ${lineName(line)}`"
               hide-label
               @update:model-value="(on) => selection.toggle(lineKey(line), on === true)"
             />
@@ -194,7 +210,6 @@ const rowGrid =
         </UiListRow>
       </li>
     </TransitionGroup>
-    <p v-if="cancel.error.value" role="alert">{{ errorMessage(cancel.error.value) }}</p>
   </section>
 </template>
 

@@ -4,6 +4,7 @@ import { computed, ref, watch } from "vue";
 
 import { releaseKeys } from "@/app/queries";
 import { commands, errorMessage, type ListRequest, type ReleaseRow } from "@/shared/ipc";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -125,20 +126,17 @@ const sendDownload = async (release: ReleaseRow) => {
     throw error;
   }
 };
-const downloadOne = useMutation({ mutationFn: sendDownload });
-const downloadError = ref<string | null>(null);
-
-// A refusal belongs to the list it happened on, not to the next tab the user opens.
-watch(current, () => {
-  downloadError.value = null;
+const label = (release: ReleaseRow) => `${release.artist} — ${release.title}`;
+const failureKey = (release: ReleaseRow) => `library-download:${String(release.id)}`;
+const downloadOne = useMutation({
+  mutationFn: sendDownload,
+  onMutate: (release) => {
+    notify.dismiss(failureKey(release));
+  },
+  onError: (error, release) => {
+    notify.failure(`Could not download ${label(release)}`, error, { key: failureKey(release) });
+  },
 });
-
-const download = (release: ReleaseRow) => {
-  downloadError.value = null;
-  downloadOne.mutateAsync(release).catch((error: unknown) => {
-    downloadError.value = `Could not download ${release.artist} — ${release.title}: ${errorMessage(error)}`;
-  });
-};
 
 const selection = useSelection(
   () => shown.value.map((release) => release.id),
@@ -146,16 +144,15 @@ const selection = useSelection(
 );
 const bulk = useBulkAction({
   drop: selection.drop,
-  scope: () => current.value,
   settled: () => void client.invalidateQueries({ queryKey: releaseKeys.lists() }),
 });
 
 const picked = () => shown.value.filter((release) => selection.has(release.id));
-const label = (release: ReleaseRow) => `${release.artist} — ${release.title}`;
 
 const downloadSelected = () =>
   bulk.run(
     "Download",
+    { one: "download", many: "downloads", done: "started" },
     picked()
       .filter((release) => !queued.value.has(release.id))
       .map((release) => ({ keys: [release.id], label: label(release), send: () => sendDownload(release) })),
@@ -164,6 +161,7 @@ const downloadSelected = () =>
 const stopSelected = () =>
   bulk.run(
     "Stop",
+    { one: "hunt", many: "hunts", done: "stopped" },
     picked().map((release) => ({
       keys: [release.id],
       label: label(release),
@@ -224,8 +222,6 @@ const rowGrid =
       description="Releases the app is looking for now. Never hunted and Skipped releases stay in the Library."
     />
     <UiTabRow :tabs="tabs" :current="current" label="Hunt state" />
-    <p v-if="downloadError" role="alert">{{ downloadError }}</p>
-    <p v-if="bulk.outcome.value" :role="bulk.outcome.value.tone">{{ bulk.outcome.value.text }}</p>
     <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
       <UiButton
         v-if="current === 'hunting'"
@@ -278,7 +274,7 @@ const rowGrid =
           :action-disabled="queued.has(release.id) || bulk.running.value !== null"
           :reveal-action="current === 'all_green'"
           :class="rowGrid"
-          @action="download(release)"
+          @action="downloadOne.mutate(release)"
         >
           <template #pick>
             <UiCheckbox
