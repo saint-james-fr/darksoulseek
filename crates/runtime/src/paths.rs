@@ -91,9 +91,11 @@ impl Paths {
             .map(|entry| entry.path())
             .filter(|path| is_log(path))
             .max_by_key(|path| {
-                std::fs::metadata(path)
+                let modified = std::fs::metadata(path)
                     .and_then(|meta| meta.modified())
-                    .ok()
+                    .ok();
+                // Two files written within one filesystem tick share a time; the dated name then decides.
+                (modified, path.clone())
             });
         newest.unwrap_or_else(|| self.data_dir.join(LOG_FILE))
     }
