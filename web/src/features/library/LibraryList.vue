@@ -593,6 +593,7 @@ const emptyBody = computed(() => {
           <span class="pick flex justify-center">
             <UiCheckbox
               :model-value="selection.all.value"
+              :indeterminate="selection.some.value"
               label="Select every release on this page"
               hide-label
               @update:model-value="(on) => selection.toggleAll(on === true)"

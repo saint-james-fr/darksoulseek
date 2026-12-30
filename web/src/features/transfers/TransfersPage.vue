@@ -124,7 +124,11 @@ const rowGrid =
     <UiTabRow :tabs="tabItems" :current="activeTab" label="Transfer state" />
     <p v-if="bulk.outcome.value" :role="bulk.outcome.value.tone">{{ bulk.outcome.value.text }}</p>
     <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
-      <UiButton size="sm" :busy="bulk.running.value !== null" @click="cancelSelected"
+      <UiButton
+        size="sm"
+        :busy="bulk.running.value !== null"
+        :disabled="bulk.running.value !== null"
+        @click="cancelSelected"
         >Cancel selected</UiButton
       >
     </UiSelectionBar>
@@ -134,6 +138,7 @@ const rowGrid =
     <UiSelectAll
       v-if="!loading && !loadFailed && shown.length > 0"
       :model-value="selection.all.value"
+      :indeterminate="selection.some.value"
       @update:model-value="selection.toggleAll"
     />
     <TransitionGroup
@@ -181,7 +186,7 @@ const rowGrid =
               size="sm"
               variant="plain"
               class="max-shell:min-h-(--size-tap) max-shell:min-w-(--size-tap)"
-              :disabled="cancel.isPending.value"
+              :disabled="cancel.isPending.value || bulk.running.value !== null"
               @click.prevent.stop="cancel.mutate(line)"
               >Cancel</UiButton
             >

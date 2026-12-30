@@ -2,7 +2,7 @@
 import UiCheckbox from "./UiCheckbox.vue";
 
 /** The head of a selectable list: one box over the rows' pick column that ticks every row shown. */
-defineProps<{ modelValue: boolean }>();
+defineProps<{ modelValue: boolean; indeterminate: boolean }>();
 const emit = defineEmits<{ "update:modelValue": [on: boolean] }>();
 </script>
 
@@ -13,6 +13,7 @@ const emit = defineEmits<{ "update:modelValue": [on: boolean] }>();
     <span class="pick flex justify-center">
       <UiCheckbox
         :model-value="modelValue"
+        :indeterminate="indeterminate"
         label="Select every row"
         hide-label
         @update:model-value="(on) => emit('update:modelValue', on === true)"

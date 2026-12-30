@@ -230,6 +230,7 @@ const rowGrid = computed(() =>
         <UiButton
           variant="plain"
           size="sm"
+          class="max-shell:min-h-(--size-tap) max-shell:min-w-(--size-tap)"
           :busy="bulk.running.value === COMMAND_LABEL.skip"
           :disabled="bulk.running.value !== null"
           @click="sendSelected('skip')"
@@ -249,6 +250,7 @@ const rowGrid = computed(() =>
       <UiSelectAll
         v-if="selectable && shown.length > 0"
         :model-value="selection.all.value"
+        :indeterminate="selection.some.value"
         @update:model-value="selection.toggleAll"
       />
       <ul
@@ -277,16 +279,25 @@ const rowGrid = computed(() =>
             </template>
             <template v-if="current === 'not_found_yet' || current === 'out_of_retries'" #trailing>
               <span class="flex gap-xs max-shell:gap-lg">
-                <UiButton size="sm" :busy="acting === row.release" @click.prevent.stop="act(row, 'hunt')"
+                <UiButton
+                  size="sm"
+                  :busy="acting === row.release"
+                  :disabled="bulk.running.value !== null"
+                  @click.prevent.stop="act(row, 'hunt')"
                   >Hunt again</UiButton
                 >
-                <UiButton v-if="current === 'not_found_yet'" size="sm" @click.prevent.stop="act(row, 'stop')"
+                <UiButton
+                  v-if="current === 'not_found_yet'"
+                  size="sm"
+                  :disabled="bulk.running.value !== null"
+                  @click.prevent.stop="act(row, 'stop')"
                   >Stop</UiButton
                 >
                 <UiButton
                   variant="plain"
                   size="sm"
                   class="max-shell:min-h-(--size-tap)"
+                  :disabled="bulk.running.value !== null"
                   @click.prevent.stop="act(row, 'skip')"
                   >Skip</UiButton
                 >

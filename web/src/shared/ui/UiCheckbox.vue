@@ -7,6 +7,8 @@ defineProps<{
   /** Keeps the label for screen readers but doesn't show it, when the row around it already says it. */
   hideLabel?: boolean;
   disabled?: boolean;
+  /** Some, not all, of what the box stands for is ticked. */
+  indeterminate?: boolean;
 }>();
 
 defineOptions({ inheritAttrs: false });
@@ -28,6 +30,7 @@ const { root, control } = useSplitAttrs();
       class="box m-0 size-(--size-icon-md) accent-accent"
       type="checkbox"
       :disabled="disabled"
+      :indeterminate.prop="indeterminate"
     />
     <UiVisuallyHidden v-if="hideLabel">{{ label }}</UiVisuallyHidden>
     <span v-else>{{ label }}</span>
