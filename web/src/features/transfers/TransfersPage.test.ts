@@ -190,3 +190,24 @@ it("cancels every ticked file, and keeps the refused one ticked with the reason"
   expect(cancelled).toEqual([5]);
   expect(screen.getByRole("toolbar", { name: "Selection" }).textContent).toContain("1 selected");
 });
+
+it("shows a partly ticked head, and locks every Cancel while a bulk cancel runs", async () => {
+  mockApp({
+    listActiveTransfers: () => [line(5, downloadingTransfer), line(6, downloadingTransfer)],
+    cancelTransfer: () => new Promise<null>(() => undefined),
+  });
+  await renderApp("/transfers");
+
+  const [first] = await screen.findAllByRole("checkbox", { name: /^Select Broadcast/ });
+  if (!first) {
+    throw new Error("no row to tick");
+  }
+  await userEvent.click(first);
+  expect(screen.getByRole("checkbox", { name: "Select every row" })).toHaveProperty("indeterminate", true);
+
+  await userEvent.click(screen.getByRole("button", { name: "Cancel selected" }));
+
+  for (const button of screen.getAllByRole("button", { name: /^Cancel/ })) {
+    expect(button).toHaveProperty("disabled", true);
+  }
+});

@@ -231,6 +231,7 @@ const rowGrid =
         v-if="current === 'hunting'"
         size="sm"
         :busy="bulk.running.value !== null"
+        :disabled="bulk.running.value !== null"
         @click="stopSelected"
         >Stop selected</UiButton
       >
@@ -239,6 +240,7 @@ const rowGrid =
         variant="primary"
         size="sm"
         :busy="bulk.running.value !== null"
+        :disabled="bulk.running.value !== null"
         @click="downloadSelected"
         >Download selected</UiButton
       >
@@ -254,6 +256,7 @@ const rowGrid =
     <UiSelectAll
       v-if="!huntsLoading && shown.length > 0"
       :model-value="selection.all.value"
+      :indeterminate="selection.some.value"
       @update:model-value="selection.toggleAll"
     />
     <ul
@@ -272,7 +275,7 @@ const rowGrid =
           :state-tone="rowState(release).tone"
           :action="current === 'all_green' ? 'Download' : undefined"
           :action-variant="'primary'"
-          :action-disabled="queued.has(release.id)"
+          :action-disabled="queued.has(release.id) || bulk.running.value !== null"
           :reveal-action="current === 'all_green'"
           :class="rowGrid"
           @action="download(release)"

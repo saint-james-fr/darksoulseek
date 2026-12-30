@@ -44,6 +44,7 @@ export const useSelection = <K extends string | number>(keys: () => readonly K[]
       set(targets, false);
     },
     all: computed(() => visible.value.length > 0 && visible.value.every((key) => has(key))),
+    some: computed(() => visible.value.some(has) && !visible.value.every(has)),
     toggleAll: (on: boolean) => {
       set(visible.value, on);
     },
