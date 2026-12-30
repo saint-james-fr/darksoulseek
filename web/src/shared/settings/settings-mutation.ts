@@ -22,6 +22,8 @@ export const useSettingsMutation = <Input>(
   options: {
     optimistic?: (settings: SettingsDto, input: Input) => SettingsDto;
     toast?: { failed?: string; done?: string; detail?: string };
+    /** Work that follows a save. Unlike a `mutate` callback, it still runs once the page is gone. */
+    saved?: (input: Input) => void;
   } = {},
 ) => {
   const { optimistic, toast } = options;
@@ -41,7 +43,7 @@ export const useSettingsMutation = <Input>(
         client.setQueryData(settingsQuery.queryKey, (settings) => settings && optimistic(settings, input));
       }
     },
-    onSuccess: (settings) => {
+    onSuccess: (settings, input) => {
       // This mutation still counts as pending while its onSuccess runs.
       if (client.isMutating({ mutationKey: settingsMutationKey }) <= 1) {
         client.setQueryData(settingsQuery.queryKey, settings);
@@ -49,6 +51,7 @@ export const useSettingsMutation = <Input>(
       if (toast?.done !== undefined) {
         notify.success(toast.done, { key, description: toast.detail });
       }
+      options.saved?.(input);
     },
     onError: (error) => {
       if (toast?.failed !== undefined) {

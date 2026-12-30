@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { mockApp, renderApp } from "@/app/testing";
+import { mockApp, renderApp, toastRegion } from "@/app/testing";
 import { events, type JobGroupDto, type JobsView } from "@/shared/ipc";
 
 const group = (overrides: Partial<JobGroupDto> = {}): JobGroupDto => ({
@@ -197,7 +197,7 @@ it("clears failed history only after confirmation", async () => {
     confirm.mockReturnValue(true);
     await userEvent.click(clear);
     expect(clearFailedJobs).toHaveBeenCalled();
-    expect(await screen.findByText("Cleared 3 failed jobs.")).toBeTruthy();
+    expect(await toastRegion().findByRole("group", { name: "Cleared 3 failed jobs" })).toBeTruthy();
   } finally {
     confirm.mockRestore();
   }

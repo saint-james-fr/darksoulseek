@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 
 import { appInfoQuery, releaseKeys } from "@/app/queries";
-import { commands, errorMessage } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
+import { commands } from "@/shared/ipc";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
@@ -27,16 +29,16 @@ const view = computed(() => diagnostics.data.value);
 const failed = computed(() => (view.value?.checks ?? []).filter((check) => !check.ok));
 
 /** The bundle is written to a file, so the page gives its path rather than a wall of text. */
-const save = useMutation({ mutationFn: () => commands.writeDiagnostics() });
-
-const saveLine = computed(() => {
-  const path = save.data.value;
-  return path === undefined ? undefined : `Saved to ${path}`;
-});
-
-const saveError = computed(() => {
-  const failure = save.error.value;
-  return failure ? errorMessage(failure) : undefined;
+const save = useMutation({
+  mutationFn: () => {
+    const written = commands.writeDiagnostics();
+    notify.promise(written, {
+      pending: "Saving a diagnostics bundle",
+      success: (path) => ({ title: "Diagnostics bundle saved", description: path }),
+      error: "Could not save the diagnostics bundle",
+    });
+    return written;
+  },
 });
 
 /**
@@ -45,28 +47,22 @@ const saveError = computed(() => {
  */
 const repair = useMutation({
   mutationFn: () => commands.repairRollups(),
-  onSuccess: () => {
+  ...failureToast(() => ({ key: "rollup-repair", title: "Could not recalculate the counts" })),
+  onSuccess: ({ releases, statuses }) => {
+    // Recalculating can relabel rows, not only fix counts nobody sees, so the second line says how many.
+    notify.success(
+      `Recalculated counts for ${releases.toLocaleString()} ${releases === 1 ? "release" : "releases"}`,
+      {
+        key: "rollup-repair",
+        description:
+          statuses === 0
+            ? undefined
+            : `${statuses.toLocaleString()} ${statuses === 1 ? "release" : "releases"} changed status.`,
+      },
+    );
     void client.invalidateQueries({ queryKey: ["diagnostics"] });
     void client.invalidateQueries({ queryKey: releaseKeys.lists() });
   },
-});
-
-/** The result names the part a user sees: recalculating can relabel rows, not only fix invisible counts. */
-const repairLine = computed(() => {
-  const repaired = repair.data.value;
-  if (repaired === undefined) {
-    return undefined;
-  }
-  const releases = repaired.releases.toLocaleString();
-  const noun = repaired.releases === 1 ? "release" : "releases";
-  return repaired.statuses === 0
-    ? `Recalculated counts for ${releases} ${noun}.`
-    : `Recalculated counts for ${releases} ${noun} — ${repaired.statuses.toLocaleString()} changed status.`;
-});
-
-const repairError = computed(() => {
-  const failure = repair.error.value;
-  return failure ? errorMessage(failure) : undefined;
 });
 </script>
 
@@ -134,8 +130,6 @@ const repairError = computed(() => {
               </UiButton>
             </li>
           </ul>
-          <p v-if="repairLine" class="status" role="status">{{ repairLine }}</p>
-          <p v-if="repairError" role="alert">{{ repairError }}</p>
         </div>
       </UiSettingsGroup>
     </template>
@@ -149,10 +143,6 @@ const repairError = computed(() => {
         <UiButton icon="download" size="sm" :busy="save.isPending.value" @click="save.mutate()">
           Save a bundle
         </UiButton>
-      </UiSettingsRow>
-      <UiSettingsRow v-if="saveLine || saveError" layout="stacked">
-        <p v-if="saveLine" class="status" role="status">{{ saveLine }}</p>
-        <p v-if="saveError" role="alert">{{ saveError }}</p>
       </UiSettingsRow>
     </UiSettingsGroup>
 
@@ -236,13 +226,6 @@ const repairError = computed(() => {
 }
 
 .check-name {
-  font-weight: var(--font-weight-medium);
-}
-
-.status {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-callout);
   font-weight: var(--font-weight-medium);
 }
 

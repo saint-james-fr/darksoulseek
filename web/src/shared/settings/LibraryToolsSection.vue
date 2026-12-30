@@ -6,14 +6,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
-import {
-  commands,
-  downloadTextFile,
-  errorMessage,
-  inShell,
-  pickSavePath,
-  type ReportFileDto,
-} from "@/shared/ipc";
+import { commands, downloadTextFile, inShell, pickSavePath, type ReportFileDto } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
@@ -29,16 +24,16 @@ const maintenanceReports = computed((): ReportFileDto[] =>
   (reports.data.value ?? []).filter((report) => report.kind === "maintenance"),
 );
 
+const REPORTS_TOAST = "library-reports";
+
 const clear = useMutation({
   mutationFn: () => commands.clearLibraryReports(),
-  onSuccess: () => {
+  ...failureToast(() => ({ key: REPORTS_TOAST, title: "Could not clear the reports" })),
+  onSuccess: (cleared) => {
+    notify.success(`Cleared ${plural(cleared, "report", "reports")}`, { key: REPORTS_TOAST });
     void client.invalidateQueries({ queryKey: ["library-reports"] });
   },
 });
-
-const clearLine = computed(() =>
-  clear.data.value === undefined ? undefined : `Cleared ${plural(clear.data.value, "report", "reports")}.`,
-);
 
 const clearAll = () => {
   const count = maintenanceReports.value.length;
@@ -51,12 +46,9 @@ const clearAll = () => {
 };
 
 const saving = ref<string>();
-const saveLine = ref<string>();
-const saveError = ref<string>();
 
 const saveOne = async (report: ReportFileDto, format: "md" | "json") => {
-  saveError.value = undefined;
-  saveLine.value = undefined;
+  notify.dismiss(REPORTS_TOAST);
   saving.value = `${report.id}-${format}`;
   const extension = format === "md" ? "md" : "json";
   const filename = `${report.id}.${extension}`;
@@ -65,7 +57,7 @@ const saveOne = async (report: ReportFileDto, format: "md" | "json") => {
       const text = await commands.readLibraryReport(report.id, format);
       const mime = format === "md" ? "text/markdown;charset=utf-8" : "application/json;charset=utf-8";
       downloadTextFile(filename, text, mime);
-      saveLine.value = `Downloaded ${filename}`;
+      notify.success("Report downloaded", { key: REPORTS_TOAST, description: filename });
       return;
     }
     const destination = await pickSavePath(
@@ -75,9 +67,10 @@ const saveOne = async (report: ReportFileDto, format: "md" | "json") => {
     if (destination === undefined) {
       return;
     }
-    saveLine.value = `Saved to ${await commands.saveReportCopy(report.id, format, destination)}`;
+    const path = await commands.saveReportCopy(report.id, format, destination);
+    notify.success("Report saved", { key: REPORTS_TOAST, description: path });
   } catch (error) {
-    saveError.value = errorMessage(error);
+    notify.failure("Could not save the report", error, { key: REPORTS_TOAST });
   } finally {
     saving.value = undefined;
   }
@@ -160,12 +153,6 @@ const plural = (count: number, one: string, many: string): string =>
           </div>
         </UiSettingsRow>
       </template>
-
-      <template v-if="clearLine || saveLine || saveError" #footer>
-        <p v-if="clearLine" class="status" role="status">{{ clearLine }}</p>
-        <p v-if="saveLine" class="status" role="status">{{ saveLine }}</p>
-        <p v-if="saveError" role="alert">{{ saveError }}</p>
-      </template>
     </UiSettingsGroup>
   </section>
 </template>
@@ -212,12 +199,5 @@ const plural = (count: number, one: string, many: string): string =>
   color: var(--color-fg-2);
   font-size: var(--font-size-callout);
   overflow-wrap: anywhere;
-}
-
-.status {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-callout);
-  font-weight: var(--font-weight-medium);
 }
 </style>

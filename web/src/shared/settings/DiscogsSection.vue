@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef, watch } from "vue";
 
-import { commands, openInBrowser } from "@/shared/ipc";
+import { commands } from "@/shared/ipc";
+import { openLink } from "@/shared/open-outside";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
@@ -16,8 +17,12 @@ defineProps<{ connected: boolean; username: string | null }>();
 const token = ref("");
 const section = useTemplateRef<HTMLElement>("section");
 
-const connect = useSettingsMutation((value: string) => commands.connectDiscogs(value));
-const disconnect = useSettingsMutation(() => commands.disconnectDiscogs());
+const connect = useSettingsMutation((value: string) => commands.connectDiscogs(value), {
+  toast: { done: "Discogs connected" },
+});
+const disconnect = useSettingsMutation(() => commands.disconnectDiscogs(), {
+  toast: { done: "Discogs disconnected", failed: "Could not disconnect Discogs" },
+});
 
 watch(token, () => {
   if (!connect.isPending.value) {
@@ -84,7 +89,7 @@ const submit = () => {
               :error="connect.message()"
             />
             <div class="form-actions">
-              <UiButton size="sm" @click="openInBrowser('https://www.discogs.com/settings/developers')">
+              <UiButton size="sm" @click="openLink('https://www.discogs.com/settings/developers')">
                 Get a token
               </UiButton>
               <UiButton
@@ -101,8 +106,6 @@ const submit = () => {
         </UiSettingsRow>
       </template>
     </UiSettingsGroup>
-
-    <p v-if="disconnect.message()" role="alert">{{ disconnect.message() }}</p>
   </section>
 </template>
 

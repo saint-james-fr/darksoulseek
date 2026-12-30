@@ -7,7 +7,7 @@ import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
 import { appInfoQuery, updateCheckQuery } from "@/app/queries";
-import { openInBrowser } from "@/shared/ipc/native";
+import { openLink } from "@/shared/open-outside";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
@@ -161,7 +161,7 @@ const filteredEntries = computed(() => {
         <UiButton
           v-if="updateStatus.action?.kind === 'open_url'"
           size="sm"
-          @click="void openInBrowser(updateStatus.action.url)"
+          @click="void openLink(updateStatus.action.url)"
         >
           Download {{ updateStatus.latest }}
         </UiButton>
@@ -169,7 +169,7 @@ const filteredEntries = computed(() => {
           v-if="updateStatus.notesUrl"
           size="sm"
           variant="plain"
-          @click="void openInBrowser(updateStatus.notesUrl)"
+          @click="void openLink(updateStatus.notesUrl)"
         >
           Release notes
         </UiButton>

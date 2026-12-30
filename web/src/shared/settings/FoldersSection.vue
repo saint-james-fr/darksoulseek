@@ -1,14 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
-import {
-  commands,
-  errorMessage,
-  type EngineModeDto,
-  type FoldersDto,
-  inShell,
-  pickFolder,
-} from "@/shared/ipc";
+import { commands, type EngineModeDto, type FoldersDto, inShell, pickFolder } from "@/shared/ipc";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
@@ -65,31 +59,69 @@ watch(
   { immediate: true },
 );
 
-const save = useSettingsMutation((input: FoldersDto) => commands.saveFolders(input));
-
-const pickError = ref<string>();
-const rewriteLine = ref<string>();
-const rewriteError = ref<string>();
+const FOLDERS_TOAST = "folders-saved";
 const rewriting = ref(false);
 
+const rewriteNote = (count: number): string =>
+  count === 0
+    ? "No filed paths needed rewriting."
+    : `Rewrote ${count.toLocaleString()} filed ${count === 1 ? "path" : "paths"} to the new library folder.`;
+
+/**
+ * Points the filed paths at the new library folder. The folder is already saved by now, so saving again would find
+ * nothing to change: the toast is the way to try this half again.
+ */
+const rewritePaths = (from: string, to: string) => {
+  rewriting.value = true;
+  const work = commands.repointLibraryRoot(from, to).finally(() => {
+    rewriting.value = false;
+  });
+  notify.promise(
+    work,
+    {
+      pending: "Rewriting filed paths",
+      success: (count) => ({ title: "Folders saved", description: rewriteNote(count) }),
+      error: {
+        title: "Folders saved, but filed paths still point at the old library",
+        action: {
+          label: "Try again",
+          run: () => {
+            rewritePaths(from, to);
+          },
+        },
+      },
+    },
+    { key: FOLDERS_TOAST },
+  );
+};
+
+type Save = { folders: FoldersDto; moved: { from: string; to: string } | null };
+
+const save = useSettingsMutation(({ folders: input }: Save) => commands.saveFolders(input), {
+  saved: ({ moved }) => {
+    if (moved === null) {
+      notify.success("Folders saved", { key: FOLDERS_TOAST });
+    } else {
+      rewritePaths(moved.from, moved.to);
+    }
+  },
+});
+
+const PICKER_TOAST = "folder-picker";
+
 const choose = async (key: keyof FoldersDto, label: string) => {
-  pickError.value = undefined;
+  notify.dismiss(PICKER_TOAST);
   try {
     const picked = await pickFolder(`Choose the ${label.toLowerCase()} folder`);
     if (picked !== undefined) {
       folders.value[key] = picked;
     }
   } catch (error) {
-    pickError.value = `The folder picker did not open: ${errorMessage(error)}`;
+    notify.failure("The folder picker did not open", error, { key: PICKER_TOAST });
   }
 };
 
 const complete = () => fields.every((field) => folders.value[field.key].trim() !== "");
-
-const rewriteNote = (count: number): string =>
-  count === 0
-    ? "Library path updated. No filed paths needed rewriting."
-    : `Library path updated. Rewrote ${count.toLocaleString()} filed ${count === 1 ? "path" : "paths"}.`;
 
 const submit = () => {
   if (!complete()) {
@@ -97,39 +129,12 @@ const submit = () => {
   }
   const previousLibrary = saved?.library.trim() ?? "";
   const nextLibrary = folders.value.library.trim();
-  const shouldRewrite = previousLibrary !== "" && nextLibrary !== "" && previousLibrary !== nextLibrary;
-  rewriteLine.value = undefined;
-  rewriteError.value = undefined;
-  save.mutate(
-    { ...folders.value, shared: folders.value.shared.trim() || null },
-    {
-      onSuccess: () => {
-        if (!shouldRewrite) {
-          return;
-        }
-        rewriting.value = true;
-        void commands
-          .repointLibraryRoot(previousLibrary, nextLibrary)
-          .then((count) => {
-            rewriteLine.value = rewriteNote(count);
-          })
-          .catch((error: unknown) => {
-            rewriteError.value = errorMessage(error);
-          })
-          .finally(() => {
-            rewriting.value = false;
-          });
-      },
-    },
-  );
+  const moved =
+    previousLibrary !== "" && nextLibrary !== "" && previousLibrary !== nextLibrary
+      ? { from: previousLibrary, to: nextLibrary }
+      : null;
+  save.mutate({ folders: { ...folders.value, shared: folders.value.shared.trim() || null }, moved });
 };
-
-const unchanged = computed(
-  () =>
-    saved !== null &&
-    fields.every((field) => folders.value[field.key] === saved[field.key]) &&
-    folders.value.shared === (saved.shared ?? ""),
-);
 
 const saving = computed(() => save.isPending.value || rewriting.value);
 </script>
@@ -203,19 +208,13 @@ const saving = computed(() => save.isPending.value || rewriting.value);
           label="Apply folder paths"
           description="Saves the folder locations, creates any missing directories, and rewrites filed paths when Library changed."
         >
-          <span role="status" class="done">{{
-            unchanged && !saving && !save.message() && !rewriteLine ? "Saved" : ""
-          }}</span>
           <UiButton type="submit" variant="primary" size="sm" :busy="saving" :disabled="!complete()">
             Save folders
           </UiButton>
         </UiSettingsRow>
       </UiSettingsGroup>
 
-      <p v-if="pickError" role="alert">{{ pickError }}</p>
       <p v-if="save.message()" role="alert">{{ save.message() }}</p>
-      <p v-if="rewriteError" role="alert">{{ rewriteError }}</p>
-      <p v-if="rewriteLine" class="status" role="status">{{ rewriteLine }}</p>
     </form>
   </section>
 </template>
@@ -259,19 +258,5 @@ const saving = computed(() => save.isPending.value || rewriting.value);
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.done {
-  color: var(--color-fg-3);
-  font-size: var(--font-size-callout);
-}
-
 /* Empty, it still announces, but takes no gap beside the button. */
-.done:empty {
-  position: absolute;
-}
-
-.status {
-  margin: 0;
-  color: var(--color-ok);
-  font-size: var(--font-size-callout);
-}
 </style>

@@ -24,8 +24,6 @@ export type ManualState = {
   /** Which result's tracklist is open, by rank. One at a time keeps the list readable. */
   expanded: number | null;
   downloads: Record<number, DownloadState>;
-  /** Announced politely: a download started, from which folder. */
-  statusLine: string;
   /** Peers that have answered the running search. slskd 0.26 exposes no answers mid-search, only this count. */
   peers: number;
 };
@@ -39,7 +37,6 @@ const fresh = (): ManualState => ({
   error: "",
   expanded: null,
   downloads: {},
-  statusLine: "",
   peers: 0,
 });
 

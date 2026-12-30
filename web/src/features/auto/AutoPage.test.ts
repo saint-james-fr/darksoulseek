@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { autoIdle, mockApp, renderApp } from "@/app/testing";
+import { autoIdle, mockApp, renderApp, toastRegion } from "@/app/testing";
 import type { AutoView } from "@/shared/ipc";
 
 it("shows each stage with what it owes, and why automation is holding back", async () => {
@@ -143,4 +143,44 @@ it("shows the scope filters without an edit step", async () => {
   expect(screen.queryByLabelText("Status")).toBeNull();
   expect(await screen.findByLabelText("Genre")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Edit the filter" })).toBeNull();
+});
+
+it("says why a stage was not saved", async () => {
+  mockApp({
+    getAuto: () => autoIdle,
+    savePreferences: () => {
+      throw new Error("the store is busy");
+    },
+  });
+  await renderApp("/auto");
+  await userEvent.click(await screen.findByLabelText(/nobody has hunted/));
+
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("Could not save the automation settings");
+  expect(alert.textContent).toContain("the store is busy");
+});
+
+it("says why an edit saved on the way out was lost", async () => {
+  mockApp({
+    getAuto: () => ({ ...autoIdle, searchOn: true, paused: null }),
+    saveSchedule: () => {
+      throw new Error("the window is empty");
+    },
+    saveAutoScope: () => {
+      throw new Error("the store is busy");
+    },
+  });
+  const { router } = await renderApp("/auto");
+  const days = await screen.findByRole("group", { name: "Days" });
+  await userEvent.click(within(days).getByRole("button", { name: "Mon" }));
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "First letter" }), "B");
+  await router.push("/needs-you");
+
+  await waitFor(() => {
+    const said = toastRegion()
+      .getAllByRole("alert")
+      .map((alert) => alert.textContent);
+    expect(said.join()).toContain("Could not save the automation window");
+    expect(said.join()).toContain("Could not save the automation scope");
+  });
 });

@@ -2,8 +2,8 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { mockApp, onboarded, renderApp } from "@/app/testing";
-import { pickSavePath } from "@/shared/ipc/native";
+import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
+import { openInBrowser, pickSavePath } from "@/shared/ipc/native";
 vi.mock("@/shared/ipc/native", () => ({
   openInBrowser: vi.fn(),
   pickFolder: vi.fn(),
@@ -35,11 +35,88 @@ it("rewrites filed paths when the library folder path changes on save", async ()
     expect(saveFolders).toHaveBeenCalled();
   });
   expect(repointLibraryRoot).toHaveBeenCalledWith({ from: previous, to: next });
-  const page = screen.getByRole("region", { name: "Settings" });
-  await waitFor(() => {
-    expect(within(page).getByText(/Rewrote 42 filed paths/)).toBeTruthy();
-  });
+  const toast = await toastRegion().findByRole("group", { name: "Folders saved" });
+  expect(toast.textContent).toContain("Rewrote 42 filed paths");
   expect(screen.queryByRole("heading", { name: "Library moved?" })).toBeNull();
+});
+
+it("offers to rewrite the filed paths again when only the folder was saved", async () => {
+  const previous = "/music/library";
+  const folders = {
+    downloads: "/music/downloads",
+    incomplete: "/music/incomplete",
+    library: previous,
+    shared: null,
+  };
+  let current = { ...onboarded, folders };
+  let works = false;
+  const repointLibraryRoot = vi.fn(() => {
+    if (!works) {
+      throw new Error("the store is busy");
+    }
+    return 1;
+  });
+  const saveFolders = vi.fn((args: { folders: typeof folders }) => {
+    current = { ...current, folders: args.folders };
+    return current;
+  });
+  mockApp({ getSettings: () => current, saveFolders, repointLibraryRoot } as Parameters<typeof mockApp>[0]);
+  await renderApp("/settings?section=folders");
+
+  const library = await screen.findByRole("textbox", { name: "Library" });
+  await userEvent.clear(library);
+  await userEvent.type(library, "/new/library");
+  await userEvent.click(screen.getByRole("button", { name: "Save folders" }));
+
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("filed paths still point at the old library");
+  expect(alert.textContent).toContain("the store is busy");
+
+  works = true;
+  await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+  const toast = await toastRegion().findByRole("group", { name: "Folders saved" });
+  expect(toast.textContent).toContain("Rewrote 1 filed path to");
+  expect(repointLibraryRoot).toHaveBeenCalledTimes(2);
+  expect(repointLibraryRoot).toHaveBeenLastCalledWith({ from: previous, to: "/new/library" });
+  expect(saveFolders).toHaveBeenCalledTimes(1);
+});
+
+it("says why the reports were not cleared", async () => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  mockApp({
+    getSettings: () => onboarded,
+    listLibraryReports: () => [
+      {
+        id: "m",
+        kind: "maintenance",
+        at: 1,
+        markdown: "/m.md",
+        json: "/m.json",
+        markdownBytes: 1,
+        jsonBytes: 1,
+      },
+    ],
+    clearLibraryReports: () => {
+      throw new Error("permission denied");
+    },
+  });
+  await renderApp("/settings?section=tools");
+  await userEvent.click(await screen.findByRole("button", { name: "Clear all" }));
+
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("Could not clear the reports");
+  expect(alert.textContent).toContain("permission denied");
+});
+
+it("says why the browser did not open for a token", async () => {
+  vi.mocked(openInBrowser).mockRejectedValueOnce(new Error("no default browser"));
+  mockApp({ getSettings: () => ({ ...onboarded, discogsConnected: false }) });
+  await renderApp("/settings?section=discogs");
+  await userEvent.click(await screen.findByRole("button", { name: "Get a token" }));
+
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("The browser did not open");
+  expect(alert.textContent).toContain("no default browser");
 });
 
 it("offers one section at a time from a vertical subnav, with Advanced marked off", async () => {
@@ -149,14 +226,15 @@ it("lists past maintenance reports, saves one where the user chooses, and clears
     format: "md",
     destination: "/Users/me/report.md",
   });
-  expect(await screen.findByText(/Saved to \/Users\/me\/report\.md/)).toBeTruthy();
+  const saved = await toastRegion().findByRole("group", { name: "Report saved" });
+  expect(saved.textContent).toContain("/Users/me/report.md");
 
   vi.spyOn(window, "confirm").mockReturnValue(true);
   const clearAll = screen.getByRole("button", { name: "Clear all" });
   expect(clearAll.getAttribute("data-variant")).toBe("danger");
   await userEvent.click(clearAll);
   expect(clearLibraryReports).toHaveBeenCalled();
-  expect(await screen.findByText(/Cleared 1 report/)).toBeTruthy();
+  expect(await toastRegion().findByRole("group", { name: "Cleared 1 report" })).toBeTruthy();
 });
 
 it("points at the user's own slskd for shares, and keeps the stored folder", async () => {

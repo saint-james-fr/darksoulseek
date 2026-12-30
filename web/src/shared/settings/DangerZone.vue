@@ -7,7 +7,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 
-import { commands, errorMessage, type StoppedDto } from "@/shared/ipc";
+import { failureToast } from "@/shared/failure-toast";
+import { commands, type StoppedDto } from "@/shared/ipc";
+import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
@@ -27,54 +29,58 @@ const view = computed(() => running.data.value);
 const confirming = ref<"hunts" | "downloads" | "automation" | null>(null);
 const alsoDownloads = ref(false);
 
-const result = ref<string | null>(null);
-const failure = ref<string | null>(null);
+const DANGER_TOAST = "danger-zone";
 
-const describe = (stopped: StoppedDto): string => {
+/** Both halves matter: what stopped, and that it was not a delete. */
+const report = ({ automationOff, hunts, transfers, failures }: StoppedDto) => {
   const parts: string[] = [];
-  if (stopped.automationOff) {
+  if (automationOff) {
     parts.push("Automatic stages are off");
   }
-  if (stopped.hunts > 0) {
-    parts.push(`${String(stopped.hunts)} ${stopped.hunts === 1 ? "hunt" : "hunts"} cleared`);
+  if (hunts > 0) {
+    parts.push(`${hunts.toLocaleString()} ${hunts === 1 ? "hunt" : "hunts"} cleared`);
   }
-  if (stopped.transfers > 0) {
-    parts.push(`${String(stopped.transfers)} ${stopped.transfers === 1 ? "download" : "downloads"} stopped`);
+  if (transfers > 0) {
+    parts.push(`${transfers.toLocaleString()} ${transfers === 1 ? "download" : "downloads"} stopped`);
   }
-  const done =
-    parts.length > 0 ? `${parts.join("; ")}. Nothing in your library was deleted.` : "Nothing was running.";
-  return stopped.failures.length > 0
-    ? `${done} ${String(stopped.failures.length)} could not be stopped.`
-    : done;
+  const [first, ...others] = failures;
+  if (first !== undefined) {
+    const refused = `${failures.length.toLocaleString()} could not be stopped`;
+    const more = others.length === 0 ? "" : ` (and ${others.length.toLocaleString()} more)`;
+    notify.warning([...parts, refused].join("; "), { key: DANGER_TOAST, description: `${first}${more}` });
+  } else if (parts.length === 0) {
+    notify.info("Nothing was running", { key: DANGER_TOAST });
+  } else {
+    notify.success(parts.join("; "), {
+      key: DANGER_TOAST,
+      description: "Nothing in your library was deleted.",
+    });
+  }
 };
 
 const after = async (stopped: StoppedDto) => {
-  result.value = describe(stopped);
-  failure.value = null;
+  report(stopped);
   confirming.value = null;
   alsoDownloads.value = false;
   await client.invalidateQueries();
 };
 
-const failed = (error: unknown) => {
-  failure.value = errorMessage(error);
-  result.value = null;
-};
+const refusal = (title: string) => failureToast(() => ({ key: DANGER_TOAST, title }));
 
 const clearHunts = useMutation({
   mutationFn: () => commands.clearSearchQueue(),
+  ...refusal("Could not clear the search queue"),
   onSuccess: after,
-  onError: failed,
 });
 const cancelDownloads = useMutation({
   mutationFn: () => commands.cancelAllDownloads(),
+  ...refusal("Could not cancel the downloads"),
   onSuccess: after,
-  onError: failed,
 });
 const stopAutomation = useMutation({
   mutationFn: () => commands.stopAllAutomation(alsoDownloads.value),
+  ...refusal("Could not stop the automation"),
   onSuccess: after,
-  onError: failed,
 });
 
 const busy = computed(
@@ -91,9 +97,6 @@ const busy = computed(
         is ever deleted, and cleared hunts keep the sources they already found.
       </p>
     </header>
-
-    <p v-if="result" class="status" role="status">{{ result }}</p>
-    <p v-if="failure" role="alert">{{ failure }}</p>
 
     <UiSettingsGroup v-if="view">
       <UiSettingsRow
@@ -238,12 +241,5 @@ const busy = computed(
   margin: 0;
   color: var(--color-fg);
   font-size: var(--font-size-callout);
-}
-
-.status {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-callout);
-  font-weight: var(--font-weight-medium);
 }
 </style>

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { freshInstall, mockApp, onboarded, page, renderApp, TIER_ORDER } from "@/app/testing";
+import { freshInstall, mockApp, onboarded, page, renderApp, toastRegion, TIER_ORDER } from "@/app/testing";
 import { type CommandError, pickFolder, type SettingsDto } from "@/shared/ipc";
 
 vi.mock("@/shared/ipc/native", () => ({ openInBrowser: vi.fn(), pickFolder: vi.fn() }));
@@ -97,7 +97,7 @@ it("fills a folder from the native dialog and saves all three", async () => {
       },
     });
   });
-  expect(await screen.findByText("Saved")).toBeTruthy();
+  expect(await toastRegion().findByRole("group", { name: "Folders saved" })).toBeTruthy();
 });
 
 it("shares only a folder chosen in the optional field", async () => {
@@ -289,7 +289,9 @@ it("says why Discogs could not be disconnected", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
 
-  expect((await screen.findByRole("alert")).textContent).toContain("The keychain is locked.");
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("Could not disconnect Discogs");
+  expect(alert.textContent).toContain("The keychain is locked.");
 });
 
 it("says why the folder picker did not open", async () => {
@@ -299,7 +301,9 @@ it("says why the folder picker did not open", async () => {
 
   await userEvent.click(await screen.findByRole("button", { name: "Choose… the library folder" }));
 
-  expect((await screen.findByRole("alert")).textContent).toContain("dialog unavailable");
+  const alert = await toastRegion().findByRole("alert");
+  expect(alert.textContent).toContain("The folder picker did not open");
+  expect(alert.textContent).toContain("dialog unavailable");
 });
 
 const beforeSoulseek: SettingsDto = {
