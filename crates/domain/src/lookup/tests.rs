@@ -653,3 +653,43 @@ fn a_search_without_a_link_has_no_coverage_to_show() {
     assert_eq!(found.suggestions[0].covered, None);
     assert_eq!(found.suggestions[0].coverage, None);
 }
+
+#[test]
+fn a_linked_search_accepts_folders_filed_under_the_credited_name() {
+    // Discogs credits this pressing to "BlueBoy" and names the artist "Blue Boy". Soulseek is asked for the credited
+    // spelling, so every folder that answers carries it.
+    let answers = [answer(
+        "peer",
+        vec![flac(
+            "Music\\Blueboy - 1997 - Sandman\\01 Sandman.flac",
+            220,
+        )],
+    )];
+    let mut release = fetched("Sandman", &[("A", "Sandman")]);
+    release.catalog.artist = "Blue Boy".to_owned();
+    let find = |mode, link: &CatalogLink| {
+        lookup(
+            "BlueBoy Sandman",
+            mode,
+            &answers,
+            rules(),
+            MatchRules::default(),
+            Some(link),
+        )
+        .suggestions
+        .len()
+    };
+
+    let whole = CatalogLink::release(release.clone());
+    let track = CatalogLink::track(release, "Sandman");
+    assert_eq!(
+        find(LookupMode::Release, &whole.clone().credited_to("BlueBoy")),
+        1
+    );
+    assert_eq!(find(LookupMode::Track, &track.credited_to("BlueBoy")), 1);
+    assert_eq!(
+        find(LookupMode::Release, &whole.credited_to("Someone Else")),
+        0,
+        "the credited name still has to be in the folder"
+    );
+}

@@ -221,10 +221,11 @@ pub async fn lookup_soulseek<D: Discogs, S: Slskd, C>(
             let fetched = app
                 .fetch_manual_release(&*app.discogs, DiscogsId(i64::from(id)))
                 .await?;
-            Some(match mode {
+            let link = match mode {
                 domain::lookup::LookupMode::Track => CatalogLink::track(fetched, track.trim()),
                 domain::lookup::LookupMode::Release => CatalogLink::release(fetched),
-            })
+            };
+            Some(link.credited_to(&artist))
         }
         None => None,
     };
