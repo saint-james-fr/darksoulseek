@@ -577,7 +577,7 @@ const emptyBody = computed(() => {
             variant="primary"
             size="sm"
             icon="crosshair"
-            :disabled="selectedHuntable.length === 0"
+            :disabled="selectedHuntable.length === 0 || huntSelected.isPending.value"
             :busy="huntSelected.isPending.value"
             @click="startSelectedHunt"
             >Hunt selected</UiButton
@@ -619,7 +619,7 @@ const emptyBody = computed(() => {
               :state-tone="rowState(release).tone"
               :action="rowAction(release)"
               :action-variant="actionVariant(release)"
-              :action-disabled="acting === release.id"
+              :action-disabled="acting === release.id || huntSelected.isPending.value"
               :density="density"
               reveal-action
               :class="ROW_GRID"
