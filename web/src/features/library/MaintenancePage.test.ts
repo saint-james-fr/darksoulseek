@@ -3,12 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
-import { type BatchRowDto, revealInFileManager } from "@/shared/ipc";
+import { type BatchRowDto, pickSavePath } from "@/shared/ipc";
 
 vi.mock("@/shared/ipc/native", () => ({
   openInBrowser: vi.fn(),
   pickFolder: vi.fn(),
-  revealInFileManager: vi.fn(),
+  pickSavePath: vi.fn(),
 }));
 
 const health = () => ({
@@ -481,11 +481,32 @@ it("reports a refused bulk delete of untracked files", async () => {
   expect(alert).toContain("extra.flac: the disk is read-only");
 });
 
-it("says why a log or a report did not open, and that an empty log is empty", async () => {
-  vi.mocked(revealInFileManager).mockRejectedValueOnce(new Error("no file manager"));
+it("says why a log did not open", async () => {
+  await scanned({ readLibraryPathLog: refuse("the disk is gone") });
+  await userEvent.click(screen.getByRole("button", { name: "Renames" }));
+  expect(await refusal()).toContain("Could not open the rename logthe disk is gone");
+});
+
+it("says where a log is in the desktop app, which opens no folders", async () => {
   await scanned({});
   await userEvent.click(screen.getByRole("button", { name: "Renames" }));
-  expect(await refusal()).toContain("The file manager did not openno file manager");
+
+  const toast = await toastRegion().findByRole("group", { name: "The rename log is on this computer" });
+  expect(toast.textContent).toContain("/tmp/library-renames.tsv");
+});
+
+it("saves a copy of the scan report in the desktop app", async () => {
+  vi.mocked(pickSavePath).mockResolvedValueOnce("/Users/me/scan.md");
+  const saveReportCopy = vi.fn(() => "/Users/me/scan.md");
+  await scanned({ saveReportCopy });
+  await openLane(/Bulk/);
+  await userEvent.click(await screen.findByRole("button", { name: "Save a copy" }));
+
+  const toast = await toastRegion().findByRole("group", { name: "Report saved" });
+  expect(toast.textContent).toContain("/Users/me/scan.md");
+  expect(saveReportCopy).toHaveBeenCalledWith(
+    expect.objectContaining({ format: "md", destination: "/Users/me/scan.md" }),
+  );
 });
 
 it("tells an empty log as information, not as an error", async () => {

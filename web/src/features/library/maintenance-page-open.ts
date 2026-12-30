@@ -1,6 +1,6 @@
 import { commands, inShell } from "@/shared/ipc";
 import { notify } from "@/shared/notify";
-import { openFolder } from "@/shared/open-outside";
+import { saveReport } from "@/shared/save-report";
 
 import { reportStemFromPath } from "./maintenance-display";
 
@@ -24,12 +24,11 @@ export const openMaintenanceReportFile = async (
   format: "md" | "json",
   session: { reportPath: string; jsonPath: string },
 ): Promise<void> => {
-  const path = format === "md" ? session.reportPath : session.jsonPath;
+  const id = reportStemFromPath(format === "md" ? session.reportPath : session.jsonPath);
   if (inShell()) {
-    await openFolder(path);
+    await saveReport(id, format);
     return;
   }
-  const id = reportStemFromPath(path);
   const key = "maintenance-report";
   notify.dismiss(key);
   try {
@@ -41,14 +40,11 @@ export const openMaintenanceReportFile = async (
   }
 };
 
+/** Opens a path log in a new tab. The desktop window has no tabs, so there it says where the log is. */
 export const openLibraryPathLog = async (
   kind: "deletes" | "renames",
-  shellPath: string | undefined,
+  path: string | undefined,
 ): Promise<void> => {
-  if (shellPath !== undefined && shellPath !== "" && inShell()) {
-    await openFolder(shellPath);
-    return;
-  }
   const deletes = kind === "deletes";
   const key = `maintenance-log:${kind}`;
   notify.dismiss(key);
@@ -56,6 +52,15 @@ export const openLibraryPathLog = async (
     const text = await commands.readLibraryPathLog(kind);
     if (text === "") {
       notify.info(deletes ? "Nothing has been deleted yet" : "Nothing has been renamed yet", { key });
+      return;
+    }
+    if (inShell()) {
+      notify.info(`The ${deletes ? "deletion" : "rename"} log is on this computer`, {
+        key,
+        description: path,
+        // Long enough to select the path and copy it.
+        duration: "persistent",
+      });
       return;
     }
     const name = deletes ? "library-deletes.tsv" : "library-renames.tsv";

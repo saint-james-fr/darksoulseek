@@ -9,7 +9,6 @@ import { tierOfFile } from "@/shared/quality-tier";
 import {
   commands,
   errorMessage,
-  inShell,
   type MatchDto,
   type PickDto,
   type TrackPickDto,
@@ -17,7 +16,7 @@ import {
 } from "@/shared/ipc";
 import { failureToast } from "@/shared/failure-toast";
 import { notify } from "@/shared/notify";
-import { openFolder, openLink } from "@/shared/open-outside";
+import { openLink } from "@/shared/open-outside";
 import { releaseState } from "@/shared/release-status";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
@@ -766,11 +765,8 @@ const applyMetadata = useMutation({
         :primary-busy="primaryBusy"
         :menu="menuActions"
         :discogs-url="view.discogsUrl ?? undefined"
-        :library-folder="view.libraryFolder ?? undefined"
-        :can-reveal-folder="inShell()"
         @primary="runPrimary"
         @open-discogs="openLink(view.discogsUrl ?? '')"
-        @open-library="openFolder(view.libraryFolder ?? '')"
       />
       <p v-if="activityLine" class="status-line">
         <span class="status-dot" aria-hidden="true" />

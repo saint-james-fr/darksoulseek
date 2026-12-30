@@ -63,7 +63,7 @@ export type {
   TransferStateDto,
   UpdateCheckDto,
 } from "./bindings";
-export { downloadTextFile, openInBrowser, pickFolder, pickSavePath, revealInFileManager } from "./native";
+export { downloadTextFile, openInBrowser, pickFolder, pickSavePath } from "./native";
 export { inShell } from "./transport";
 
 /** What a failed command says, for showing next to the control that sent it. */
