@@ -491,9 +491,6 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         </p>
       </li>
     </ul>
-    <p v-if="page.refreshTracklist.isSuccess.value" role="status">
-      Tracklist refreshed: files followed their titles to the new positions.
-    </p>
   </template>
 
   <template v-if="lane === 'dupes' && page.view.value">
@@ -624,7 +621,6 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         :max="page.applyProgress.value?.total"
       />
     </div>
-    <p v-if="page.applyNote.value" :class="NOTE" role="status">{{ page.applyNote.value }}</p>
     <p v-if="page.scanResult.value?.jsonPath" :class="NOTE">
       Saved scan (same data Apply uses):
       <button type="button" :class="REPORT_LINK" @click="void page.openMaintenanceReport('json')">
@@ -711,7 +707,7 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
       <UiButton
         size="sm"
         variant="danger"
-        :disabled="page.extraSelection.value.size === 0"
+        :disabled="page.extraSelection.value.size === 0 || page.running.value"
         @click="page.deleteExtraSelection()"
       >
         Delete selected

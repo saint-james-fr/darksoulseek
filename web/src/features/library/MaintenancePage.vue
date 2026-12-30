@@ -24,13 +24,7 @@ const page = useMaintenancePage();
       <template #actions>
         <UiButton
           :busy="page.maintenance.isFetching.value"
-          @click="
-            page.view.value && page.scope.value === null
-              ? page.refresh()
-              : page.scope.value !== null && page.view.value
-                ? page.scanAll()
-                : void page.maintenance.refetch()
-          "
+          @click="page.scope.value !== null && page.view.value ? page.scanAll() : page.refresh()"
         >
           {{ page.view.value && page.scope.value === null ? "Scan again" : "Scan the library" }}
         </UiButton>
@@ -93,21 +87,10 @@ const page = useMaintenancePage();
         <p v-if="page.fixedSinceScan.value > 0" class="note" role="status">
           {{ page.fixedSinceScan.value }} fixed since the scan; scan again to verify.
         </p>
-        <p v-if="page.reportOpenError.value" role="alert">
-          {{ page.reportOpenError.value }}
-        </p>
-
         <div v-if="page.progress.value" class="batch">
           <p class="note" role="status">{{ page.progress.value }}</p>
           <UiButton v-if="page.running.value" size="sm" @click="page.stop">Stop</UiButton>
         </div>
-        <p v-if="page.logError.value" role="alert">
-          The files moved, but the rename log could not be written: {{ page.logError.value }}
-        </p>
-        <p v-if="page.batchError.value" role="alert">{{ page.batchError.value }}</p>
-        <p v-if="page.failure.value" role="alert">
-          {{ page.errorMessage(page.failure.value) }}
-        </p>
 
         <UiTabRow
           v-if="page.resolvedLane.value"
@@ -144,6 +127,7 @@ const page = useMaintenancePage();
             v-else-if="page.resolvedLane.value === 'broken'"
             variant="primary"
             size="sm"
+            :disabled="page.running.value"
             @click="page.runSelectedBroken()"
           >
             Clear references
@@ -161,6 +145,7 @@ const page = useMaintenancePage();
             v-else-if="page.resolvedLane.value === 'untracked'"
             variant="danger"
             size="sm"
+            :disabled="page.running.value"
             @click="page.runSelectedUntracked()"
           >
             Delete

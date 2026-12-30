@@ -2,8 +2,14 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
-import { mockApp, onboarded, renderApp } from "@/app/testing";
-import type { BatchRowDto } from "@/shared/ipc";
+import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
+import { type BatchRowDto, revealInFileManager } from "@/shared/ipc";
+
+vi.mock("@/shared/ipc/native", () => ({
+  openInBrowser: vi.fn(),
+  pickFolder: vi.fn(),
+  revealInFileManager: vi.fn(),
+}));
 
 const health = () => ({
   summary: {
@@ -233,7 +239,7 @@ it("renames every name mismatch in one go, and never rescans for it", async () =
   });
   expect(screen.queryByText(/Old Name\.flac/)).toBeNull();
   expect(libraryMaintenance).toHaveBeenCalledTimes(1);
-  expect(await screen.findByText(/Renamed 1 file/)).toBeTruthy();
+  expect(await toastRegion().findByRole("group", { name: "1 file renamed" })).toBeTruthy();
 });
 
 it("clears a broken filed path and removes the row without rescanning", async () => {
@@ -315,4 +321,197 @@ it("checks the tracklist against Discogs and refreshes it", async () => {
 
   await userEvent.click(screen.getByRole("button", { name: "Refresh tracklist" }));
   expect(refreshTracklist).toHaveBeenCalledWith({ release: 1 });
+  expect(await toastRegion().findByRole("group", { name: "Tracklist refreshed" })).toBeTruthy();
+});
+
+const refuse = (reason: string) => () => {
+  throw new Error(reason);
+};
+
+const scanned = async (handlers: Parameters<typeof mockApp>[0]) => {
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  mockApp({ getSettings: () => onboarded, libraryMaintenance: () => maintenance(), ...handlers });
+  const app = await renderApp("/library/maintenance");
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await screen.findByRole("button", { name: "Scan again" });
+  return app;
+};
+
+const refusal = async () => (await toastRegion().findByRole("alert")).textContent;
+
+it("says why a tracklist could not be checked or refreshed", async () => {
+  let checkWorks = false;
+  await scanned({
+    checkTracklist: () => {
+      if (!checkWorks) {
+        throw new Error("Discogs is not connected");
+      }
+      return {
+        stored: 12,
+        discogs: 6,
+        positionsMatch: false,
+        titlesMatch: false,
+        onlyInStore: [],
+        onlyOnDiscogs: [],
+      };
+    },
+    refreshTracklist: refuse("Discogs is busy"),
+  });
+  await openLane(/Extra in folder/);
+
+  await userEvent.click(await screen.findByRole("button", { name: "Check tracklist" }));
+  expect(await refusal()).toContain("Could not check the tracklist of AlbumDiscogs is not connected");
+
+  checkWorks = true;
+  await userEvent.click(screen.getByRole("button", { name: "Check tracklist" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Refresh tracklist" }));
+  expect(await refusal()).toContain("Could not refresh the tracklist of AlbumDiscogs is busy");
+});
+
+it("reports what dropping duplicate copies did", async () => {
+  let works = false;
+  await scanned({
+    dropDuplicateCopy: () => {
+      if (!works) {
+        throw new Error("the disk is read-only");
+      }
+      return null;
+    },
+  });
+  await openLane(/Duplicates/);
+  await userEvent.click(await screen.findByRole("button", { name: "Review copies" }));
+
+  await userEvent.click(screen.getByRole("button", { name: "Drop other copies" }));
+  expect(await refusal()).toContain("Could not drop every other copy of Paper Girlthe disk is read-only");
+
+  works = true;
+  await userEvent.click(screen.getByRole("button", { name: "Drop other copies" }));
+  expect(await toastRegion().findByRole("group", { name: "Dropped 1 copy" })).toBeTruthy();
+  expect(toastRegion().queryByRole("alert")).toBeNull();
+});
+
+it("goes on after a refused row in a bulk run, counts both, and leaves the refused row ticked", async () => {
+  const writeTrackTags = vi.fn(({ position }: { position: string }) => {
+    if (position === "A2") {
+      throw new Error("the file is open in another app");
+    }
+    return null;
+  });
+  const wrongTag = (position: string) => ({
+    ...health().rows[1],
+    album: `Album ${position}`,
+    position,
+    path: `/lib/Album/${position}.flac`,
+  });
+  await scanned({
+    libraryMaintenance: () => ({
+      ...maintenance(),
+      health: { ...health(), rows: [wrongTag("A2"), wrongTag("A3"), wrongTag("A4")] } as ReturnType<
+        typeof health
+      >,
+    }),
+    writeTrackTags,
+  });
+  await openLane(/Names & tags/);
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select every row" }));
+  await userEvent.click(screen.getByRole("button", { name: "Write tags" }));
+
+  const summary = await toastRegion().findByRole("group", { name: "2 of 3 files retagged" });
+  expect(summary.textContent).toContain("A2.flac: the file is open in another app");
+  expect(writeTrackTags).toHaveBeenCalledTimes(3);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Select Artist — Album A2" }).checked).toBe(
+    true,
+  );
+  expect(screen.getByText("1 selected")).toBeTruthy();
+});
+
+it("reports a refused bulk delete of untracked files", async () => {
+  await scanned({ deleteUntracked: refuse("the disk is read-only") });
+  await openLane(/Untracked/);
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select every row" }));
+  const bar = screen.getByText("1 selected").closest<HTMLElement>(".selection-bar");
+  await userEvent.click(within(bar ?? document.body).getByRole("button", { name: "Delete" }));
+
+  const alert = await refusal();
+  expect(alert).toContain("0 of 1 file deleted");
+  expect(alert).toContain("extra.flac: the disk is read-only");
+});
+
+it("says why a log or a report did not open, and that an empty log is empty", async () => {
+  vi.mocked(revealInFileManager).mockRejectedValueOnce(new Error("no file manager"));
+  await scanned({});
+  await userEvent.click(screen.getByRole("button", { name: "Renames" }));
+  expect(await refusal()).toContain("The file manager did not openno file manager");
+});
+
+it("tells an empty log as information, not as an error", async () => {
+  await scanned({
+    libraryMaintenance: () => ({ ...maintenance(), health: { ...health(), deleteLogPath: "" } }),
+    readLibraryPathLog: () => "",
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Deletions" }));
+
+  const toast = await toastRegion().findByRole("group", { name: "Nothing has been deleted yet" });
+  expect(toast.dataset.tone).toBe("info");
+  expect(toastRegion().queryByRole("alert")).toBeNull();
+});
+
+it("gives Stop back when the scan could not be stopped", async () => {
+  mockApp({
+    getSettings: () => onboarded,
+    libraryMaintenance: () => new Promise<ReturnType<typeof maintenance>>(() => undefined),
+    cancelCleanup: refuse("the engine is gone"),
+  });
+  await renderApp("/library/maintenance");
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+
+  expect(await refusal()).toContain("Could not stop the scanthe engine is gone");
+  expect(screen.getByRole("button", { name: "Stop" }).getAttribute("aria-busy")).not.toBe("true");
+});
+
+it("tells a scan that ends behind another page, and leads back", async () => {
+  let finish: (value: ReturnType<typeof maintenance>) => void = () => undefined;
+  mockApp({
+    getSettings: () => onboarded,
+    libraryMaintenance: () =>
+      new Promise<ReturnType<typeof maintenance>>((resolve) => {
+        finish = resolve;
+      }),
+  });
+  const { router } = await renderApp("/library/maintenance");
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await router.push("/needs-you");
+  finish(maintenance());
+
+  expect(await toastRegion().findByRole("group", { name: "Library scan finished" })).toBeTruthy();
+  await userEvent.click(toastRegion().getByRole("button", { name: "Open Maintenance" }));
+  await waitFor(() => {
+    expect(router.currentRoute.value.name).toBe("library-maintenance");
+  });
+});
+
+it("says what a bulk apply changed and what it could not", async () => {
+  await scanned({
+    libraryMaintenance: () => ({ ...maintenance(), tagChanges: 1, deletions: 2 }),
+    applyLibraryMaintenance: () => ({
+      releases: 1,
+      tagChanges: 1,
+      deletions: 2,
+      reportPath: "",
+      jsonPath: "",
+      tagged: 1,
+      deleted: 1,
+      cleared: 0,
+      canceled: false,
+      failed: ["/lib/Album/b.flac: permission denied"],
+    }),
+  });
+  const lanes = within(screen.getByRole("navigation", { name: "Maintenance" }));
+  await userEvent.click(lanes.getByRole("link", { name: /Bulk plan/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Apply selected" }));
+
+  const toast = await toastRegion().findByRole("group", { name: "Bulk apply could not change every file" });
+  expect(toast.textContent).toContain("Retagged 1, deleted 1.");
+  expect(toast.textContent).toContain("/lib/Album/b.flac: permission denied");
 });

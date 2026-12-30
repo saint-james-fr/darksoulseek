@@ -1,3 +1,5 @@
+import { notify } from "@/shared/notify";
+
 import { maintenanceFilesLabel } from "./maintenance-page-batch";
 
 export const maintenanceApplyLabel = (args: {
@@ -34,3 +36,28 @@ export const canApplyMaintenanceSelection = (args: {
   (args.applyRetag && args.tagChanges > 0) ||
   (args.applyDelete && args.deletions > 0) ||
   (args.applyClearStale && args.staleClears > 0);
+
+export const MAINTENANCE_APPLY_TOAST = "maintenance-apply";
+
+/** Says how a bulk apply ended: what it changed, and the first of what it could not. */
+export const reportMaintenanceApply = (
+  { changes, failed, canceled }: { changes: string[]; failed: string[]; canceled: boolean },
+  action: { label: string; run: () => void } | undefined,
+) => {
+  const list = changes.join(", ");
+  const changed = list === "" ? "Nothing was changed." : `${list.charAt(0).toUpperCase()}${list.slice(1)}.`;
+  const [first, ...others] = failed;
+  const say = (title: string, ...lines: string[]) =>
+    [title, { key: MAINTENANCE_APPLY_TOAST, action, description: lines.join(" ") }] as const;
+
+  if (first !== undefined) {
+    const more = others.length === 0 ? "" : ` (and ${others.length.toLocaleString()} more)`;
+    notify.warning(...say("Bulk apply could not change every file", changed, `${first}${more}`));
+  } else if (canceled) {
+    notify.info(...say("Bulk apply stopped before the end", changed));
+  } else if (changes.length === 0) {
+    notify.info(...say("Nothing on disk needed changing", "Scan again to refresh this report."));
+  } else {
+    notify.success(...say("Bulk apply finished", changed, "Scan again to save a fresh report."));
+  }
+};

@@ -24,3 +24,12 @@ it("replaces the last outcome of the same verb", () => {
   reportBulk(words, 1, []);
   expect(toasts.value.map((toast) => toast.title)).toEqual(["1 hunt stopped"]);
 });
+
+it("counts what was never tried, and says why the run ended early", () => {
+  reportBulk(words, 5, [], { done: 2, note: "Stopped before the end." });
+  expect(toasts.value[0]).toMatchObject({
+    tone: "info",
+    title: "2 of 5 hunts stopped",
+    description: "Stopped before the end.",
+  });
+});
