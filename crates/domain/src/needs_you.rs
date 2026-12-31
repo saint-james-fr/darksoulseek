@@ -1,7 +1,8 @@
 //! What asks for a person, and what the app is still handling (stories 11.1, 11.2, 12.2). Pure: the release and
 //! its ranked sources in, the lanes out, so the store query and the page label from the same rules.
 
-use crate::release::{FailureReason, Release, TrackOutcome, TransferState};
+use crate::acquire::cannot_file;
+use crate::release::{Release, TrackOutcome};
 use crate::search::{RankedSource, verified_match};
 use crate::values::Position;
 
@@ -66,12 +67,9 @@ pub fn lanes(
 ) -> Vec<LaneEntry> {
     let mut entries = Vec::new();
 
-    let cannot_file = release.transfers.iter().any(|transfer| {
-        matches!(
-            transfer.state,
-            TransferState::Failed(FailureReason::LibraryWrite)
-        )
-    });
+    let cannot_file = release
+        .wanted_missing()
+        .any(|track| cannot_file(release, &track.position));
     if cannot_file {
         entries.push(LaneEntry {
             lane: Lane::CantFile,
@@ -212,7 +210,7 @@ mod tests {
     use super::*;
     use crate::builder::ReleaseBuilder;
     use crate::peer::PeerFilters;
-    use crate::release::{Transfer, TransferState};
+    use crate::release::{FailureReason, Transfer, TransferState};
     use crate::search::{RankRules, rank_sources};
     use crate::source::{FoundBy, Source, SourceFile};
     use crate::values::ReleaseId;
@@ -451,7 +449,7 @@ mod tests {
         let downloading = ReleaseBuilder::new(ReleaseId(2))
             .tracks(&["A1", "A2"])
             .filed("A1", crate::values::FileId(1))
-            .transfer("2:A2", "A2", "peer", crate::TransferState::Requested)
+            .transfer("2:A2", "A2", "peer", TransferState::Requested)
             .build()
             .unwrap();
 
@@ -584,5 +582,37 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    /// The user may untick the track the library could not take; the failed row stays.
+    #[test]
+    fn a_file_the_library_refused_asks_for_nothing_once_its_track_is_unticked() {
+        let mut release = ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["A1", "A2"])
+            .transfer(
+                "1:A1",
+                "A1",
+                "alice",
+                TransferState::Failed(FailureReason::LibraryWrite),
+            )
+            .build()
+            .unwrap();
+        assert_eq!(lanes(&release, &[], false)[0].lane, Lane::CantFile);
+
+        release.tracks[0].wanted = false;
+
+        assert_eq!(lanes(&release, &[], false), []);
+    }
+
+    #[test]
+    fn an_album_whose_last_file_waits_to_be_filed_is_not_incomplete() {
+        let release = ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["A1", "A2"])
+            .filed("A1", crate::FileId(1))
+            .transfer("1:A2", "A2", "alice", TransferState::Completed)
+            .build()
+            .unwrap();
+
+        assert_eq!(lanes(&release, &[], false), []);
     }
 }

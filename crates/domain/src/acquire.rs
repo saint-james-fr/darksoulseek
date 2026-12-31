@@ -142,7 +142,7 @@ fn waits_for_retry(track: &Track, now: Timestamp) -> bool {
 
 /// The file arrived and could not be put in the library. A second copy would fail the same way, so only the user may
 /// ask for one.
-fn cannot_file(release: &Release, position: &Position) -> bool {
+pub(crate) fn cannot_file(release: &Release, position: &Position) -> bool {
     release.transfers.iter().any(|transfer| {
         transfer.track == *position
             && transfer.state == TransferState::Failed(FailureReason::LibraryWrite)
