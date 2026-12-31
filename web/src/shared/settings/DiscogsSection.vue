@@ -5,6 +5,7 @@ import { commands, inShell } from "@/shared/ipc";
 import { openLink } from "@/shared/open-outside";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -25,7 +26,7 @@ const openTokenPage = (event: MouseEvent) => {
 };
 
 const token = ref("");
-const section = useTemplateRef<HTMLElement>("section");
+const section = useTemplateRef<InstanceType<typeof UiSection>>("section");
 
 const connect = useSettingsMutation((value: string) => commands.connectDiscogs(value), {
   toast: { done: "Discogs connected" },
@@ -48,22 +49,22 @@ const submit = () => {
     onSuccess: () => {
       token.value = "";
       // The form that held the focus is gone.
-      void nextTick(() => section.value?.focus({ preventScroll: true }));
+      void nextTick(() => {
+        (section.value?.$el as HTMLElement | undefined)?.focus({ preventScroll: true });
+      });
     },
   });
 };
 </script>
 
 <template>
-  <section ref="section" class="section" tabindex="-1" aria-labelledby="discogs-title">
-    <header class="section-head">
-      <h2 id="discogs-title">Discogs</h2>
-      <p class="section-note">
-        Syncs your Discogs Collection, Wantlist, and release tracklists. darksoulseek only reads from Discogs
-        and never modifies your account.
-      </p>
-    </header>
-
+  <UiSection
+    ref="section"
+    title="Discogs"
+    note="Syncs your Discogs Collection, Wantlist, and release tracklists. darksoulseek only reads from Discogs and never modifies your account."
+    class="outline-none"
+    tabindex="-1"
+  >
     <UiSettingsGroup>
       <template v-if="connected">
         <UiSettingsRow
@@ -116,37 +117,10 @@ const submit = () => {
         </UiSettingsRow>
       </template>
     </UiSettingsGroup>
-  </section>
+  </UiSection>
 </template>
 
 <style scoped>
-.section {
-  display: grid;
-  gap: var(--space-lg);
-  outline: none;
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
 .connect {
   display: grid;
   gap: var(--space-md);

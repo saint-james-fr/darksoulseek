@@ -44,7 +44,7 @@ import {
   sortParam,
   STATUSES,
 } from "./library-url";
-import { queueOptimistically, rollBackRow } from "./optimistic-download";
+import { sendDownloadBest } from "./optimistic-download";
 import { rowAction, rowState } from "./row-text";
 import SearchSplit from "./SearchSplit.vue";
 import TrackProgressBar from "./TrackProgressBar.vue";
@@ -374,7 +374,6 @@ const refusal = (verb: "hunt" | "unskip" | "download") =>
     key: `library-${verb}:${String(release.id)}`,
     title: `Could not ${verb} ${nameOf(release)}`,
   }));
-const downloadRefusal = refusal("download");
 
 const huntOne = useMutation({
   mutationFn: (release: Row) => commands.huntRelease(release.id),
@@ -385,20 +384,8 @@ const unskipOne = useMutation({
   ...refusal("unskip"),
 });
 const downloadOne = useMutation({
-  mutationFn: (release: Row) => commands.downloadBest(release.id),
-  // The row turns Downloading in this frame: the command commits that same state before it answers.
-  onMutate: (release) => ({
-    ...downloadRefusal.onMutate(release),
-    rows: queueOptimistically(client, release.id),
-  }),
-  onError: (error, release, sent) => {
-    // A refusal commits nothing: put the row back now, then refresh what else the store shows.
-    if (sent) {
-      rollBackRow(client, sent.rows, release.id);
-    }
-    void client.invalidateQueries({ queryKey: releaseKeys.lists() });
-    downloadRefusal.onError(error, release, sent);
-  },
+  mutationFn: (release: Row) => sendDownloadBest(client, release.id),
+  ...refusal("download"),
 });
 
 const act = (release: Row) => {

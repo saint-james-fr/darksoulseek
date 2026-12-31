@@ -10,6 +10,7 @@ import type { PreferencesDto } from "@/shared/ipc";
 import { TIERS, qualityBand, tierLabel } from "@/shared/quality-tier";
 import UiIconButton from "@/shared/ui/UiIconButton.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
@@ -42,15 +43,10 @@ const move = (index: number, step: -1 | 1) => {
 </script>
 
 <template>
-  <section class="section" aria-labelledby="quality-title">
-    <header class="section-head">
-      <h2 id="quality-title">Quality</h2>
-      <p class="section-note">
-        Define the lowest audio format acceptable for automatic downloads and how equal-coverage sources break
-        ties.
-      </p>
-    </header>
-
+  <UiSection
+    title="Quality"
+    note="Define the lowest audio format acceptable for automatic downloads and how equal-coverage sources break ties."
+  >
     <UiSettingsGroup>
       <UiSettingsRow
         label="Quality floor"
@@ -102,36 +98,10 @@ const move = (index: number, step: -1 | 1) => {
         </p>
       </template>
     </UiSettingsGroup>
-  </section>
+  </UiSection>
 </template>
 
 <style scoped>
-.section {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
 .floor {
   min-width: 180px;
 }

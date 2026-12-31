@@ -1,4 +1,5 @@
 import type { ActiveTransferDto, CandidateDto, TrackRow } from "@/shared/ipc";
+import { MAX_ATTEMPTS } from "@/shared/transfer-text";
 import type { PillTone } from "@/shared/ui/UiPill.vue";
 
 type Pill = { label: string; tone: PillTone };
@@ -80,7 +81,7 @@ export const trackDetail = (
       const noun = track.retryAttempts === 1 ? "try" : "tries";
       return `Gave up after ${String(track.retryAttempts)} ${noun}`;
     }
-    return `Retry ${String(track.retryAttempts)}/5, next ${whenLine(track.nextRetryAt, now)}`;
+    return `Retry ${String(track.retryAttempts)}/${String(MAX_ATTEMPTS)}, next ${whenLine(track.nextRetryAt, now)}`;
   }
   if (track.huntMisses !== null && track.nextSearchAt !== null) {
     return `Searched ${String(track.huntMisses)}×, next ${whenLine(track.nextSearchAt, now)}`;

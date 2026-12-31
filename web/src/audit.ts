@@ -1,7 +1,7 @@
 /**
  * Browser harness for the UI audit: renders any page with seeded data, no Tauri.
  *
- * `mockCommands` installs handlers through Tauri's `mockIPC`, which only needs `window.__TAURI_INTERNALS__` — plain
+ * `mockApp` installs handlers through Tauri's `mockIPC`, which only needs `window.__TAURI_INTERNALS__` — plain
  * JS, so the real components, routes and query layer all run unchanged in a browser. That is the point: what this
  * renders is what the app renders, not an approximation of it.
  *
@@ -18,7 +18,7 @@ import App from "@/app/App.vue";
 import { bridgeNotices } from "@/app/notices";
 import { createQueryClient } from "@/app/queries";
 import { createAppRouter } from "@/app/router";
-import { onboarded, page, row } from "@/app/testing";
+import { mockApp, onboarded, page, row, stopped } from "@/app/testing";
 import type {
   CandidateDto,
   MaintenanceDto,
@@ -27,7 +27,6 @@ import type {
   SettingsDto,
   TrackRow,
 } from "@/shared/ipc";
-import { mockCommands } from "@/shared/ipc/testing";
 import { mountAuthPage } from "./audit-auth";
 import { asSkipped, extraFixtures, internalFailures, nothingSaved } from "./audit-fixtures";
 import "./shared/ui/tokens.css";
@@ -516,19 +515,14 @@ const maintenanceView: MaintenanceDto = {
   canceled: false,
 };
 
-mockCommands({
+// `mockApp` answers every command the shell and the pages call; what follows is only what the audit shows differently.
+mockApp({
   ...extraFixtures,
   // `#/setup?audit-onboarding=1` renders onboarding after it is done; `=fresh` and `=import` start with nothing saved.
   getSettings: () => ({
     ...auditSettings,
     ...(location.hash.includes("audit-onboarding") ? { onboardingDone: false } : {}),
     ...(/audit-onboarding=(fresh|import)/.test(location.hash) ? nothingSaved : {}),
-  }),
-  getEngineStatus: () => ({
-    ready: true,
-    severity: "ok",
-    detail: "Soulseek is connected and signed in.",
-    listenPort: 50300,
   }),
   getNeedsYou: () => ({
     rows: [
@@ -586,41 +580,12 @@ mockCommands({
   ],
   getRunning: () => ({ hunts: 2, transfers: 1, autoSearch: true, autoTransfer: false }),
   getAppInfo: () => ({ version: "0.1.0", dataDir: "/tmp/store", dev: null }),
-  clearSearchQueue: () => ({ hunts: 0, transfers: 0, automationOff: false, failures: [] }),
-  cancelAllDownloads: () => ({ hunts: 0, transfers: 0, automationOff: false, failures: [] }),
-  stopAllAutomation: () => ({ hunts: 0, transfers: 0, automationOff: true, failures: [] }),
-  repointLibraryRoot: () => 0,
-  repointPreview: () => 0,
-  cancelCleanup: () => undefined,
-  listLibraryReports: () => [],
-  clearLibraryReports: () => 0,
-  saveReportCopy: () => "",
-  readLibraryReport: () => "# Library report\n",
-  readLibraryPathLog: () => "at\tpath\n",
+  stopAllAutomation: () => stopped({ automationOff: true }),
   loadLibraryMaintenance: () => maintenanceView,
   libraryMaintenance: () => maintenanceView,
-  applyLibraryMaintenance: () => ({
-    releases: 0,
-    tagChanges: 0,
-    deletions: 0,
-    reportPath: "/tmp/maintenance.md",
-    jsonPath: "/tmp/maintenance.json",
-    tagged: 0,
-    deleted: 0,
-    cleared: 0,
-    canceled: false,
-    failed: [],
-  }),
-  renameTrack: () => "",
-  writeTrackTags: () => null,
-  clearStaleFiled: () => null,
-  fileLocalFile: () => null,
-  deleteUntracked: () => null,
   deleteFiledTrack: () => null,
   removeTrack: () => null,
   deleteReleaseFiles: () => 1,
-  adoptOrphanFolder: () => ({ release: 1, filed: 1, skipped: 0 }),
-  dropDuplicateCopy: () => null,
   checkTracklist: () => ({
     stored: 8,
     discogs: 8,
@@ -629,10 +594,6 @@ mockCommands({
     onlyInStore: [],
     onlyOnDiscogs: [],
   }),
-  refreshTracklist: () => null,
-  renameTracks: () => ({ done: [], failed: [], logError: null }),
-  fileTracks: () => ({ done: [], failed: [], logError: null }),
-  saveLibraryReport: () => ({ markdown: "/tmp/library-report.md", json: "/tmp/library-report.json" }),
   repairRollups: () => ({ releases: 0, statuses: 0 }),
   listReleases: ({ request }) => seededList(request),
   listActiveTransfers: () =>
@@ -714,7 +675,6 @@ mockCommands({
       },
     ],
   }),
-  clearFailedJobs: () => 0,
   getJobs: () => ({
     total: 11,
     failed: 7,
@@ -916,7 +876,6 @@ mockCommands({
       files: 34,
     };
   },
-  downloadSuggestion: () => 1,
   downloadPicks: () => null,
   paletteHits: ({ text }) => {
     const query = text.trim().toLowerCase();
@@ -979,7 +938,6 @@ mockCommands({
       downloads: 4,
     };
   },
-  cancelTransfers: () => null,
 });
 
 if (!mountAuthPage()) {

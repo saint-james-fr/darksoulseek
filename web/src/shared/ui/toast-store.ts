@@ -125,7 +125,7 @@ export const releaseToasts = (reason: Hold) => {
   }
 };
 
-/** An empty stack with nothing held. For tests: the app only ever starts this way. */
+/** An empty stack with nothing held. For tests: the app only ever starts this way. @internal */
 export const resetToasts = () => {
   for (const key of [...countdowns.keys()]) {
     forget(key);

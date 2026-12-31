@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "include": ["files", "exports"],
+  "entry": ["src/main.ts!", "src/audit.ts!", "src/demo/main.ts!"],
+  "project": [
+    "src/**/*.{ts,vue}!",
+    "!src/**/*.test.ts!",
+    "!src/**/testing*.ts!",
+    "!src/**/*-fixtures.ts!",
+    "!src/test-setup.ts!"
+  ],
+  "ignore": ["src/shared/ipc/bindings.ts"],
+  "ignoreExportsUsedInFile": true
+}

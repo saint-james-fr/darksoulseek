@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import type { HandlingRow } from "@/shared/ipc";
 
-import { HANDLING_EMPTY, MAX_ATTEMPTS, handlingLine, nextTryLine } from "./handling-text";
+import { MAX_ATTEMPTS } from "@/shared/transfer-text";
+
+import { HANDLING_EMPTY, handlingLine, nextTryLine } from "./handling-text";
 
 const row = (overrides: Partial<HandlingRow> = {}): HandlingRow => ({
   release: 1,
