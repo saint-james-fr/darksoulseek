@@ -959,6 +959,9 @@ pub(crate) fn cancelling_one_transfer_keeps_its_siblings_running() {
     );
 }
 
+#[path = "tests/claim.rs"]
+mod claim;
+
 #[path = "tests/failover.rs"]
 pub(crate) mod failover;
 

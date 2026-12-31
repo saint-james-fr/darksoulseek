@@ -87,6 +87,12 @@ mod tests {
             let listed =
                 ACTIVE_TRANSFER_STATES.contains(&format!("'{}'", transfer_state_name(&state)));
             assert_eq!(listed, state.is_active(), "{state:?}");
+            // The queue and the rollup repair ask the store for claims with `state <> 'failed'`.
+            assert_eq!(
+                transfer_state_name(&state) != "failed",
+                state.has_claim(),
+                "{state:?}"
+            );
         }
     }
 }

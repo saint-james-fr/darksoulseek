@@ -19,7 +19,14 @@ pub struct PrimaryAction {
 }
 
 /// Same priority table as the release page hero (Hunt stays on the metrics tile).
-pub fn primary_action(status: ReleaseStatus, rollup: Rollup, plan: &GapPlan) -> PrimaryAction {
+///
+/// `cancellable`: a transfer is still running at slskd. A download that waits to be filed has nothing left to cancel.
+pub fn primary_action(
+    status: ReleaseStatus,
+    rollup: Rollup,
+    plan: &GapPlan,
+    cancellable: bool,
+) -> PrimaryAction {
     if status == ReleaseStatus::NothingWanted {
         return PrimaryAction {
             kind: PrimaryKind::Unskip,
@@ -48,7 +55,7 @@ pub fn primary_action(status: ReleaseStatus, rollup: Rollup, plan: &GapPlan) -> 
             label: "Take anyway".to_owned(),
         };
     }
-    if rollup.active_transfers > 0 {
+    if cancellable {
         return PrimaryAction {
             kind: PrimaryKind::Cancel,
             label: "Cancel downloads".to_owned(),
@@ -74,7 +81,12 @@ mod tests {
             wanted_missing: 3,
             ..Rollup::default()
         };
-        let action = primary_action(ReleaseStatus::NothingWanted, rollup, &GapPlan::default());
+        let action = primary_action(
+            ReleaseStatus::NothingWanted,
+            rollup,
+            &GapPlan::default(),
+            false,
+        );
         assert_eq!(action.kind, PrimaryKind::Unskip);
     }
 
@@ -91,7 +103,7 @@ mod tests {
             }],
             ..GapPlan::default()
         };
-        let action = primary_action(ReleaseStatus::Hunting, rollup, &plan);
+        let action = primary_action(ReleaseStatus::Hunting, rollup, &plan, false);
         assert_eq!(action.kind, PrimaryKind::TakeAnyway);
     }
 }

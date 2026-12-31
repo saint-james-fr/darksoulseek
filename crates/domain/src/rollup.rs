@@ -10,6 +10,7 @@ pub struct Rollup {
     pub wanted: u32,
     pub filed: u32,
     pub wanted_missing: u32,
+    /// Downloads on their way, up to the filing: see `TransferState::has_claim`.
     pub active_transfers: u32,
     /// The user skipped the release: never hunt it, Auto ignores it.
     pub skipped: bool,
@@ -27,7 +28,7 @@ pub enum ReleaseStatus {
     NothingWanted,
     /// Every wanted track is filed.
     Complete,
-    /// At least one wanted track is downloading or queued at a peer.
+    /// At least one wanted track is queued at a peer, downloading, or waiting to be filed.
     Transferring,
     /// Hunting, and searches found sources to pick from.
     CandidatesFound,
@@ -59,7 +60,7 @@ impl Rollup {
                 release
                     .transfers
                     .iter()
-                    .filter(|transfer| transfer.state.is_active())
+                    .filter(|transfer| transfer.state.has_claim())
                     .count(),
             ),
             hunting: release.is_hunting(),
@@ -101,7 +102,7 @@ pub struct TrackProgress {
     pub filed: u32,
     /// A wanted, missing track with a kept source that clears the quality floor.
     pub found: u32,
-    /// A wanted, missing track with a live transfer: requested, queued at the peer, or moving.
+    /// A wanted, missing track with a live transfer: requested, queued at the peer, moving, or waiting to be filed.
     pub downloading: u32,
     /// A wanted, missing track with only a below-floor source, or with no source at all.
     pub remaining: u32,
@@ -116,11 +117,7 @@ impl TrackProgress {
         for (index, track) in release.tracks.iter().enumerate() {
             if track.outcome.is_filed() {
                 progress.filed += 1;
-            } else if release
-                .transfers
-                .iter()
-                .any(|transfer| transfer.state.is_active() && transfer.track == track.position)
-            {
+            } else if release.is_claimed(&track.position) {
                 progress.downloading += 1;
             } else if !track.wanted {
                 progress.unwanted += 1;

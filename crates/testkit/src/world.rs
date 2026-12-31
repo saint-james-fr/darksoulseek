@@ -807,13 +807,15 @@ impl World {
         })
     }
 
-    /// The stored rollups, and the sum of each release's waits: a due search moves one without a history entry.
-    pub(crate) fn release_rollups(&self) -> BTreeMap<ReleaseId, (i64, i64, i64, String, i64)> {
+    /// The stored rollups, with what changes without a history entry or a new count: the sum of each release's waits
+    /// (a due search moves one) and its finished downloads that wait to be filed.
+    pub(crate) fn release_rollups(&self) -> BTreeMap<ReleaseId, (i64, i64, i64, String, i64, i64)> {
         self.read(|conn| {
             let mut statement = conn.prepare(
                 "SELECT id, filed_count, wanted_missing_count, active_transfer_count, status, \
                  (SELECT COALESCE(SUM(COALESCE(hunt_next_try_at, 0) + COALESCE(retry_next_try_at, 0)), 0) \
-                  FROM tracks WHERE release_id = releases.id) \
+                  FROM tracks WHERE release_id = releases.id), \
+                 (SELECT COUNT(*) FROM transfers WHERE release_id = releases.id AND state = 'completed') \
                  FROM releases",
             )?;
             let rows = statement
@@ -826,6 +828,7 @@ impl World {
                             row.get(3)?,
                             row.get::<_, String>(4)?,
                             row.get(5)?,
+                            row.get(6)?,
                         ),
                     ))
                 })?

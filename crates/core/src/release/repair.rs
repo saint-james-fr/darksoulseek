@@ -23,7 +23,7 @@ const COUNT_MISMATCH: &str = "track_count <> (SELECT COUNT(*) FROM tracks t WHER
     OR wanted_missing_count <> (SELECT COUNT(*) FROM tracks t WHERE t.release_id = releases.id
         AND t.wanted = 1 AND t.outcome = 'missing')
     OR active_transfer_count <> (SELECT COUNT(*) FROM transfers x WHERE x.release_id = releases.id
-        AND x.state IN ('requested', 'queued_at_peer', 'in_progress'))
+        AND x.state <> 'failed')
     OR source_count <> (SELECT COUNT(*) FROM sources s WHERE s.release_id = releases.id)";
 
 /// The status the counts derive, in the same order `Rollup::status` decides it.
@@ -65,7 +65,7 @@ fn repair_rollups(conn: &Connection) -> Result<(Vec<ReleaseId>, u32), StoreError
                 wanted_missing_count = (SELECT COUNT(*) FROM tracks t WHERE t.release_id = releases.id
                     AND t.wanted = 1 AND t.outcome = 'missing'),
                 active_transfer_count = (SELECT COUNT(*) FROM transfers x WHERE x.release_id = releases.id
-                    AND x.state IN ('requested', 'queued_at_peer', 'in_progress')),
+                    AND x.state <> 'failed'),
                 source_count = (SELECT COUNT(*) FROM sources s WHERE s.release_id = releases.id)
              WHERE {COUNT_MISMATCH}"
         ),

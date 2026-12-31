@@ -368,6 +368,7 @@ pub async fn get_release<D, S, C>(
         detail.summary.rollup.status(),
         detail.summary.rollup,
         &detail.plan,
+        !detail.active_transfers.is_empty(),
     ));
     Ok(Some(ReleaseView {
         release: release_row(&detail.summary)?,

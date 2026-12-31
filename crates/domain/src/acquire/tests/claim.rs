@@ -1,0 +1,77 @@
+//! A finished download holds its track until it is filed.
+
+use super::*;
+use crate::{
+    GapPlan, PeerFilters, PrimaryKind, ReleaseStatus, Rollup, TrackProgress, plan_gaps,
+    primary_action,
+};
+
+fn with_transfer(state: TransferState) -> Release {
+    release_with_source_on(
+        ReleaseBuilder::new(ReleaseId(1))
+            .tracks(&["1"])
+            .transfer("1:1", "1", "keeper", state)
+            .build()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn a_track_waiting_to_be_filed_is_not_downloaded_again() {
+    let release = with_transfer(TransferState::Completed);
+    let nothing = Err(Rejected::NothingToDownload(DownloadBlocked::NothingMissing));
+
+    assert_eq!(decide(&release, Input::DownloadBest, &ctx()), nothing);
+    assert_eq!(decide(&release, Input::AutoDownloadBest, &ctx()), nothing);
+    let pick = MixPick {
+        position: "1".into(),
+        peer: "keeper".into(),
+        remote_path: "Music\\Artist\\Album\\0 Track 1.flac".into(),
+    };
+    assert_eq!(
+        decide(
+            &release,
+            Input::DownloadPicks {
+                picks: vec![pick],
+                whole_release: false
+            },
+            &ctx()
+        ),
+        nothing
+    );
+    assert_eq!(
+        plan_gaps(&release, RankRules::DEFAULT, &PeerFilters::default()),
+        GapPlan::default(),
+        "the page offers nothing to download"
+    );
+}
+
+#[test]
+fn a_track_waiting_to_be_filed_counts_as_on_its_way() {
+    let release = with_transfer(TransferState::Completed);
+    let rollup = Rollup::of(&release);
+
+    assert_eq!(rollup.status(), ReleaseStatus::Transferring);
+    let progress = TrackProgress::ranked(&release, RankRules::DEFAULT, &PeerFilters::default());
+    assert_eq!((progress.downloading, progress.found), (1, 0));
+    let action = primary_action(rollup.status(), rollup, &GapPlan::default(), false);
+    assert_eq!(
+        action.kind,
+        PrimaryKind::None,
+        "slskd is done with it: there is nothing to cancel"
+    );
+}
+
+/// The library refused the file, so the next copy would be refused too: automation would download it for ever.
+#[test]
+fn only_the_user_downloads_again_what_could_not_be_filed() {
+    let release = with_transfer(TransferState::Failed(FailureReason::LibraryWrite));
+
+    assert_eq!(
+        decide(&release, Input::AutoDownloadBest, &ctx()),
+        Err(Rejected::NothingToDownload(DownloadBlocked::NothingMissing))
+    );
+    let d = decide(&release, Input::DownloadBest, &ctx()).unwrap();
+    assert_eq!(d.release.transfers.len(), 1, "the new try replaces the old");
+    assert_eq!(d.release.transfers[0].state, TransferState::Requested);
+}

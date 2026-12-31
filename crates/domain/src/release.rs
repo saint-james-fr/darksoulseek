@@ -269,6 +269,13 @@ impl Release {
         self.tracks.iter().find(|track| &track.position == position)
     }
 
+    /// Someone already has this track: a second download would be a duplicate (`TransferState::has_claim`).
+    pub fn is_claimed(&self, position: &Position) -> bool {
+        self.transfers
+            .iter()
+            .any(|transfer| transfer.track == *position && transfer.state.has_claim())
+    }
+
     pub fn active_transfers_for<'a>(
         &'a self,
         position: &'a Position,

@@ -15,7 +15,7 @@ use signal::{marks_source_rejected, peer_signals_for_failure};
 use crate::Rejected;
 use crate::decision::{Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem};
 use crate::input::MixPick;
-use crate::release::{Release, Track, TrackOutcome, Transfer, TransferState};
+use crate::release::{FailureReason, Release, Track, TrackOutcome, Transfer, TransferState};
 use crate::search::{rank_sources, verified_match};
 use crate::source::{FoundBy, SourceFile};
 use crate::values::{FileId, PeerName, Position, Timestamp, TransferId};
@@ -209,6 +209,15 @@ fn waits_for_retry(track: &Track, now: Timestamp) -> bool {
         .is_some_and(|retry| retry.next_try_at.is_some_and(|at| at > now))
 }
 
+/// The file arrived and could not be put in the library. A second copy would fail the same way, so only the user may
+/// ask for one.
+fn cannot_file(release: &Release, position: &Position) -> bool {
+    release.transfers.iter().any(|transfer| {
+        transfer.track == *position
+            && transfer.state == TransferState::Failed(FailureReason::LibraryWrite)
+    })
+}
+
 /// The source for each wanted, missing track: one source when it covers them all, otherwise the best per track.
 ///
 /// A track with no source at or above the floor is left out, so a partial album still starts downloading. If nothing
@@ -241,13 +250,11 @@ fn best_picks(
     let selected: Vec<&Position> = release
         .wanted_missing()
         .filter(|track| only.is_none_or(|positions| positions.contains(&track.position)))
+        .filter(|track| !release.is_claimed(&track.position))
         .filter(|track| {
-            release
-                .active_transfers_for(&track.position)
-                .next()
-                .is_none()
+            !automatic
+                || !(waits_for_retry(track, ctx.now) || cannot_file(release, &track.position))
         })
-        .filter(|track| !automatic || !waits_for_retry(track, ctx.now))
         .map(|track| &track.position)
         .collect();
     if selected.is_empty() {
@@ -438,11 +445,7 @@ pub(crate) fn queue_mix(
         if track.outcome.is_filed() {
             continue;
         }
-        if release
-            .active_transfers_for(&pick.position)
-            .next()
-            .is_some()
-        {
+        if release.is_claimed(&pick.position) {
             continue;
         }
         if !source_holds_file(&next, ctx, &pick.peer, &pick.position, &pick.remote_path) {
@@ -450,6 +453,9 @@ pub(crate) fn queue_mix(
         }
 
         let transfer_id = TransferId(format!("{}:{}", release.id.0, pick.position.0));
+        // What is left of an earlier try. The new row takes its id.
+        next.transfers
+            .retain(|transfer| transfer.track != pick.position);
         next.transfers.push(Transfer {
             id: transfer_id.clone(),
             track: pick.position.clone(),

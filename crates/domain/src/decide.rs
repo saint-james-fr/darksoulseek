@@ -349,12 +349,7 @@ fn merge_tracklist(
     }
 
     let (kept, dropped): (Vec<Track>, Vec<Track>) = unlisted.into_iter().partition(|row| {
-        keep_unlisted
-            && (row.outcome.is_filed()
-                || next
-                    .transfers
-                    .iter()
-                    .any(|transfer| transfer.track == row.position && transfer.state.has_claim()))
+        keep_unlisted && (row.outcome.is_filed() || next.is_claimed(&row.position))
     });
     next.tracks.extend(kept);
 

@@ -1,8 +1,10 @@
+//! What the store says is due and no job covers yet. Each claim turns it into work through `decide`.
+//!
 //! Searches whose wait ended: the hunt loop (P8) and the retry ladder (10.2). The wait lives on the track row, so it
 //! survives a restart, and each claim turns the due ones into jobs. Only `decide` moves a wait, in the transaction
 //! that queues its search.
 
-use domain::{Input, Position, ReleaseId, Timestamp};
+use domain::{FailureReason, Input, Position, ReleaseId, Timestamp, TransferId, TransferState};
 use rusqlite::{Connection, named_params};
 use tracing::warn;
 
@@ -72,4 +74,41 @@ fn due_searches(conn: &Connection, now: Timestamp) -> Result<Vec<Due>, StoreErro
         )?
         .collect::<Result<_, _>>()?;
     Ok(due)
+}
+
+/// A finished download holds its track until it is filed. When its filing job is gone for good, nothing would ever let
+/// go of the track: the transfer fails here, which shows it in Needs you and lets the user download it again.
+pub(super) fn fail_abandoned_filings(
+    conn: &mut Connection,
+    clock: &dyn Clock,
+    announcer: &Announcer,
+) -> Result<(), StoreError> {
+    for (release, transfer) in abandoned_filings(conn)? {
+        let input = Input::TransferObserved {
+            transfer,
+            state: TransferState::Failed(FailureReason::LibraryWrite),
+        };
+        if let Err(error) =
+            handle_on_writer(conn, clock, announcer, release, input, Origin::Background)
+        {
+            warn!(%error, release = release.0, "could not fail an abandoned filing");
+        }
+    }
+    Ok(())
+}
+
+fn abandoned_filings(conn: &Connection) -> Result<Vec<(ReleaseId, TransferId)>, StoreError> {
+    let abandoned = conn
+        .prepare_cached(
+            "SELECT t.release_id, t.id FROM transfers t
+             WHERE t.state = 'completed'
+               AND NOT EXISTS (
+                   SELECT 1 FROM jobs j
+                   WHERE j.dedupe_key = 'file-track:' || t.id AND j.state <> 'failed')",
+        )?
+        .query_map([], |row| {
+            Ok((ReleaseId(row.get(0)?), TransferId(row.get(1)?)))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(abandoned)
 }

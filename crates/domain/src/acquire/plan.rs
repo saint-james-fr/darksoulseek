@@ -106,11 +106,7 @@ pub fn plan_ranked(
         if !track.wanted || track.outcome.is_filed() {
             continue;
         }
-        if release
-            .active_transfers_for(&track.position)
-            .next()
-            .is_some()
-        {
+        if release.is_claimed(&track.position) {
             continue;
         }
         let best = ranked

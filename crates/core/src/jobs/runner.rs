@@ -10,7 +10,7 @@ use tokio::task::{self, JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, warn};
 
-use super::due::queue_due_searches;
+use super::due::{fail_abandoned_filings, queue_due_searches};
 use super::kinds::shown_on;
 use super::queue::{self, Claim};
 use super::{ClaimedJob, JobError, JobId};
@@ -115,6 +115,7 @@ impl<E: JobExecutor> Runner<E> {
         let zone = Arc::clone(&self.zone);
         self.writer
             .call(move |conn| {
+                fail_abandoned_filings(conn, &*clock, &announcer)?;
                 queue_due_searches(conn, &*clock, &announcer)?;
                 let now = clock.now();
                 let window = crate::schedule::window(conn, now, &*zone)?;

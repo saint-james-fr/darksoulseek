@@ -390,7 +390,7 @@ fn enqueue_unsearched_hunts(conn: &Connection, now: Timestamp) -> Result<(), Sto
                        AND r.download_requested_at > COALESCE(r.last_search_at, 0)
                        AND NOT EXISTS (SELECT 1 FROM transfers t
                                    WHERE t.release_id = r.id
-                                     AND t.state IN ('requested', 'queued_at_peer', 'in_progress')))
+                                     AND t.state <> 'failed'))
                )",
         )?
         .query_map([], |row| row.get(0).map(ReleaseId))?
