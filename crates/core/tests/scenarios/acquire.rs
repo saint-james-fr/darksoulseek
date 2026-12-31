@@ -380,16 +380,9 @@ fn truncated_file_fails_over() {
     w.user().hunt(id).unwrap();
     w.run_jobs_only();
 
-    // A transfer that stays in flight, then the size failure filing would report. The fake only defers a download it
-    // already tracks, so register it first (as the cancel scenario does) and run jobs only, so the monitor does not
+    // A transfer that stays in flight, then the size failure filing would report. Jobs only, so the monitor does not
     // finish it underneath the test.
-    w.slskd().set_deferred_transfers(true);
     w.slskd().set_transfer_polls_to_complete(50);
-    w.slskd().register_deferred(
-        &domain::TransferId("1:1".into()),
-        &domain::PeerName("aaa-truncated".into()),
-        "",
-    );
     w.user().download_tracks(id, &["1"]).unwrap();
     w.run_jobs_only();
     assert!(

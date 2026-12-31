@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use domain::{Input, JobPayload, ReleaseBuilder, ReleaseId, Timestamp, TransferId};
+use domain::{Input, JobPayload, ReleaseBuilder, ReleaseId, Timestamp};
 use dss_core::App;
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::engine::EngineState;
@@ -51,7 +51,11 @@ fn search(release: i64) -> JobPayload {
 fn cancel(release: i64) -> JobPayload {
     JobPayload::CancelTransfers {
         release: ReleaseId(release),
-        transfers: vec![TransferId::from("t")],
+        downloads: vec![domain::Download {
+            transfer: "t".into(),
+            peer: "peer".into(),
+            remote_path: "a.flac".into(),
+        }],
     }
 }
 

@@ -10,10 +10,10 @@ use std::time::Duration;
 use std::collections::HashSet;
 
 use domain::{
-    Catalog, Context, Decision, DiscogsId, FailureReason, FetchedRelease, FetchedTrack, FileId,
-    FinishedSearch, FoundBy, Input, JobPayload, ListedRelease, MAX_SOURCES, PickedFolder, Position,
-    Release, ReleaseBuilder, ReleaseId, Scope, SearchTarget, Source, SourceFile, Taking, Timestamp,
-    Track, TransferState, Withdraw, decide,
+    Catalog, Context, Decision, DiscogsId, Download, FailureReason, FetchedRelease, FetchedTrack,
+    FileId, FinishedSearch, FoundBy, Input, JobPayload, ListedRelease, MAX_SOURCES, PickedFolder,
+    Position, Release, ReleaseBuilder, ReleaseId, Scope, SearchTarget, Source, SourceFile, Taking,
+    Timestamp, Track, TransferState, Withdraw, decide,
 };
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -459,14 +459,14 @@ fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), 
             prop_assert_eq!(row.map(|row| &row.state), Some(&TransferState::Completed));
             prop_assert_eq!(row.map(|row| &row.track), Some(position));
         }
-        JobPayload::CancelTransfers { transfers, .. } => {
-            let active = |release: &Release, id| {
+        JobPayload::CancelTransfers { downloads, .. } => {
+            let active = |release: &Release, download: &Download| {
                 release
                     .transfers
                     .iter()
-                    .any(|row| &row.id == id && row.state.is_active())
+                    .any(|row| row.download() == *download && row.state.is_active())
             };
-            for id in transfers {
+            for id in downloads {
                 prop_assert!(active(before, id), "cancelled {id:?}, which was not active");
                 prop_assert!(!active(after, id), "cancelled {id:?} and kept it");
             }
@@ -500,7 +500,7 @@ fn check_no_lost_transfer(
         }
         let answered = if row.state.is_active() {
             decision.jobs.iter().any(|job| {
-                matches!(job, JobPayload::CancelTransfers { transfers, .. } if transfers.contains(&row.id))
+                matches!(job, JobPayload::CancelTransfers { downloads, .. } if downloads.contains(&row.download()))
             })
         } else {
             decision

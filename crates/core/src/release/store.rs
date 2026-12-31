@@ -11,8 +11,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use domain::{
-    Catalog, DiscogsId, FileId, HuntState, PeerName, Position, Release, ReleaseId, Rollup,
-    Timestamp, Track, TrackHunt, TrackOutcome, TrackRetry, Transfer, TransferId, TransferState,
+    Catalog, DiscogsId, Download, FileId, HuntState, PeerName, Position, Release, ReleaseId,
+    Rollup, Timestamp, Track, TrackHunt, TrackOutcome, TrackRetry, Transfer, TransferId,
+    TransferState,
 };
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, named_params};
 
@@ -66,8 +67,7 @@ pub(crate) fn create_empty_release(conn: &Connection) -> Result<ReleaseId, Store
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActiveTransferRow {
     pub release_id: ReleaseId,
-    pub id: TransferId,
-    pub peer: PeerName,
+    pub download: Download,
     pub state: TransferState,
 }
 
@@ -75,7 +75,7 @@ pub(crate) fn list_active_transfers(
     conn: &Connection,
 ) -> Result<Vec<ActiveTransferRow>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT release_id, id, peer, state, queued_since, bytes, failure
+        "SELECT release_id, id, peer, state, queued_since, bytes, failure, remote_path
          FROM transfers
          WHERE state IN ('requested', 'queued_at_peer', 'in_progress')
          ORDER BY release_id, ordinal",
@@ -85,8 +85,11 @@ pub(crate) fn list_active_transfers(
     while let Some(row) = rows.next()? {
         actives.push(ActiveTransferRow {
             release_id: ReleaseId(row.get(0)?),
-            id: TransferId(row.get(1)?),
-            peer: PeerName(row.get(2)?),
+            download: Download {
+                transfer: TransferId(row.get(1)?),
+                peer: PeerName(row.get(2)?),
+                remote_path: row.get(7)?,
+            },
             state: transfer_state_from_columns(
                 &row.get::<_, String>(3)?,
                 row.get(4)?,

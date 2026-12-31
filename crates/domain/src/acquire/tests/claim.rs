@@ -111,7 +111,7 @@ fn filing_a_file_by_hand_ends_what_was_under_way_for_the_track() {
         [
             JobPayload::CancelTransfers {
                 release: ReleaseId(1),
-                transfers: vec!["1:1".into()],
+                downloads: vec![downloading.transfers[0].download()],
             },
             cover.clone(),
         ]

@@ -87,7 +87,7 @@ pub fn enqueue(
 /// not seen them yet: the transfer monitor must not count that as a transfer slskd forgot.
 pub(crate) fn pending_request_transfers(
     conn: &Connection,
-) -> Result<std::collections::HashSet<(domain::TransferId, domain::PeerName)>, StoreError> {
+) -> Result<std::collections::HashSet<domain::Download>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT payload FROM jobs WHERE kind = 'request_transfers' AND state IN ('queued', 'running')",
     )?;
@@ -95,8 +95,18 @@ pub(crate) fn pending_request_transfers(
     let mut pending = std::collections::HashSet::new();
     for payload in rows {
         let payload: JobPayload = serde_json::from_str(&payload?)?;
-        if let JobPayload::RequestTransfers { transfer, peer, .. } = payload {
-            pending.insert((transfer, peer));
+        if let JobPayload::RequestTransfers {
+            transfer,
+            peer,
+            remote_path,
+            ..
+        } = payload
+        {
+            pending.insert(domain::Download {
+                transfer,
+                peer,
+                remote_path,
+            });
         }
     }
     Ok(pending)

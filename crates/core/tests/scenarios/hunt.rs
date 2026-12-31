@@ -1,6 +1,6 @@
 use domain::{History, JobPayload, Rejected, ReleaseStatus};
 use dss_core::release::HandleError;
-use dss_testkit::{World, release};
+use dss_testkit::{FakePeer, World, release, release_tracks};
 
 #[test]
 fn hunting_a_release_runs_its_search_once() {
@@ -104,4 +104,57 @@ fn undoing_a_skip_hunts_again_for_the_ticked_tracks_only() {
             },
         ]
     );
+}
+
+/// One release a peer shares, hunted once, so its source is known, then stopped so it can be hunted again.
+fn hunted() -> (World, domain::ReleaseId) {
+    let mut w = World::new();
+    let titles = ["Paper Girl", "Microscopic"];
+    w.slskd().add_peer(FakePeer::new("alice").sharing_album(
+        "Music\\Broadcast\\Tender Buttons",
+        &titles,
+        "flac",
+    ));
+    let id = w.sync(&release_tracks(
+        1001,
+        "Broadcast - Tender Buttons",
+        &[("1", titles[0]), ("2", titles[1])],
+    ));
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    assert_eq!(w.candidate_peers(id), ["alice"]);
+    w.user().stop_hunt(id).unwrap();
+    w.advance(std::time::Duration::from_secs(1));
+    (w, id)
+}
+
+/// slskd marks a search complete, then writes its answers a moment later. Read in between, a good release looked as if
+/// nobody shared it any more and lost its sources.
+#[test]
+fn a_hunt_waits_out_the_gap_between_complete_and_its_answers() {
+    for lag in [1, 3] {
+        let (mut w, id) = hunted();
+        w.slskd().lag_responses_after_completion(lag);
+
+        w.user().hunt(id).unwrap();
+        assert!(!w.run_until_idle().is_empty(), "it searched");
+
+        assert_eq!(w.candidate_peers(id), ["alice"], "{lag} empty reads");
+    }
+}
+
+#[test]
+fn a_hunt_whose_search_broke_keeps_its_sources_and_searches_again() {
+    let (mut w, id) = hunted();
+    w.slskd().break_next_search();
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    assert_eq!(w.candidate_peers(id), ["alice"]);
+    assert_eq!(w.job_count("queued"), 1, "the search waits to run again");
+
+    w.advance(std::time::Duration::from_mins(1));
+    w.run_until_idle();
+
+    assert_eq!(w.candidate_peers(id), ["alice"]);
+    assert_eq!(w.job_count("queued"), 0);
 }

@@ -1,6 +1,5 @@
 //! Transfer jobs: queue on slskd and file completed downloads (M3-U4).
 
-pub(crate) mod batch_404;
 mod file;
 mod monitor;
 mod request;

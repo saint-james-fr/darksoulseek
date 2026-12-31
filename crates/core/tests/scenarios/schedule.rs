@@ -180,3 +180,49 @@ fn the_saved_window_reads_back() {
     );
     assert!(Weekday::from_name("mon").is_some());
 }
+
+/// A release downloading from its first peer, asked for by the user while the window is closed.
+fn downloading_outside_the_window(peers: &[&str]) -> (World, domain::ReleaseId) {
+    let mut w = World::new();
+    w.user().save_schedule(closed_now()).unwrap();
+    for peer in peers {
+        w.slskd()
+            .add_peer(FakePeer::new(peer).sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    }
+    let id = w.sync(&release_tracks(1, "Broadcast - Tender Buttons", &POSITIONS));
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().download_tracks(id, &["A1"]).unwrap();
+    w.run_jobs_only();
+    (w, id)
+}
+
+/// The file is on this disk already: neither the schedule nor Soulseek has anything to say about it.
+#[test]
+fn a_finished_download_is_filed_outside_the_window_and_with_the_engine_down() {
+    let (mut w, id) = downloading_outside_the_window(&["alice"]);
+    while w.poll_transfers() > 0 {}
+    w.engine_down();
+
+    w.run_jobs_only();
+
+    assert_eq!(w.view(id).summary.rollup.filed, 1);
+}
+
+#[test]
+fn a_users_download_moves_to_the_next_peer_outside_the_window() {
+    let (mut w, id) = downloading_outside_the_window(&["alice", "bob"]);
+    w.handle(
+        id,
+        domain::Input::TransferObserved {
+            transfer: "1:A1".into(),
+            state: domain::TransferState::Failed(domain::FailureReason::Stalled),
+        },
+        dss_core::jobs::Origin::Background,
+    )
+    .unwrap();
+
+    w.run_until_idle();
+
+    assert_eq!(w.view(id).summary.rollup.filed, 1, "the other peer had it");
+}

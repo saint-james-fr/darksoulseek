@@ -21,7 +21,6 @@ async fn monitor_applies_slskd_progress_without_touching_sql_itself() {
         Arc::new(MemorySecrets::default()),
     );
     let slskd = Arc::new(FakeSlskd::default());
-    slskd.set_deferred_transfers(true);
     slskd.set_transfer_polls_to_complete(2);
 
     let release = ReleaseBuilder::new(ReleaseId(1))
@@ -42,7 +41,7 @@ async fn monitor_applies_slskd_progress_without_touching_sql_itself() {
     })
     .await;
 
-    slskd.register_deferred(
+    slskd.start_download(
         &TransferId("1:1".into()),
         &"peer".into(),
         "Music\\peer\\Album\\01 Track 1.flac",
@@ -144,7 +143,7 @@ async fn a_transfer_slskd_forgot_is_failed_over_to_the_next_peer() {
 async fn a_transfer_stuck_in_requested_is_given_up_and_failed_over() {
     let (app, clock, slskd) = world(requested_from_one_peer()).await;
     slskd.hold_transfers_as_requested();
-    slskd.register_deferred(
+    slskd.start_download(
         &TransferId("1:1".into()),
         &"peer-a".into(),
         "Music\\peer-a\\Album\\01 Track 1.flac",
@@ -168,6 +167,28 @@ async fn a_transfer_stuck_in_requested_is_given_up_and_failed_over() {
             .find(|source| source.peer.0 == "peer-a")
             .is_some_and(|source| source.rejected_at.is_some())
     );
+}
+
+/// Failing over while the old download cannot be stopped leaves both running into the same folder.
+#[tokio::test]
+async fn a_transfer_is_not_given_up_while_slskd_cannot_be_told_to_stop_it() {
+    let mut release = requested_from_one_peer();
+    release.transfers[0].state = TransferState::QueuedAtPeer {
+        since: Timestamp(0),
+    };
+    let (app, clock, slskd) = world(release).await;
+    clock.advance(std::time::Duration::from_hours(24));
+
+    slskd.fail_next(dss_core::slskd::SlskdError::Unreachable("busy".into()));
+    tick(&app, slskd.as_ref(), Origin::Background)
+        .await
+        .unwrap();
+    assert_eq!(view(&app).await.transfers[0].peer.0, "peer-a");
+
+    tick(&app, slskd.as_ref(), Origin::Background)
+        .await
+        .unwrap();
+    assert_eq!(view(&app).await.transfers[0].peer.0, "peer-b");
 }
 
 #[tokio::test]
@@ -253,7 +274,7 @@ async fn transfer_polls_overlap_instead_of_running_one_at_a_time() {
     slskd.set_transfer_polls_to_complete(10);
     slskd.set_poll_pause(Duration::from_millis(50));
     for id in 1..=TRANSFERS {
-        slskd.register_deferred(
+        slskd.start_download(
             &TransferId(format!("{id}:1")),
             &"peer".into(),
             "Music\\peer\\a.flac",
@@ -267,4 +288,41 @@ async fn transfer_polls_overlap_instead_of_running_one_at_a_time() {
         "the monitor awaited one poll at a time (max in flight: {})",
         slskd.max_polls_in_flight()
     );
+}
+
+/// A failover reuses the transfer id, so slskd's answer about the peer it left can arrive after it.
+#[tokio::test]
+async fn an_answer_about_the_peer_that_was_left_does_not_touch_the_next_one() {
+    use domain::{FailureReason, Input};
+
+    let (app, _clock, slskd) = world(requested_from_one_peer()).await;
+    slskd.set_transfer_polls_to_complete(10);
+    slskd.set_poll_pause(std::time::Duration::from_millis(300));
+    slskd.start_download(
+        &TransferId("1:1".into()),
+        &"peer-a".into(),
+        "Music\\peer-a\\Album\\01 Track 1.flac",
+    );
+
+    let (ticked, failed_over) =
+        tokio::join!(tick(&app, slskd.as_ref(), Origin::Background), async {
+            while slskd.max_polls_in_flight() == 0 {
+                tokio::task::yield_now().await;
+            }
+            app.handle(
+                ReleaseId(1),
+                Input::TransferObserved {
+                    transfer: "1:1".into(),
+                    state: TransferState::Failed(FailureReason::Stalled),
+                },
+                Origin::Background,
+            )
+            .await
+        });
+    ticked.unwrap();
+    failed_over.unwrap();
+
+    let transfer = view(&app).await.transfers.remove(0);
+    assert_eq!(transfer.peer.0, "peer-b");
+    assert_eq!(transfer.state, TransferState::Requested);
 }
