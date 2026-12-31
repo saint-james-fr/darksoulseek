@@ -710,24 +710,17 @@ pub(crate) fn cancel_transfer(
     })
 }
 
-/// The user cleared a filed path that is missing or unusable on disk.
+/// The user cleared a filed path that is missing or unusable on disk. A track without a file is what they asked for.
 pub(crate) fn clear_stale_file(
     release: &Release,
     position: &Position,
 ) -> Result<Decision, Rejected> {
-    let Some(track) = release.track(position) else {
-        return Err(Rejected::UnknownTrack(position.clone()));
-    };
-    if !track.outcome.is_filed() {
-        return Err(Rejected::UnknownTrack(position.clone()));
+    let index = track_index(release, position)?;
+    if !release.tracks[index].outcome.is_filed() {
+        return Ok(Decision::unchanged(release));
     }
     let mut next = release.clone();
-    for track in &mut next.tracks {
-        if track.position == *position {
-            track.outcome = TrackOutcome::Missing;
-            break;
-        }
-    }
+    next.tracks[index].outcome = TrackOutcome::Missing;
     Ok(Decision {
         release: next,
         jobs: Vec::new(),
