@@ -37,7 +37,6 @@ import { useReleaseArtwork } from "./use-release-artwork";
 import ReleaseSourcesPane from "./ReleaseSourcesPane.vue";
 import ReleaseTracklist from "./ReleaseTracklist.vue";
 import type { SourceScope } from "./source-scope";
-import { primaryAction } from "./release-action";
 import { menuActionKeys, repickMenuLabel, type MenuActionKey } from "./release-menu";
 import { libraryCounts, missingWithSources, sourcesTeaser } from "./library-metrics";
 import { belowFloorPicks } from "./take-anyway";
@@ -238,9 +237,7 @@ const belowFloorCount = computed(
   () => view.value?.plan.leftOut.filter((left) => left.why === "below_floor").length ?? 0,
 );
 
-const primary = computed(() =>
-  view.value ? primaryAction(view.value) : { kind: "none" as const, label: "" },
-);
+const primary = computed(() => view.value?.primary ?? { kind: "none" as const, label: "" });
 
 const primaryIcon = computed<IconName>(() => {
   switch (primary.value.kind) {

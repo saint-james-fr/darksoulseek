@@ -42,7 +42,7 @@ const fresh = (): ManualState => ({
 
 export const manualState = reactive<ManualState>(fresh());
 
-/** Back to a page nobody has searched on. Tests use it; the app only ever starts in this state. */
+/** Back to a page nobody has searched on. Tests use it; the app only ever starts in this state. @internal */
 export const resetManualState = () => {
   Object.assign(manualState, fresh());
 };
