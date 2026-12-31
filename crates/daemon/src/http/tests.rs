@@ -110,13 +110,13 @@ impl Daemon {
         } else {
             headers + "\r\n"
         };
-        write!(
-            stream,
+        let request = format!(
             "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Length: {}\r\n{headers}\r\n{body}",
             self.address,
             body.len()
-        )
-        .unwrap();
+        );
+        // In one write: a route that answers without reading the body would reset a connection still being written to.
+        stream.write_all(request.as_bytes()).unwrap();
         stream
     }
 
