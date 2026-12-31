@@ -4,6 +4,7 @@
 //! the same notice bridge. Nothing here knows about Tauri, and nothing here opens a window.
 
 pub mod backup;
+pub mod log_file;
 pub mod loops;
 pub mod notices;
 pub mod paths;
@@ -13,5 +14,5 @@ pub mod secrets;
 
 pub use loops::{Task, run_auto, run_jobs, run_transfer_monitor, supervise};
 pub use notices::{Sink, forward};
-pub use paths::{LOG_FILE, Paths};
+pub use paths::Paths;
 pub use posture::Posture;

@@ -15,9 +15,6 @@ use tauri::{AppHandle, Manager};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-#[cfg(not(debug_assertions))]
-use crate::keychain::Keychain;
-
 pub(crate) type AppDiscogs = HttpDiscogs;
 /// The slskd jobs use; the engine supervisor points it at the bundled slskd or the user's own.
 pub(crate) type AppEngine = EngineSlskd<HttpSlskd>;
@@ -39,34 +36,6 @@ pub(crate) fn data_dir(handle: &AppHandle) -> anyhow::Result<PathBuf> {
         .context("resolving the app data directory")
 }
 
-/// Points the library's `FFmpeg` calls at the executable this build carries. A dev build or a missing resource
-/// leaves the `PATH` lookup in place, so a developer's own ffmpeg still works.
-pub(crate) fn install_ffmpeg(handle: &AppHandle) {
-    let name = if cfg!(windows) {
-        "ffmpeg.exe"
-    } else {
-        "ffmpeg"
-    };
-    let path = if cfg!(debug_assertions) {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../dist/ffmpeg")
-            .join(name)
-    } else {
-        handle
-            .path()
-            .resource_dir()
-            .unwrap_or_default()
-            .join("ffmpeg")
-            .join(name)
-    };
-    if path.is_file() {
-        tracing::info!(path = %path.display(), "using the bundled ffmpeg");
-        dss_core::library::set_bundled_ffmpeg(path);
-    } else {
-        warn!(path = %path.display(), "no bundled ffmpeg; falling back to PATH");
-    }
-}
-
 /// Unsigned-era SSOT: `<data>/secrets.json` at 0600 (same as the daemon). A release build that still has Keychain
 /// entries and an empty file copies them once, then prefers the file so upgrades do not become stranger prompts.
 pub(crate) fn secrets(data_dir: &Path) -> Arc<dyn SecretStore> {
@@ -86,9 +55,8 @@ fn migrate_keychain_into(file: &dss_runtime::secrets::FileSecrets) {
         Ok(true) => {}
         Ok(false) | Err(_) => return,
     }
-    let keychain = Keychain;
     for key in SecretKey::ALL {
-        match keychain.get(key) {
+        match crate::keychain::read(key) {
             Ok(Some(value)) => {
                 if let Err(error) = file.set(key, &value) {
                     tracing::warn!(key = key.name(), %error, "could not copy a keychain secret into the file");

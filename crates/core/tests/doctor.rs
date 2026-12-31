@@ -230,6 +230,31 @@ fn a_bundle_without_log_files_says_so_rather_than_failing() {
 }
 
 #[test]
+fn a_log_with_a_byte_that_is_not_text_is_still_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("app.log");
+    std::fs::write(&log, b"before\npeer \xff file\nafter").unwrap();
+
+    let tail = log_tail(&log, 10).expect("the log is there");
+
+    assert!(tail.starts_with("before\n"), "{tail}");
+    assert!(tail.ends_with("\nafter"), "{tail}");
+}
+
+#[test]
+fn the_tail_of_a_huge_log_starts_on_a_whole_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("app.log");
+    let line = "x".repeat(99);
+    std::fs::write(&log, format!("{line}\n").repeat(30_000)).unwrap();
+
+    let tail = log_tail(&log, usize::MAX).expect("the log is there");
+
+    assert!(tail.len() <= 1024 * 1024, "only the end is read");
+    assert!(tail.lines().all(|found| found == line));
+}
+
+#[test]
 fn the_log_tail_is_bounded() {
     let dir = temp_dir();
     let log = dir.join("long.log");
