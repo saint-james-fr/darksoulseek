@@ -136,6 +136,27 @@ it.each([
   },
 );
 
+it("puts a refused download back on its row without reading the list again", async () => {
+  let refused = false;
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () =>
+      refused ? new Promise<never>(() => undefined) : page([row({ status: "candidates_found" })]),
+    downloadBest: () => {
+      refused = true;
+      throw new Error("the store is busy");
+    },
+  });
+  await renderApp("/library");
+  await screen.findByRole("link", { name: /Tender Buttons/ });
+  const before = rows();
+  await userEvent.click(
+    within(screen.getByRole("list", { name: "Collection" })).getByRole("button", { name: /Download/ }),
+  );
+  await toastRegion().findByRole("alert");
+  expect(rows()).toEqual(before);
+});
+
 it("counts the selected hunts that started", async () => {
   mockApp({
     getSettings: () => onboarded,

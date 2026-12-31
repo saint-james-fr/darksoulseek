@@ -4,7 +4,11 @@ import { expect, it, vi } from "vitest";
 
 /** Runs the real `public/sw.js` against a fake cache and network. */
 
-type FetchEvent = { request: object; respondWith: (answer: Promise<unknown>) => void };
+type FetchEvent = {
+  request: object;
+  respondWith: (answer: Promise<unknown>) => void;
+  waitUntil: (work: Promise<unknown>) => void;
+};
 
 const worker = () => {
   const stored = new Map<string, unknown>();
@@ -22,12 +26,19 @@ const worker = () => {
       return Promise.resolve();
     },
   };
+  const kept = new Set(["darksoulseek-v1"]);
   const caches = {
-    open: () => Promise.resolve(cache),
+    open: (name: string) => {
+      kept.add(name);
+      return Promise.resolve(cache);
+    },
+    keys: () => Promise.resolve([...kept]),
+    delete: (name: string) => Promise.resolve(kept.delete(name)),
     match: (key: string | { url: string }) => Promise.resolve(stored.get(pathOf(key))),
   };
   const self = {
     location: { origin: "https://music.example" },
+    clients: { claim: () => Promise.resolve() },
     addEventListener: (name: string, listener: (event: FetchEvent) => void) => {
       listeners.set(name, listener);
     },
@@ -37,6 +48,18 @@ const worker = () => {
   return {
     stored,
     network,
+    kept,
+    activate: async () => {
+      let work: Promise<unknown> | undefined;
+      listeners.get("activate")?.({
+        request: {},
+        respondWith: () => undefined,
+        waitUntil: (promise) => {
+          work = promise;
+        },
+      });
+      await work;
+    },
     networkSays: (ok: boolean, body: string) => {
       answer = { ok, body };
     },
@@ -48,6 +71,7 @@ const worker = () => {
         respondWith: (response) => {
           answered = response;
         },
+        waitUntil: () => undefined,
       });
       const response = (await answered) as { body: string } | undefined;
       // The copy is stored on the side of the answer.
@@ -88,4 +112,10 @@ it("does not take a track opened in its own tab for the shell", async () => {
   const { get, stored } = worker();
   expect(await get("/library/audio?path=%2Fmusic%2Fa.flac", "navigate")).toBeUndefined();
   expect(stored.size).toBe(0);
+});
+
+it("drops the cache of 2.5.0, which could hold an error page or a song as the app", async () => {
+  const { activate, kept } = worker();
+  await activate();
+  expect(kept.has("darksoulseek-v1")).toBe(false);
 });
