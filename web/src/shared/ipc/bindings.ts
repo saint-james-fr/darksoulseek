@@ -263,7 +263,7 @@ export const commands = {
 	 */
 	getLegacyStatus: (options?: InvokeOptions) => __TAURI_INVOKE<LegacyStatusDto>("get_legacy_status", undefined, options),
 	/**
-	 *  Imports today's app: releases, settings, the `.env`'s secrets to the keychain, and the account, so the app opens
+	 *  Imports today's app: releases, settings, the `.env`'s secrets, and the account, so the app opens
 	 *  on the migrated collection instead of on onboarding.
 	 */
 	importLegacy: (options?: InvokeOptions) => __TAURI_INVOKE<ImportedDto>("import_legacy", undefined, options),
@@ -363,7 +363,6 @@ export type AutoPassDto = {
 
 /**  The auto stages' library filter, as the page edits it. */
 export type AutoScopeDto = {
-	status: string | null,
 	genres: string[],
 	styles: string[],
 	decade: number | null,

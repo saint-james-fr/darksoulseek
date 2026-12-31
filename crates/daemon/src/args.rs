@@ -1,4 +1,4 @@
-//! The daemon's arguments. Hand-rolled: six commands and six flags, and a dependency for that would cost more than it
+//! The daemon's arguments. Hand-rolled: a few commands and a few flags, and a dependency for that would cost more than it
 //! saves.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -11,14 +11,15 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   status      print the release counts of a stopped store
   doctor      run the integrity checks; exits non-zero when one fails
   migrate     bring a store (or a new folder) up to the current schema, without starting the app
-  backup      snapshot the database and secrets (default: <data-dir>/backups)
+  backup [FOLDER]    snapshot the database, secrets and account under FOLDER (default: <data-dir>/backups)
+  restore <SNAPSHOT>  put a backup folder back, with the daemon stopped; what it replaces is kept in backups
   health      ask the running daemon's /healthz; exits non-zero when it is not green
   passwd      create the account (reads the password from stdin; --username, default admin)
   --data-dir  the folder holding app.db (required)
   --bind      where to listen (serve only; default 127.0.0.1:6767)
   --assets    the built web folder to serve (serve only)
   --insecure  accept that a non-loopback bind sends the password in cleartext
-  --trust-proxy-cidr <CIDR>  believe X-Forwarded-Proto only from this network (repeatable)
+  --trust-proxy-cidr <CIDR>  believe X-Forwarded-Proto and X-Forwarded-For only from this network (repeatable)
   --bootstrap-admin  on a store with no account, create admin/admin for the first sign-in
   --username  the account passwd creates (default admin)
   -h, --help  this text";
@@ -34,7 +35,7 @@ pub(crate) struct Serve {
     pub(crate) assets: Option<PathBuf>,
     /// A non-loopback bind without a TLS proxy is refused unless this names the risk.
     pub(crate) insecure: bool,
-    /// The networks whose `X-Forwarded-Proto` is believed. Empty: none.
+    /// The networks whose `X-Forwarded-Proto` and `X-Forwarded-For` are believed. Empty: none.
     pub(crate) trusted_proxies: Vec<crate::cidr::Cidr>,
     /// First start on a deployed store: create `admin`/`admin` so the browser can sign in and be forced to change it.
     pub(crate) bootstrap_admin: bool,
@@ -56,6 +57,10 @@ pub(crate) enum Mode {
         data_dir: PathBuf,
         dest: Option<PathBuf>,
     },
+    Restore {
+        data_dir: PathBuf,
+        snapshot: PathBuf,
+    },
     Health {
         data_dir: PathBuf,
     },
@@ -76,7 +81,8 @@ impl Mode {
             | Self::Migrate { data_dir }
             | Self::Passwd { data_dir, .. }
             | Self::Health { data_dir }
-            | Self::Backup { data_dir, .. } => Some(data_dir),
+            | Self::Backup { data_dir, .. }
+            | Self::Restore { data_dir, .. } => Some(data_dir),
             Self::Help => None,
         }
     }
@@ -91,7 +97,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
     let mut username: Option<String> = None;
     let mut bootstrap_admin = false;
     let mut command: Option<String> = None;
-    let mut dest: Option<PathBuf> = None;
+    let mut folder: Option<PathBuf> = None;
     let mut args = args;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -130,8 +136,10 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             positional => {
                 if command.is_none() {
                     command = Some(positional.to_owned());
-                } else if command.as_deref() == Some("backup") && dest.is_none() {
-                    dest = Some(PathBuf::from(positional));
+                } else if matches!(command.as_deref(), Some("backup" | "restore"))
+                    && folder.is_none()
+                {
+                    folder = Some(PathBuf::from(positional));
                 } else {
                     return Err(format!("unexpected argument `{positional}`"));
                 }
@@ -150,7 +158,7 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
             trusted_proxies,
             bootstrap_admin,
         })),
-        "status" | "doctor" | "migrate" | "passwd" | "health" | "backup" => {
+        "status" | "doctor" | "migrate" | "passwd" | "health" | "backup" | "restore" => {
             if bind.is_some() {
                 return Err("--bind only applies to serve".to_owned());
             }
@@ -174,7 +182,14 @@ pub(crate) fn parse(args: impl Iterator<Item = String>) -> Result<Mode, String> 
                 "doctor" => Mode::Doctor { data_dir },
                 "migrate" => Mode::Migrate { data_dir },
                 "health" => Mode::Health { data_dir },
-                "backup" => Mode::Backup { data_dir, dest },
+                "backup" => Mode::Backup {
+                    data_dir,
+                    dest: folder,
+                },
+                "restore" => Mode::Restore {
+                    data_dir,
+                    snapshot: folder.ok_or("restore needs the snapshot's folder")?,
+                },
                 _ => Mode::Passwd { data_dir, username },
             })
         }
@@ -259,6 +274,18 @@ mod tests {
             parse_words(&["status", "--data-dir", "/data", "--bind", "0.0.0.0:1"]).is_err(),
             "a listener flag on a one-shot command is a mistake"
         );
+    }
+
+    #[test]
+    fn a_restore_names_its_snapshot() {
+        assert_eq!(
+            parse_words(&["restore", "/data/backups/one", "--data-dir", "/data"]).unwrap(),
+            Mode::Restore {
+                data_dir: PathBuf::from("/data"),
+                snapshot: PathBuf::from("/data/backups/one"),
+            }
+        );
+        assert!(parse_words(&["restore", "--data-dir", "/data"]).is_err());
     }
 
     #[test]

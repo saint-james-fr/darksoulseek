@@ -18,7 +18,7 @@ alwaysApply: false
 | `dss-runtime` | Shared paths, job/notice loops for desktop and daemon |
 | `dss-daemon` | Headless `darksoulseekd` (HTTP, deploy) |
 | `dss-testkit` | `World`, fakes, scenario helpers |
-| `src-tauri` | Desktop shell: real adapters, keychain, thin specta commands |
+| `src-tauri` | Desktop shell: real adapters, thin specta commands |
 
 **Dependency flow:** `domain` → `core` → `api` → `{src-tauri, daemon}`, with `runtime` shared by both shells. No Tauri types in `core`, `api`, `runtime`, or `daemon`.
 

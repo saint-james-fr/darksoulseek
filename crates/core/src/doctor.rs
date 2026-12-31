@@ -2,6 +2,7 @@
 //! attach to a bug report. Pure reads; nothing here repairs anything.
 
 use std::fmt::Write as _;
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 
 use rusqlite::Connection;
@@ -323,12 +324,21 @@ fn severity_of(state: &str, error: Option<&str>) -> &'static str {
     }
 }
 
-/// The last `lines` lines of a file, or `None` when it does not exist. Reads the whole file: the log is trimmed by
-/// the appender's own rotation, and a few megabytes is a cheap read next to a bug report.
+/// How much of a log's end is read. Enough for `LOG_TAIL_LINES` long lines, whatever the file has grown to.
+const LOG_TAIL_BYTES: u64 = 1024 * 1024;
+
+/// The last `lines` lines of a file, or `None` when it cannot be read. Bytes that are not text are shown as such: one
+/// peer's odd file name must not hide the rest of the log.
 #[must_use]
 pub fn log_tail(path: &Path, lines: usize) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let all: Vec<&str> = text.lines().collect();
+    let mut file = std::fs::File::open(path).ok()?;
+    let skipped = file.metadata().ok()?.len().saturating_sub(LOG_TAIL_BYTES);
+    file.seek(SeekFrom::Start(skipped)).ok()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    // Starting in the middle of the file means starting in the middle of a line.
+    let all: Vec<&str> = text.lines().skip(usize::from(skipped > 0)).collect();
     let start = all.len().saturating_sub(lines);
     Some(all[start..].join("\n"))
 }

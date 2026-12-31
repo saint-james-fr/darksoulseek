@@ -86,22 +86,39 @@ loopback-only, so a deployment on the LAN needs a proxy (Traefik, Caddy, nginx) 
   - 172.16.0.0/12
   ```
   Without a trusted network the `X-Forwarded-Proto` header is ignored, whoever sends it.
+- Five wrong passwords lock an address out for five minutes. The same flag makes the daemon read the real address from
+  the proxy's `X-Forwarded-For`; without it, everyone behind the proxy counts as one address and is locked out together.
 
 ## Backups
 
-The backup set is `./config`. A snapshot is one folder holding the database plus the two files a restore needs:
+The backup set is `./config`. A snapshot is one folder holding the database, the secrets and the account:
 
 ```sh
 docker exec darksoulseek darksoulseekd backup --data-dir /data
-# → /data/backups/backup-<seconds>/{app.db,secrets.json,daemon.json}
+# → /data/backups/backup-<seconds>/{app.db,secrets.json,password}
 ```
 
 `SQLite`'s own `VACUUM INTO` reads a consistent copy while the daemon writes, so a timer needs no downtime. The
 daemon also takes one automatically when the store's schema is older than the binary — the one upgrade step pulling
 an older image cannot undo.
 
-**Restore:** stop the container, replace `config/app.db` (and `secrets.json`) from the snapshot, start it. A newer
-schema refuses to open under an older binary rather than corrupting it.
+**Restore:** stop the daemon, put the snapshot back with the image's own command, start it again. `docker compose run`
+uses the service's folders and user, so the snapshot's path is the one inside the container:
+
+```sh
+docker compose stop darksoulseek
+docker compose run --rm darksoulseek restore /data/backups/<snapshot> --data-dir /data
+docker compose up -d darksoulseek
+```
+
+On the managed deployment the service is called `soulseekd`: run the same three commands with that name, from
+`~/soulseekd` on the target, and stop `soulseekd-update.timer` first (`sudo systemctl stop soulseekd-update.timer`) so it
+does not start the daemon half way.
+
+Do not copy `app.db` by hand. SQLite keeps recent writes in `app.db-wal` beside it, and a journal left next to another
+database damages it or brings back what you wanted to undo. `restore` checks the snapshot first, refuses to run while a
+daemon uses the folder, and keeps everything it replaces in `/data/backups/replaced-<seconds>/`, which you can restore
+the same way. A snapshot taken by an older release has no `password` file: the account already there is kept.
 
 ## Upgrades and rollback
 
@@ -109,7 +126,14 @@ schema refuses to open under an older binary rather than corrupting it.
 docker compose pull && docker compose up -d
 ```
 
-Migrations run at open, after the automatic pre-migration backup. Rollback is the previous tag plus the snapshot.
+Migrations run at open, after the automatic pre-migration backup. A newer schema refuses to open under an older binary
+rather than corrupting it, so going back takes both steps, in this order:
+
+1. Restore `/data/backups/pre-migration-v<n>-<seconds>` as above, with the image you have now, but do not start it.
+2. Set `image:` (or `SOULSEEK_IMAGE`) to the previous version, then `docker compose up -d`.
+
+Copies of `compose.yml` made before slskd ran as uid 1000 leave root-owned files behind. When you take the new copy, stop
+slskd and run the `chown` of [First run](#first-run) once more, or slskd cannot write its own folder.
 
 ## Logs
 
@@ -126,10 +150,15 @@ docker exec darksoulseek darksoulseekd health --data-dir /data    # is it answer
 docker exec darksoulseek darksoulseekd backup --data-dir /data    # a snapshot now
 ```
 
+`restore` is the one command that needs the daemon stopped: see [Backups](#backups).
+
 ## When it does not work
 
 - **`EACCES` on the first write** — the uid the container runs as does not own the mounted folder. `chown` it (see
   first run), or set `user:` in `compose.yml` to the owner.
+- **"The account on this server cannot be read"** — `config/password` is damaged or belongs to another user. Nobody can
+  sign in until you set the account again: `docker compose run --rm darksoulseek passwd --data-dir /data --username
+  <name>`, then type the password.
 - **Login loops back** — the cookie is `HttpOnly` and `SameSite=Strict`; behind a proxy, the browser must reach the
   daemon on the same origin it logs in to.
 - **Engine never turns ready** — the slskd URL is `http://slskd:5030` on the compose network and the API key must
@@ -180,6 +209,8 @@ runs a two-minute timer that pulls whatever tag `SOULSEEK_IMAGE` names and recre
 changed. Point `.env` at that tag once (`just deploy-server --image ghcr.io/saint-james-fr/darksoulseek:develop`) and
 every merged PR lands on the host within a few minutes. A manual `just deploy-server --ref ...` pins a local image tag
 again, which the timer leaves alone until `SOULSEEK_IMAGE` names a registry tag.
+A daemon that is unhealthy or keeps restarting fails the timer's unit on every run, so a bad rollout stays in
+`systemctl --failed` until it is fixed. The timer does not roll back by itself.
 
 **Credentials:** a fresh store is started with `--bootstrap-admin`, so the first sign-in is **admin/admin** (only
 when no account exists). The browser then shows **Set up your account** and the daemon refuses every API command

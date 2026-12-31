@@ -1064,6 +1064,7 @@ dependencies = [
  "anyhow",
  "argon2",
  "axum",
+ "domain",
  "dss-api",
  "dss-core",
  "dss-runtime",
@@ -1078,7 +1079,6 @@ dependencies = [
  "tokio-stream",
  "tokio-util",
  "tracing",
- "tracing-appender",
  "tracing-subscriber",
 ]
 
@@ -1093,6 +1093,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "tracing-appender",
 ]
 
 [[package]]
@@ -4620,6 +4621,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",

@@ -5,7 +5,6 @@
 //! desktop is Developer-ID signed, both shells keep `<data dir>/secrets.json` at mode `0600`.
 
 use std::collections::BTreeMap;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -50,16 +49,7 @@ impl FileSecrets {
 
     fn write(&self, values: &BTreeMap<String, String>) -> Result<(), SecretError> {
         let body = serde_json::to_vec(values).map_err(|error| SecretError(error.to_string()))?;
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            options.mode(0o600);
-        }
-        options
-            .open(&self.path)
-            .and_then(|mut file| file.write_all(&body))
+        crate::private_file::write(&self.path, &body)
             .map_err(|error| SecretError(error.to_string()))
     }
 }
@@ -118,6 +108,27 @@ mod tests {
             .delete(SecretKey::DiscogsToken)
             .expect("deleting twice is harmless");
         assert_eq!(reopened.get(SecretKey::DiscogsToken).expect("a read"), None);
+    }
+
+    #[test]
+    fn a_save_that_fails_keeps_every_secret() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let store = FileSecrets::new(dir.path());
+        store.set(SecretKey::DiscogsToken, "tok").expect("a write");
+        std::fs::create_dir(
+            dir.path()
+                .join(format!("{FILE}.{}.tmp", std::process::id())),
+        )
+        .expect("a folder in the way");
+
+        store
+            .set(SecretKey::SoulseekPassword, "pw")
+            .expect_err("the save fails");
+
+        assert_eq!(
+            store.get(SecretKey::DiscogsToken).expect("still readable"),
+            Some("tok".to_owned())
+        );
     }
 
     #[cfg(unix)]

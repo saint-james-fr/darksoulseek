@@ -197,7 +197,6 @@ pub async fn finish_onboarding<D, S, C>(api: &Api<D, S, C>) -> Result<SettingsDt
 #[derive(Debug, Clone, Deserialize, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AutoScopeDto {
-    pub status: Option<String>,
     pub genres: Vec<String>,
     pub styles: Vec<String>,
     pub decade: Option<u16>,
@@ -208,18 +207,7 @@ pub struct AutoScopeDto {
 
 impl AutoScopeDto {
     fn of(scope: &dss_core::settings::auto_scope::AutoScope) -> Self {
-        use dss_core::settings::auto_scope::StatusName;
-        let status = scope.status.map(|status| match status {
-            StatusName::NoTracks => "no_tracks",
-            StatusName::NothingWanted => "nothing_wanted",
-            StatusName::Complete => "complete",
-            StatusName::Transferring => "transferring",
-            StatusName::CandidatesFound => "candidates_found",
-            StatusName::Hunting => "hunting",
-            StatusName::NotHunted => "not_hunted",
-        });
         Self {
-            status: status.map(str::to_owned),
             genres: scope.genres.clone(),
             styles: scope.styles.clone(),
             decade: scope.decade,
@@ -231,9 +219,7 @@ impl AutoScopeDto {
 
     fn into_scope(self) -> dss_core::settings::auto_scope::AutoScope {
         use dss_core::settings::auto_scope::AutoScope;
-        // Ignore client-sent status: stages own pipeline status; a filter here starved Transfer after Search.
         AutoScope {
-            status: None,
             genre: None,
             style: None,
             genres: self.genres,

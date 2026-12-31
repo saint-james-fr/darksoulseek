@@ -2,8 +2,7 @@
  * The three account screens only a browser build shows, for the audit harness. `main.ts` mounts the first two in place
  * of the app, and Settings hides the third inside a shell, so none of them has a route the harness could open.
  *
- * `#/login` signs in; `?audit-login=first`, `=new` and `=ended` are the first start, the sign-up form and an ended
- * session. `#/account` is the first-start setup and `#/profile` is Settings → Profile. What is typed picks the answer:
+ * `#/login` signs in; `?audit-login=first` and `=ended` are the first start and an ended session. `#/account` is the first-start setup and `#/profile` is Settings → Profile. What is typed picks the answer:
  * `throttled` and `down` as a password fail that way, `wrong` is refused, and the account's current password is `admin`.
  */
 import { VueQueryPlugin } from "@tanstack/vue-query";
@@ -32,7 +31,6 @@ const answer = (path: string, body: Credentials): Response => {
   if (path === "/auth/status") {
     const variant = /audit-login=(\w+)/.exec(location.hash)?.[1];
     return Response.json({
-      configured: variant !== "new",
       username: "admin",
       defaultAccount: variant === "first",
     });

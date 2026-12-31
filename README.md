@@ -160,8 +160,8 @@ sync.
 
 1. **Folders** — downloads, incomplete downloads, and the library root. The library is organized as
    `Artist - Album` inside that root. A fourth field, the **shared folder**, is optional.
-2. **Discogs** — a personal access token, generated in Discogs under **Settings → Developers**. It stays in the
-   system keychain (desktop) or the data folder's `secrets.json` at `0600` (daemon).
+2. **Discogs** — a personal access token, generated in Discogs under **Settings → Developers**. It stays in
+   `secrets.json`, in the app's data folder.
 3. **Soulseek** — a Soulseek username and password for the bundled engine. Give the app its own account: signing into
    the same account elsewhere disconnects one of the two clients.
 
@@ -220,19 +220,18 @@ exception is a folder you choose to share on Soulseek.
 
 - The desktop binds nothing beyond `127.0.0.1`. The daemon serves a browser UI, but refuses a non-loopback bind
   unless `--insecure` names the risk, and the shipped container publishes only to loopback.
-- Discogs tokens and Soulseek passwords live in the OS keychain on the desktop, or in `secrets.json` at `0600` in a
-  daemon data folder. They are never sent to the browser.
+- Discogs tokens and Soulseek passwords live in `secrets.json` in the data folder, on the desktop and on a server. The
+  file is plain text that only its owner can read (mode `0600`), so treat a copy of the folder like a password. They are
+  never sent to the browser.
 - Outbound traffic is Discogs and Soulseek (through slskd), GitHub for the update check and ifconfig.co for the port
   check. There is no analytics service, no crash reporter and no backend account for the app itself.
 - To back up a desktop install, copy its data folder while the app is closed. For the daemon, run
   `darksoulseekd backup --data-dir /data`; the snapshot is one folder with `app.db`, `secrets.json` and
-  `daemon.json`, taken consistently while the daemon writes.
+  the sign-in account, taken consistently while the daemon writes. `darksoulseekd restore` puts one back.
 
 App data lives in the platform app-data folder for `com.darksoulseek.rebuild` — on macOS,
-`~/Library/Application Support/com.darksoulseek.rebuild/`. That folder holds `app.db`, logs and, for daemon and debug
-builds, `secrets.json`; it is what to back up, and copying it while the app is closed is enough. The release desktop
-keeps its credentials in the OS keychain instead, so a restored folder may ask for the accounts again. The desktop
-and the server never share a live store: quit one before the other takes the folder over.
+`~/Library/Application Support/com.darksoulseek.rebuild/`. That folder holds `app.db`, `secrets.json`
+and logs; it is what to back up, and copying it while the app is closed is enough. The desktop and the server never share a live store: quit one before the other takes the folder over.
 
 ## Documentation
 

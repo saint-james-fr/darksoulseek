@@ -37,8 +37,11 @@ use dss_core::slskd::HttpSlskd;
 use futures_util::stream::{Stream, StreamExt as _};
 use serde::Deserialize;
 use serde_json::Value;
+use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
+use tokio_util::io::ReaderStream;
+use tokio_util::task::TaskTracker;
 
 use crate::assets;
 use crate::auth::{Auth, Login, Status};
@@ -58,6 +61,8 @@ pub(crate) struct Ctx {
     pub(crate) assets: Option<std::path::PathBuf>,
     /// The networks whose `X-Forwarded-Proto` may be believed.
     pub(crate) trusted_proxies: Vec<Cidr>,
+    /// Every command still running, browser or not: a shutdown waits for them.
+    pub(crate) commands: TaskTracker,
 }
 
 impl Ctx {
@@ -74,6 +79,7 @@ impl Ctx {
             events,
             assets,
             trusted_proxies,
+            commands: TaskTracker::new(),
         }
     }
 }
@@ -152,7 +158,6 @@ pub(crate) fn router(ctx: Ctx) -> axum::Router {
     axum::Router::new()
         .route("/healthz", get(healthz))
         .route("/auth/status", get(auth_status))
-        .route("/register", post(register))
         .route("/login", post(login))
         .merge(protected.layer(middleware::from_fn_with_state(ctx.clone(), require_session)))
         // An unknown command is a JSON 404, not the SPA shell.
@@ -214,17 +219,79 @@ fn audio_mime(path: &Path) -> &'static str {
     }
 }
 
+/// The library's files are large and players seek in them: the answer is streamed, and one byte range is honoured.
 async fn library_audio(
     State(ctx): State<Ctx>,
     Query(query): Query<LibraryAudioQuery>,
+    headers: HeaderMap,
 ) -> Result<Response, ApiError> {
+    let unreadable = |error: std::io::Error| ApiError::internal(error.to_string());
     let path = dss_api::tools::resolve_library_audio_path(&ctx.api, &query.path)
         .await
         .map_err(ApiError::from)?;
-    let bytes = tokio::fs::read(&path)
+    let mut file = tokio::fs::File::open(&path).await.map_err(unreadable)?;
+    let size = file.metadata().await.map_err(unreadable)?.len();
+    // No validator is ever sent, so an `If-Range` cannot match this file: it gets the whole of it.
+    let asked = headers
+        .get(header::RANGE)
+        .filter(|_| !headers.contains_key(header::IF_RANGE))
+        .and_then(|value| value.to_str().ok())
+        .and_then(|range| byte_range(range, size));
+    let (status, start, length) = match asked {
+        None => (StatusCode::OK, 0, size),
+        Some(range) if range.is_empty() => {
+            return Ok((
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                [(header::CONTENT_RANGE, format!("bytes */{size}"))],
+            )
+                .into_response());
+        }
+        Some(range) => (
+            StatusCode::PARTIAL_CONTENT,
+            range.start,
+            range.end - range.start,
+        ),
+    };
+    file.seek(std::io::SeekFrom::Start(start))
         .await
-        .map_err(|error| ApiError::internal(error.to_string()))?;
-    Ok(([(header::CONTENT_TYPE, audio_mime(&path))], bytes).into_response())
+        .map_err(unreadable)?;
+    let body = axum::body::Body::from_stream(ReaderStream::new(file.take(length)));
+    let mut response = (
+        status,
+        [
+            (header::CONTENT_TYPE, audio_mime(&path).to_owned()),
+            (header::ACCEPT_RANGES, "bytes".to_owned()),
+            (header::CONTENT_LENGTH, length.to_string()),
+        ],
+        body,
+    )
+        .into_response();
+    if status == StatusCode::PARTIAL_CONTENT
+        && let Ok(range) = format!("bytes {start}-{}/{size}", start + length - 1).parse()
+    {
+        response.headers_mut().insert(header::CONTENT_RANGE, range);
+    }
+    Ok(response)
+}
+
+/// The bytes a `Range` header asks for, empty when the file has none of them. `None` for a header the daemon may
+/// ignore: several ranges, another unit, or nonsense.
+fn byte_range(header: &str, size: u64) -> Option<std::ops::Range<u64>> {
+    let (first, last) = header.strip_prefix("bytes=")?.trim().split_once('-')?;
+    if first.is_empty() {
+        return Some(size.saturating_sub(last.parse().ok()?)..size);
+    }
+    let first: u64 = first.parse().ok()?;
+    let end = if last.is_empty() {
+        size
+    } else {
+        let last: u64 = last.parse().ok()?;
+        if last < first {
+            return None;
+        }
+        last.saturating_add(1).min(size)
+    };
+    Some(first..end)
 }
 
 async fn healthz() -> Json<Health> {
@@ -254,58 +321,27 @@ fn credentials(body: &axum::body::Bytes) -> Result<Credentials, ApiError> {
     })
 }
 
-/// Whether the first account exists yet: the login page draws "Create account" until it does.
-async fn auth_status(State(ctx): State<Ctx>) -> Json<Status> {
-    Json(ctx.auth.status())
+/// Who may sign in, and whether the account is still the deployed one: what the login page draws.
+async fn auth_status(State(ctx): State<Ctx>) -> Result<Json<Status>, ApiError> {
+    ctx.auth.status().map(Json).map_err(account_unreadable)
 }
 
-/// First run: create the one account. Refused once it exists, so the network cannot take a configured box.
-async fn register(
-    State(ctx): State<Ctx>,
-    ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
-    headers: HeaderMap,
-    body: axum::body::Bytes,
-) -> Response {
-    let credentials = match credentials(&body) {
-        Ok(credentials) => credentials,
-        Err(error) => return error.into_response(),
-    };
-    if !origin_ok(&headers) {
-        return ApiError::new(
-            StatusCode::FORBIDDEN,
-            "cross_origin",
-            "cross-origin requests are refused",
-        )
-        .into_response();
-    }
-    if ctx.auth.is_configured() {
-        return ApiError::new(
-            StatusCode::CONFLICT,
-            "configured",
-            "An account already exists. Sign in instead.",
-        )
-        .into_response();
-    }
-    if let Err(error) = ctx
-        .auth
-        .set_account(&credentials.username, &credentials.password)
-    {
-        return ApiError::invalid(error.to_string()).into_response();
-    }
-    match ctx.auth.login(&credentials.username, &credentials.password) {
-        Ok(Login::Accepted(token)) => signed_in(&ctx, peer, &headers, &token),
-        Ok(_) => ApiError::internal("the account was created but not signed in").into_response(),
-        Err(error) => ApiError::internal(error.to_string()).into_response(),
-    }
+/// The detail names a file on the server, so it goes to the log and not to a stranger.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a `map_err` handler takes the error it answers"
+)]
+fn account_unreadable(failure: anyhow::Error) -> ApiError {
+    tracing::error!(
+        failure = format!("{failure:#}"),
+        "the account cannot be used"
+    );
+    ApiError::internal("the account on this server cannot be read; its log says why")
 }
 
 /// The cookie that carries a token, `Secure` only where TLS is real and the proxy is one this deployment named.
 fn signed_in(ctx: &Ctx, peer: std::net::SocketAddr, headers: &HeaderMap, token: &str) -> Response {
-    let trusted = ctx
-        .trusted_proxies
-        .iter()
-        .any(|network| network.contains(peer.ip()));
-    let secure = trusted
+    let secure = trusted(ctx, peer)
         && headers
             .get("x-forwarded-proto")
             .and_then(|value| value.to_str().ok())
@@ -315,6 +351,23 @@ fn signed_in(ctx: &Ctx, peer: std::net::SocketAddr, headers: &HeaderMap, token: 
         cookie.push_str("; Secure");
     }
     ([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response()
+}
+
+fn trusted(ctx: &Ctx, peer: std::net::SocketAddr) -> bool {
+    ctx.trusted_proxies
+        .iter()
+        .any(|network| network.contains(peer.ip()))
+}
+
+/// Where a request came from: the peer, or behind a trusted proxy the last address, the one that proxy added itself.
+fn client(ctx: &Ctx, peer: std::net::SocketAddr, headers: &HeaderMap) -> std::net::IpAddr {
+    headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
+        .filter(|_| trusted(ctx, peer))
+        .and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok())
+        .unwrap_or(peer.ip())
 }
 
 async fn login(
@@ -327,7 +380,11 @@ async fn login(
         Ok(credentials) => credentials,
         Err(error) => return error.into_response(),
     };
-    match ctx.auth.login(&credentials.username, &credentials.password) {
+    let from = client(&ctx, peer, &headers);
+    match ctx
+        .auth
+        .login(from, &credentials.username, &credentials.password)
+    {
         Ok(Login::Accepted(token)) => signed_in(&ctx, peer, &headers, &token),
         Ok(Login::WrongPassword) => {
             ApiError::unauthorized("wrong name or password").into_response()
@@ -335,7 +392,7 @@ async fn login(
         Ok(Login::Throttled) => {
             ApiError::too_many_requests("too many attempts; wait a few minutes").into_response()
         }
-        Err(error) => ApiError::internal(error.to_string()).into_response(),
+        Err(error) => account_unreadable(error).into_response(),
     }
 }
 
@@ -375,17 +432,20 @@ async fn change_credentials(
             )
             .into_response();
         }
-        Err(error) => return ApiError::internal(error.to_string()).into_response(),
+        Err(error) => return account_unreadable(error).into_response(),
     }
     if let Err(error) = ctx.auth.set_account(&username, &password) {
         return ApiError::invalid(error.to_string()).into_response();
     }
-    match ctx.auth.login(&username, &password) {
+    match ctx
+        .auth
+        .login(client(&ctx, peer, &headers), &username, &password)
+    {
         Ok(Login::Accepted(token)) => signed_in(&ctx, peer, &headers, &token),
         Ok(_) => {
             ApiError::internal("the account changed but could not be signed in").into_response()
         }
-        Err(error) => ApiError::internal(error.to_string()).into_response(),
+        Err(error) => account_unreadable(error).into_response(),
     }
 }
 
@@ -415,14 +475,19 @@ async fn require_session(State(ctx): State<Ctx>, request: Request, next: Next) -
         )
         .into_response();
     }
-    match session_token(request.headers()).filter(|token| ctx.auth.valid(token)) {
-        Some(_) => {
+    let session = match session_token(request.headers()).map(|token| ctx.auth.session(token)) {
+        Some(Ok(session)) => session,
+        Some(Err(failure)) => return account_unreadable(failure).into_response(),
+        None => None,
+    };
+    match session {
+        Some(default_account) => {
             let path = request.uri().path();
             let setup_command = matches!(
                 path,
                 "/api/get_app_info" | "/api/logout" | "/api/change_credentials"
             );
-            if ctx.auth.status().default_account && !setup_command {
+            if default_account && !setup_command {
                 return ApiError::new(
                     StatusCode::FORBIDDEN,
                     "setup_required",
@@ -430,7 +495,15 @@ async fn require_session(State(ctx): State<Ctx>, request: Request, next: Next) -
                 )
                 .into_response();
             }
-            next.run(request).await
+            // The browser may leave before the answer (a closed tab, a client timeout), and hyper then drops this future.
+            // A command that already moved or deleted files must still write its log and settle the store, so it runs in
+            // a task of its own.
+            ctx.commands
+                .spawn(next.run(request))
+                .await
+                .unwrap_or_else(|failure| {
+                    ApiError::internal(format!("the command stopped: {failure}")).into_response()
+                })
         }
         None => ApiError::unauthorized("log in first").into_response(),
     }
@@ -814,3 +887,6 @@ commands! {
     "repoint_library_root" => dss_api::tools::repoint_library_root, (from: String, to: String),
     "cancel_cleanup" => cancel_cleanup, (),
 }
+
+#[cfg(test)]
+mod tests;

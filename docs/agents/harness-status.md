@@ -4,7 +4,7 @@ Source brainstorm: [2026-11-17-tooling-and-agent-harness-brainstorm.md](../brain
 
 | Item | Status |
 |------|--------|
-| `just check` / `check-changed` / `fix` / `test` / `scenario` | **Shipped** — see [check-pipeline.md](check-pipeline.md) |
+| `just check` / `check-changed` / `fix` / `test` | **Shipped** — see [check-pipeline.md](check-pipeline.md) |
 | Worktree harness — `just worktree list/add/remove` | **Shipped** — see [concurrent-sessions.md](concurrent-sessions.md) |
 | Cursor `format.sh`, `stop` → `check-changed` | **Shipped** |
 | Scoped `.cursor/rules`, `AGENTS.md` | **Shipped** |
@@ -14,7 +14,7 @@ Source brainstorm: [2026-11-17-tooling-and-agent-harness-brainstorm.md](../brain
 | CI (GitHub Actions) | **Shipped** — `.github/workflows/`, see [ci.md](ci.md) |
 | `debug-bridge` (browser ↔ full IPC without daemon) | **Not built** — use audit mock or `just dev-web` |
 | `darksoulseek-scenarios` skill | **Not built** — use nextest scenario one-liner in AGENTS.md + [testing rule](../../.cursor/rules/testing.mdc) |
-| PR **corpus** job | **Shipped** — `scripts/check-corpus.sh` in `check-ci.sh` |
+| **Corpus** on CI | **Shipped** — `scripts/check-corpus.sh` in `check-ci.sh`, on the push to `develop`, not on a PR |
 | `just logs --release` structured filter | **Not built** |
 
 Update this table when harness behavior changes — one row per user-visible lever, not a second copy of `justfile`.
