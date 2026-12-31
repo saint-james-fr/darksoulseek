@@ -239,6 +239,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     fileTracks: () => ({ done: [], failed: [], logError: null }),
     deleteUntracked: () => null,
     clearStaleFiled: () => null,
+    keepSharedFile: () => null,
     adoptOrphanFolder: () => ({ release: 1, filed: 1, skipped: 0 }),
     dropDuplicateCopy: () => null,
     writeTrackTags: () => null,

@@ -68,13 +68,29 @@ fn same_inode(_left: &Path, _right: &Path) -> bool {
 /// links, which open a file of any name.
 ///
 /// ponytail: one look at the disk per path to know the links, a second or more for a large library on a network share.
-/// Remember them if a delete there feels slow.
+/// Give [`holds_knowing`] the links, as a rename does, if a delete there feels slow.
 #[must_use]
 pub fn holds<'a>(paths: impl IntoIterator<Item = &'a Path>, wanted: &Path) -> bool {
+    holds_knowing(paths, wanted, Path::is_symlink)
+}
+
+/// [`holds`] for a caller who already knows which of `paths` are links.
+pub(super) fn holds_knowing<'a>(
+    paths: impl IntoIterator<Item = &'a Path>,
+    wanted: &Path,
+    is_link: impl Fn(&Path) -> bool,
+) -> bool {
     let key = file_fold_key(wanted);
-    paths
-        .into_iter()
-        .any(|path| (file_fold_key(path) == key || path.is_symlink()) && same_file(path, wanted))
+    // `wanted` can be the link: then the file has the name of what it opens.
+    let opened = wanted
+        .is_symlink()
+        .then(|| wanted.canonicalize().ok())
+        .flatten()
+        .map(|path| file_fold_key(&path));
+    paths.into_iter().any(|path| {
+        let name = file_fold_key(path);
+        (name == key || opened.as_ref() == Some(&name) || is_link(path)) && same_file(path, wanted)
+    })
 }
 
 /// What the links among `paths` open: the same songs under their own names.

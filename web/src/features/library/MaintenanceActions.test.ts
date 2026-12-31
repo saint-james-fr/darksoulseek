@@ -169,8 +169,8 @@ const shared = () => ({
 });
 
 it("gives a file that several tracks use to the one the user chose", async () => {
-  const clearStaleFiled = vi.fn(() => null);
-  await scanned({ libraryMaintenance: shared, clearStaleFiled });
+  const keepSharedFile = vi.fn(() => null);
+  await scanned({ libraryMaintenance: shared, keepSharedFile });
   await openLane(/Duplicates/);
   expect(await screen.findByText(/One file for 3 tracks: A1 · Intro, B1 · Outro, 9 · Hit/)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Choose track" }));
@@ -181,15 +181,22 @@ it("gives a file that several tracks use to the one the user chose", async () =>
   const question = await refused.asked();
   expect(question).toContain("Keep this file for B1 · Outro?");
   expect(question).toContain("A1 · Intro (Artist - Album)\n9 · Hit (Various - Hits)");
-  expect(question).toContain("The file is not deleted.");
-  expect(clearStaleFiled).not.toHaveBeenCalled();
+  expect(question).toContain("The file is not deleted; it gets the tags of B1 · Outro.");
+  expect(keepSharedFile).not.toHaveBeenCalled();
 
   answerQuestions(true);
   await userEvent.click(keep);
   await toastRegion().findByRole("group", { name: "Kept Intro.flac for B1 · Outro" });
-  expect(clearStaleFiled.mock.calls).toEqual([
-    [{ release: 1, position: "A1" }],
-    [{ release: 2, position: "9" }],
+  expect(keepSharedFile.mock.calls).toEqual([
+    [
+      {
+        kept: { release: 1, position: "B1" },
+        others: [
+          { release: 1, position: "A1" },
+          { release: 2, position: "9" },
+        ],
+      },
+    ],
   ]);
   expect(await screen.findByText("No duplicate copies")).toBeTruthy();
 });
@@ -197,7 +204,7 @@ it("gives a file that several tracks use to the one the user chose", async () =>
 it("keeps a shared file on the list when a track could not be cleared", async () => {
   await scanned({
     libraryMaintenance: shared,
-    clearStaleFiled: () => {
+    keepSharedFile: () => {
       throw new Error("the library drive is not connected");
     },
   });

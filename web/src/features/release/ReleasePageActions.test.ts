@@ -406,7 +406,7 @@ it("deletes one filed row from the library after confirming", async () => {
     await renderApp("/release/7");
 
     await clickRowMenuItem("A1", "Michael A Grammar", "Delete file from library");
-    await asked();
+    expect(await asked()).toContain("If another track uses this file, it stays.");
     expect(deleteFiledTrack).not.toHaveBeenCalled();
 
     confirm.mockReturnValue(true);
@@ -491,6 +491,7 @@ it("shows the folder and the count in the global delete confirm, and a no delete
     expect(copy).toContain("Permanently delete 1 file");
     expect(copy).toContain("Folder: /Music/Broadcast - Tender Buttons");
     expect(copy).toContain("there is no undo");
+    expect(copy).toContain("A file that another release uses stays.");
   } finally {
     confirm.mockRestore();
   }

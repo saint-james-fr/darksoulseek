@@ -48,6 +48,7 @@ export const LONG_COMMANDS: ReadonlySet<string> = new Set([
   "rename_tracks",
   "file_tracks",
   "write_track_tags",
+  "keep_shared_file",
   "adopt_orphan_folder",
   "refresh_tracklist",
   "delete_release_files",

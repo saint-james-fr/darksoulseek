@@ -537,6 +537,12 @@ export const demoCommands = (version: string): Handlers => ({
     fix(release, position);
     return on(release, (each) => unfile(each, position));
   },
+  keepSharedFile: ({ others }) => {
+    for (const { release, position } of others) {
+      on(release, (each) => unfile(each, position));
+    }
+    return null;
+  },
   dropDuplicateCopy: ({ release }) => {
     dropDoubles(release);
     return null;
