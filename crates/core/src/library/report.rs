@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 use domain::ReleaseId;
 
@@ -17,40 +17,23 @@ use super::tags::{TagPatch, patch_for_track};
 use super::tools::{CopyCandidate, ExtraCopyFolder, FiledTrack, FolderScan, by_folder, catalog_of};
 
 /// One file's tag change, as the report shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TagChange {
     pub path: PathBuf,
-    /// `(field, current, proposed)` — current is `None` when the file carries nothing.
-    #[serde(serialize_with = "fields_as_objects")]
-    pub fields: Vec<(&'static str, Option<String>, String)>,
+    pub fields: Vec<FieldChange>,
 }
 
-/// The JSON shape of a tag change: `{ "field": …, "current": …, "proposed": … }`, so a script or a model reads it
-/// without knowing this struct's layout.
-fn fields_as_objects<S: Serializer>(
-    fields: &[(&'static str, Option<String>, String)],
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    #[derive(Serialize)]
-    struct FieldJson<'a> {
-        field: &'a str,
-        current: Option<&'a str>,
-        proposed: &'a str,
-    }
-
-    let objects: Vec<FieldJson<'_>> = fields
-        .iter()
-        .map(|(field, current, proposed)| FieldJson {
-            field,
-            current: current.as_deref(),
-            proposed,
-        })
-        .collect();
-    objects.serialize(serializer)
+/// One tag field of a file: what it says now (`None` when the file carries nothing) and what it should say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldChange {
+    pub field: String,
+    pub current: Option<String>,
+    pub proposed: String,
 }
 
 /// One release's entry.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ReleaseReport {
     pub artist: String,
     pub title: String,
@@ -61,8 +44,10 @@ pub struct ReleaseReport {
     pub missing_on_disk: Vec<MissingButPresent>,
 }
 
-/// Everything one dry run found.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+/// Everything one dry run found. It is saved, and the saved copy says what a later pass may touch: a field may be
+/// added, but never renamed or removed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RunReport {
     pub releases: Vec<ReleaseReport>,
     pub files_scanned: usize,
@@ -70,6 +55,18 @@ pub struct RunReport {
 }
 
 impl RunReport {
+    /// How many files the run would retag.
+    #[must_use]
+    pub fn tag_changes(&self) -> usize {
+        self.releases.iter().map(|r| r.changes.len()).sum()
+    }
+
+    /// How many files the run would delete.
+    #[must_use]
+    pub fn deletions(&self) -> usize {
+        self.releases.iter().map(|r| r.candidates.len()).sum()
+    }
+
     /// Whether the run would change anything. A report with nothing to say is not written.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -93,10 +90,8 @@ impl RunReport {
             "Nothing has been written. Read the deletions below, then run the pass with apply enabled.\n\n",
         );
 
-        let deletions: usize = self.releases.iter().map(|r| r.candidates.len()).sum();
-        let changes: usize = self.releases.iter().map(|r| r.changes.len()).sum();
-        let _ = writeln!(out, "- `{changes}` files to retag");
-        let _ = writeln!(out, "- `{deletions}` files to delete");
+        let _ = writeln!(out, "- `{}` files to retag", self.tag_changes());
+        let _ = writeln!(out, "- `{}` files to delete", self.deletions());
         let missing: usize = self.releases.iter().map(|r| r.missing_on_disk.len()).sum();
         if missing > 0 {
             let _ = writeln!(
@@ -117,12 +112,18 @@ impl RunReport {
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    for (field, current, proposed) in &change.fields {
+                    for FieldChange {
+                        field,
+                        current,
+                        proposed,
+                    } in &change.fields
+                    {
                         let _ = writeln!(
                             out,
-                            "| {} | {field} | {} | {proposed} |",
+                            "| {} | {field} | {} | {} |",
                             escape(&file),
-                            current.as_deref().map_or_else(|| "—".to_owned(), escape)
+                            current.as_deref().map_or_else(|| "—".to_owned(), escape),
+                            escape(proposed)
                         );
                     }
                 }
@@ -190,7 +191,11 @@ pub fn tag_change(path: PathBuf, current: &TagSnapshot, patch: &TagPatch) -> Opt
         if now == Some(want.as_str()) {
             return;
         }
-        fields.push((name, now.map(str::to_owned), want.clone()));
+        fields.push(FieldChange {
+            field: name.to_owned(),
+            current: now.map(str::to_owned),
+            proposed: want.clone(),
+        });
     };
     consider("ALBUM", current.album.as_deref(), patch.album.as_ref());
     consider("ARTIST", current.artist.as_deref(), patch.artist.as_ref());
@@ -270,7 +275,7 @@ pub fn tag_snapshot(path: &Path) -> Option<TagSnapshot> {
 }
 
 /// A track the database calls missing, with the file in its folder that looks like it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MissingButPresent {
     pub release: ReleaseId,
     pub position: String,
@@ -470,27 +475,6 @@ mod tests {
     use crate::library::tools::{CopyReason, ExtraCopyFolder};
 
     #[test]
-    fn the_json_plan_has_one_object_per_field() {
-        let change = TagChange {
-            path: PathBuf::from("/lib/Album/a.flac"),
-            fields: vec![
-                ("ALBUM", Some("Old".to_owned()), "New".to_owned()),
-                ("GENRE", None, "House".to_owned()),
-            ],
-        };
-
-        let json = serde_json::to_value(&change).expect("a tag change serializes");
-
-        assert_eq!(json["fields"][0]["field"], "ALBUM");
-        assert_eq!(json["fields"][0]["current"], "Old");
-        assert_eq!(json["fields"][0]["proposed"], "New");
-        assert!(
-            json["fields"][1]["current"].is_null(),
-            "an absent tag is null"
-        );
-    }
-
-    #[test]
     fn a_canceled_pass_returns_no_report() {
         let missing = HashMap::new();
         let report = build_report_from_disk(&[], &missing, || true, None);
@@ -543,13 +527,13 @@ mod tests {
         let album = change
             .fields
             .iter()
-            .find(|(field, _, _)| *field == "ALBUM")
+            .find(|change| change.field == "ALBUM")
             .expect("album is listed");
         assert_eq!(
-            album.1.as_deref(),
+            album.current.as_deref(),
             Some("Fully Interlocking (expanded & re-mastered)")
         );
-        assert_eq!(album.2, "Fully Interlocking");
+        assert_eq!(album.proposed, "Fully Interlocking");
     }
 
     #[test]
@@ -603,7 +587,11 @@ mod tests {
                 title: "T".into(),
                 changes: vec![TagChange {
                     path: PathBuf::from("/lib/A | B.flac"),
-                    fields: vec![("ALBUM", Some("Old | Name".into()), "New".into())],
+                    fields: vec![FieldChange {
+                        field: "ALBUM".into(),
+                        current: Some("Old | Name".into()),
+                        proposed: "New".into(),
+                    }],
                 }],
                 ..ReleaseReport::default()
             }],

@@ -6,7 +6,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use dss_core::library::tools::{FiledTrack, filed_tracks, retag};
+use dss_core::library::report::RunReport;
+use dss_core::library::tools::{CopyCandidate, FiledTrack, filed_tracks, retag};
 use dss_core::library::{FileTagWriter, LocalFileError};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -31,107 +32,32 @@ pub struct MaintenanceDto {
     pub canceled: bool,
 }
 
-#[derive(Serialize)]
+/// The JSON half of a report. This one type writes and reads it: the file is what allows a later apply to touch the
+/// paths it lists, so what is read must be what was written.
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct MaintenanceReportWrite<'a> {
+struct SavedReport {
     /// Set when the scan was release-scoped; the hub hydrates only full-library reports.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     scope_release: Option<u32>,
-    health: &'a HealthDto,
-    plan: &'a dss_core::library::report::RunReport,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MaintenanceReportScope {
-    #[serde(default)]
-    scope_release: Option<u32>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MaintenanceReportHealth {
     health: HealthDto,
+    plan: RunReport,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MaintenanceReportRead {
-    plan: MaintenancePlanRead,
+impl SavedReport {
+    async fn read(path: &Path) -> Result<Self, CommandError> {
+        let failed = |error: String| CommandError::Internal {
+            message: format!("reading {}: {error}", path.display()),
+        };
+        let text = tokio::fs::read_to_string(path)
+            .await
+            .map_err(|error| failed(error.to_string()))?;
+        serde_json::from_str(&text).map_err(|error| failed(error.to_string()))
+    }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MaintenancePlanRead {
-    releases: Vec<MaintenanceReleaseRead>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TagChangeRead {
-    path: PathBuf,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MaintenanceReleaseRead {
-    #[serde(default)]
-    changes: Vec<TagChangeRead>,
-    candidates: Vec<dss_core::library::tools::CopyCandidate>,
-}
-
-fn read_maintenance_report(text: &str) -> Result<MaintenancePlanRead, CommandError> {
-    let file: MaintenanceReportRead =
-        serde_json::from_str(text).map_err(|error| CommandError::Internal {
-            message: format!("reading the maintenance report: {error}"),
-        })?;
-    Ok(file.plan)
-}
-
-fn counts_from_plan(plan: &MaintenancePlanRead) -> (u32, u32, u32) {
-    let releases = u32::try_from(plan.releases.len()).unwrap_or(u32::MAX);
-    let tag_changes = u32::try_from(
-        plan.releases
-            .iter()
-            .map(|release| release.changes.len())
-            .sum::<usize>(),
-    )
-    .unwrap_or(u32::MAX);
-    let deletions = u32::try_from(
-        plan.releases
-            .iter()
-            .map(|release| release.candidates.len())
-            .sum::<usize>(),
-    )
-    .unwrap_or(u32::MAX);
-    (releases, tag_changes, deletions)
-}
-
-fn counts_from_run(plan: &dss_core::library::report::RunReport) -> (u32, u32) {
-    let tag_changes = u32::try_from(
-        plan.releases
-            .iter()
-            .map(|release| release.changes.len())
-            .sum::<usize>(),
-    )
-    .unwrap_or(u32::MAX);
-    let deletions = u32::try_from(
-        plan.releases
-            .iter()
-            .map(|release| release.candidates.len())
-            .sum::<usize>(),
-    )
-    .unwrap_or(u32::MAX);
-    (tag_changes, deletions)
-}
-
-fn candidates_from_plan(
-    plan: &MaintenancePlanRead,
-) -> Vec<dss_core::library::tools::CopyCandidate> {
-    plan.releases
-        .iter()
-        .flat_map(|release| release.candidates.clone())
-        .collect()
+fn count(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
 }
 
 fn canceled_dto(delete_log: String, rename_log: String) -> MaintenanceDto {
@@ -225,50 +151,38 @@ pub async fn load_library_maintenance<D, S, C>(
     app: &Api<D, S, C>,
     json_path: Option<String>,
 ) -> Result<MaintenanceDto, CommandError> {
-    let json = match json_path {
-        Some(path) => crate::report::resolve_maintenance_json_path(app, &path).await?,
-        None => latest_maintenance_json(app).await?,
+    let (json, report) = match json_path {
+        Some(path) => {
+            let json = crate::report::resolve_maintenance_json_path(app, &path).await?;
+            let report = SavedReport::read(&json).await?;
+            (json, report)
+        }
+        None => latest_full_report(app).await?,
     };
-    let text = tokio::fs::read_to_string(&json)
-        .await
-        .map_err(|error| CommandError::Internal {
-            message: format!("reading {}: {error}", json.display()),
-        })?;
-    let health: MaintenanceReportHealth =
-        serde_json::from_str(&text).map_err(|error| CommandError::Internal {
-            message: format!("reading health from {}: {error}", json.display()),
-        })?;
-    let plan = read_maintenance_report(&text)?;
-    let (_, tag_changes, deletions) = counts_from_plan(&plan);
-    let markdown = maintenance_markdown_path(&json);
-    let health = attach_logs_and_thumbs(app, health.health).await?;
     Ok(MaintenanceDto {
-        health,
-        tag_changes,
-        deletions,
-        report_path: markdown.to_string_lossy().into_owned(),
+        health: attach_logs_and_thumbs(app, report.health).await?,
+        tag_changes: count(report.plan.tag_changes()),
+        deletions: count(report.plan.deletions()),
+        report_path: maintenance_markdown_path(&json)
+            .to_string_lossy()
+            .into_owned(),
         json_path: json.to_string_lossy().into_owned(),
         canceled: false,
     })
 }
 
-async fn latest_maintenance_json<D, S, C>(app: &Api<D, S, C>) -> Result<PathBuf, CommandError> {
-    let reports = crate::report::list_library_reports(app).await?;
+async fn latest_full_report<D, S, C>(
+    app: &Api<D, S, C>,
+) -> Result<(PathBuf, SavedReport), CommandError> {
     let mut saw_scoped_only = false;
-    for report in reports
-        .into_iter()
-        .filter(|report| report.kind == "maintenance")
-    {
-        let path = PathBuf::from(&report.json);
-        let text =
-            tokio::fs::read_to_string(&path)
-                .await
-                .map_err(|error| CommandError::Internal {
-                    message: format!("reading {}: {error}", path.display()),
-                })?;
-        let scope: MaintenanceReportScope = serde_json::from_str(&text).unwrap_or_default();
-        if scope.scope_release.is_none() {
-            return Ok(path);
+    for listed in crate::report::list_library_reports(app).await? {
+        if listed.kind != "maintenance" {
+            continue;
+        }
+        let path = PathBuf::from(&listed.json);
+        let report = SavedReport::read(&path).await?;
+        if report.scope_release.is_none() {
+            return Ok((path, report));
         }
         saw_scoped_only = true;
     }
@@ -299,7 +213,7 @@ pub async fn library_maintenance<D, S, C>(
         .as_ref()
         .map(|folders| PathBuf::from(&folders.library));
     let canceled = app.start_cleanup();
-    let total = u32::try_from(tracks.len()).unwrap_or(u32::MAX);
+    let total = count(tracks.len());
     let progress = Arc::new(progress);
     progress(MaintenanceProgress {
         op: "scan".into(),
@@ -364,20 +278,23 @@ pub async fn library_maintenance<D, S, C>(
             rename_log_path(&app.paths).to_string_lossy().into_owned(),
         ));
     };
-    let health = attach_logs_and_thumbs(app, health).await?;
-    let (tag_changes, deletions) = counts_from_run(&planned);
-    let at = app.clock().now().0;
-    let markdown = planned.to_markdown();
-    let json = serde_json::to_string_pretty(&MaintenanceReportWrite {
+    let report = SavedReport {
         scope_release: release,
-        health: &health,
-        plan: &planned,
-    })
-    .map_err(|error| CommandError::Internal {
+        health: attach_logs_and_thumbs(app, health).await?,
+        plan: planned,
+    };
+    let at = app.clock().now().0;
+    let json = serde_json::to_string_pretty(&report).map_err(|error| CommandError::Internal {
         message: format!("rendering the maintenance report as JSON: {error}"),
     })?;
-    let written =
-        crate::report::write_report_pair(&app.paths, "maintenance", at, markdown, json).await?;
+    let written = crate::report::write_report_pair(
+        &app.paths,
+        "maintenance",
+        at,
+        report.plan.to_markdown(),
+        json,
+    )
+    .await?;
     progress(MaintenanceProgress {
         op: "scan".into(),
         phase: "done".into(),
@@ -386,9 +303,9 @@ pub async fn library_maintenance<D, S, C>(
         status: "done".into(),
     });
     Ok(MaintenanceDto {
-        health,
-        tag_changes,
-        deletions,
+        tag_changes: count(report.plan.tag_changes()),
+        deletions: count(report.plan.deletions()),
+        health: report.health,
         report_path: written.markdown,
         json_path: written.json,
         canceled: false,
@@ -431,7 +348,7 @@ const fn default_apply_enabled() -> bool {
 }
 
 /// The filed tracks whose tags the report wants to change.
-fn tracks_to_retag(tracks: Vec<FiledTrack>, plan: &MaintenancePlanRead) -> Vec<FiledTrack> {
+fn tracks_to_retag(tracks: Vec<FiledTrack>, plan: &RunReport) -> Vec<FiledTrack> {
     let paths: HashSet<&PathBuf> = plan
         .releases
         .iter()
@@ -453,26 +370,18 @@ pub async fn apply_library_maintenance<D, S, C>(
 ) -> Result<EnrichReportDto, CommandError> {
     let json_path = crate::report::resolve_maintenance_json_path(app, &json_path).await?;
     let tracks = app.read(filed_tracks).await?;
-    let text = tokio::fs::read_to_string(&json_path)
-        .await
-        .map_err(|error| CommandError::Internal {
-            message: format!("reading {}: {error}", json_path.display()),
-        })?;
-    let health_report: MaintenanceReportHealth =
-        serde_json::from_str(&text).map_err(|error| CommandError::Internal {
-            message: format!("reading health from {}: {error}", json_path.display()),
-        })?;
-    let plan = read_maintenance_report(&text)?;
-    let (releases, tag_changes, deletions) = counts_from_plan(&plan);
-    let candidates = if options.delete_copies {
-        candidates_from_plan(&plan)
+    let SavedReport { health, plan, .. } = SavedReport::read(&json_path).await?;
+    let candidates: Vec<&CopyCandidate> = if options.delete_copies {
+        plan.releases
+            .iter()
+            .flat_map(|release| &release.candidates)
+            .collect()
     } else {
         Vec::new()
     };
     let canceled = app.start_cleanup();
     let stale_rows: Vec<(u32, String)> = if options.clear_stale_refs {
-        health_report
-            .health
+        health
             .rows
             .iter()
             .filter(|row| row.class == "missing_file" || row.class == "unreadable")
@@ -486,9 +395,9 @@ pub async fn apply_library_maintenance<D, S, C>(
     } else {
         Vec::new()
     };
-    let tag_n = u32::try_from(to_retag.len()).unwrap_or(u32::MAX);
-    let del_n = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
-    let clear_n = u32::try_from(stale_rows.len()).unwrap_or(u32::MAX);
+    let tag_n = count(to_retag.len());
+    let del_n = count(candidates.len());
+    let clear_n = count(stale_rows.len());
     let total = tag_n.saturating_add(del_n).saturating_add(clear_n);
     let progress = Arc::new(progress);
     let emit = {
@@ -547,11 +456,7 @@ pub async fn apply_library_maintenance<D, S, C>(
                 failures.push(format!("delete {}: {error}", candidate.path.display()));
             }
         }
-        emit(
-            "delete",
-            tag_n.saturating_add(u32::try_from(index + 1).unwrap_or(u32::MAX)),
-            "running",
-        );
+        emit("delete", tag_n.saturating_add(count(index + 1)), "running");
     }
     let mut cleared = 0u32;
     if !stale_rows.is_empty() && !stopped() {
@@ -572,7 +477,7 @@ pub async fn apply_library_maintenance<D, S, C>(
             }
             emit(
                 "clear_stale",
-                clear_base.saturating_add(u32::try_from(index + 1).unwrap_or(u32::MAX)),
+                clear_base.saturating_add(count(index + 1)),
                 "running",
             );
         }
@@ -584,9 +489,9 @@ pub async fn apply_library_maintenance<D, S, C>(
         if was_canceled { "canceled" } else { "done" },
     );
     Ok(EnrichReportDto {
-        releases,
-        tag_changes,
-        deletions,
+        releases: count(plan.releases.len()),
+        tag_changes: count(plan.tag_changes()),
+        deletions: count(plan.deletions()),
         report_path: String::new(),
         json_path: json_path.to_string_lossy().into_owned(),
         tagged: retagged.tagged,
@@ -601,13 +506,29 @@ pub async fn apply_library_maintenance<D, S, C>(
 mod tests {
     use super::*;
 
+    /// A report the app saved (paths shortened). Reports like it are on users' disks, so it must stay readable, and
+    /// what is written today must still have the names it has.
+    const SAVED: &str = include_str!("../tests/fixtures/maintenance-report.json");
+
     #[test]
-    fn maintenance_scope_reads_release_field() {
-        let scoped: MaintenanceReportScope =
-            serde_json::from_str(r#"{"scopeRelease":3}"#).expect("scoped");
+    fn a_saved_report_is_read_back_as_it_was_written() {
+        let report: SavedReport =
+            serde_json::from_str(SAVED).expect("a report of an older version");
+        assert_eq!((report.plan.tag_changes(), report.plan.deletions()), (2, 1));
+        assert_eq!(report.plan.releases[0].missing_on_disk.len(), 1);
+        assert_eq!(report.scope_release, None);
+
+        let again = serde_json::to_value(&report).expect("it is written");
+        let saved: serde_json::Value = serde_json::from_str(SAVED).expect("JSON");
+        assert_eq!(again, saved);
+
+        let scoped = serde_json::to_string(&SavedReport {
+            scope_release: Some(3),
+            ..report
+        })
+        .expect("it is written");
+        let scoped: SavedReport = serde_json::from_str(&scoped).expect("it is read");
         assert_eq!(scoped.scope_release, Some(3));
-        let full: MaintenanceReportScope = serde_json::from_str("{}").expect("empty");
-        assert!(full.scope_release.is_none());
     }
 
     #[test]
@@ -616,53 +537,5 @@ mod tests {
         assert!(options.retag);
         assert!(options.delete_copies);
         assert!(!options.clear_stale_refs);
-    }
-
-    #[test]
-    fn stored_maintenance_json_hydrates_dto_counts() {
-        let json = r#"{
-            "health": {
-                "summary": {
-                    "filed": 2,
-                    "agree": 2,
-                    "nameWrong": 0,
-                    "titleWrong": 0,
-                    "tagWrong": 0,
-                    "noTitleTag": 0,
-                    "disagree": 0,
-                    "missingFile": 0,
-                    "unreadable": 0
-                },
-                "rows": [],
-                "missingOnDisk": [],
-                "untracked": [],
-                "extraCopies": [],
-                "duplicates": [],
-                "deleteLogPath": "/tmp/deletes.tsv"
-            },
-            "plan": {
-                "releases": [
-                    {
-                        "artist": "A",
-                        "title": "B",
-                        "changes": [
-                            {"path": "/tmp/a.flac", "fields": []},
-                            {"path": "/tmp/b.flac", "fields": []}
-                        ],
-                        "candidates": [],
-                        "missingOnDisk": []
-                    }
-                ],
-                "filesScanned": 2,
-                "foldersScanned": 1
-            }
-        }"#;
-        let health: MaintenanceReportHealth =
-            serde_json::from_str(json).expect("health section must deserialize");
-        let plan = read_maintenance_report(json).expect("plan section must parse");
-        let (_, tag_changes, deletions) = counts_from_plan(&plan);
-        assert_eq!(health.health.summary.filed, 2);
-        assert_eq!(tag_changes, 2);
-        assert_eq!(deletions, 0);
     }
 }

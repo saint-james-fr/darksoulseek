@@ -1,0 +1,146 @@
+{
+  "health": {
+    "summary": {
+      "filed": 2,
+      "agree": 0,
+      "nameWrong": 0,
+      "titleWrong": 0,
+      "tagWrong": 0,
+      "noTitleTag": 1,
+      "disagree": 0,
+      "missingFile": 1,
+      "unreadable": 0
+    },
+    "rows": [
+      {
+        "release": 1,
+        "artist": "Broadcast",
+        "album": "Tender Buttons",
+        "position": "A1",
+        "stored": "Paper Girl",
+        "tagTitle": null,
+        "tagTrack": null,
+        "file": "Paper Girl.flac",
+        "path": "/lib/Broadcast - Tender Buttons/Paper Girl.flac",
+        "class": "no_title_tag"
+      },
+      {
+        "release": 1,
+        "artist": "Broadcast",
+        "album": "Tender Buttons",
+        "position": "A2",
+        "stored": "Microscopic",
+        "tagTitle": null,
+        "tagTrack": null,
+        "file": "Microscopic.flac",
+        "path": "/lib/Broadcast - Tender Buttons/Microscopic.flac",
+        "class": "missing_file"
+      }
+    ],
+    "missingOnDisk": [
+      {
+        "release": 1,
+        "position": "A3",
+        "title": "Tears",
+        "path": "/lib/Broadcast - Tender Buttons/A3 Tears.flac"
+      }
+    ],
+    "untracked": [
+      {
+        "release": 1,
+        "folder": "/lib/Broadcast - Tender Buttons",
+        "path": "/lib/Broadcast - Tender Buttons/01 Paper Girl.mp3"
+      }
+    ],
+    "extraCopies": [],
+    "duplicates": [],
+    "orphanFolders": [],
+    "deleteLogPath": "/data/library-deletes.tsv",
+    "renameLogPath": "/data/library-renames.tsv",
+    "thumbs": [
+      {
+        "release": 1,
+        "thumbUrl": null
+      }
+    ]
+  },
+  "plan": {
+    "releases": [
+      {
+        "artist": "Broadcast",
+        "title": "Tender Buttons",
+        "changes": [
+          {
+            "path": "/lib/Broadcast - Tender Buttons/Paper Girl.flac",
+            "fields": [
+              {
+                "field": "ALBUM",
+                "current": null,
+                "proposed": "Tender Buttons"
+              },
+              {
+                "field": "ARTIST",
+                "current": null,
+                "proposed": "Broadcast"
+              },
+              {
+                "field": "ALBUMARTIST",
+                "current": null,
+                "proposed": "Broadcast"
+              },
+              {
+                "field": "GENRE",
+                "current": null,
+                "proposed": "Electronic"
+              }
+            ]
+          },
+          {
+            "path": "/lib/Broadcast - Tender Buttons/Microscopic.flac",
+            "fields": [
+              {
+                "field": "ALBUM",
+                "current": null,
+                "proposed": "Tender Buttons"
+              },
+              {
+                "field": "ARTIST",
+                "current": null,
+                "proposed": "Broadcast"
+              },
+              {
+                "field": "ALBUMARTIST",
+                "current": null,
+                "proposed": "Broadcast"
+              },
+              {
+                "field": "GENRE",
+                "current": null,
+                "proposed": "Electronic"
+              }
+            ]
+          }
+        ],
+        "candidates": [
+          {
+            "path": "/lib/Broadcast - Tender Buttons/01 Paper Girl.mp3",
+            "kept": "/lib/Broadcast - Tender Buttons/Paper Girl.flac",
+            "why": "lossy_copy"
+          }
+        ],
+        "extra_copies": null,
+        "missing_on_disk": [
+          {
+            "release": 1,
+            "position": "A3",
+            "title": "Tears",
+            "file": "A3 Tears.flac",
+            "path": "/lib/Broadcast - Tender Buttons/A3 Tears.flac"
+          }
+        ]
+      }
+    ],
+    "files_scanned": 2,
+    "folders_scanned": 1
+  }
+}

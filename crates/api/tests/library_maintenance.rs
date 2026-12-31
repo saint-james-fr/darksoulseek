@@ -348,7 +348,7 @@ fn the_page_opens_on_the_newest_scan_of_the_whole_library() {
             .map(|loaded| loaded.json_path)
     };
     let scan_one_release = |library: &mut Library| {
-        library.world.advance(Duration::from_secs(60));
+        library.world.advance(Duration::from_mins(1));
         let release = u32::try_from(library.release.0).expect("a small id");
         library
             .world
@@ -359,7 +359,7 @@ fn the_page_opens_on_the_newest_scan_of_the_whole_library() {
     assert!(open(&library).is_err(), "nothing was scanned yet");
     scan_one_release(&mut library);
     assert!(open(&library).is_err(), "one release is not the library");
-    library.world.advance(Duration::from_secs(60));
+    library.world.advance(Duration::from_mins(1));
     let (full, _) = library.scan();
     scan_one_release(&mut library);
 

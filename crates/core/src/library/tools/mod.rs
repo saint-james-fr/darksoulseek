@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use domain::{FileId, ReleaseId};
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::library::identity::{holds, path_key, strip_root};
 use crate::library::{LibraryFs as _, StdLibraryFs, read_audio};
@@ -193,7 +193,7 @@ fn keep_rank(path: &Path) -> usize {
 const SAME_LENGTH_CROSS_FORMAT_SECS: u32 = 2;
 
 /// Why a file is a deletion candidate. Reported per file so a deletion can be justified afterwards.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CopyReason {
     /// A lossy file whose track the folder also holds losslessly.
@@ -214,7 +214,7 @@ impl CopyReason {
 }
 
 /// One file the pass would delete, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CopyCandidate {
     pub path: PathBuf,
     /// The file worth keeping.
@@ -231,7 +231,7 @@ pub struct OrphanFolder {
 
 /// A folder holding noticeably more files than the release's index knows about: the signature of the whole album
 /// sitting there twice under two naming conventions. Reported, never acted on by name — the names do not pair.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtraCopyFolder {
     pub folder: PathBuf,
     pub indexed: usize,
