@@ -930,3 +930,102 @@ async fn a_restart_of_the_app_or_the_engine_keeps_a_running_download() {
     );
     assert_eq!(deleted(&server).await, [""; 0]);
 }
+
+/// Cancel while slskd is still asking the peer: the cancel job finds nothing to stop, so the request has to.
+#[tokio::test]
+async fn a_cancel_during_the_enqueue_stops_the_download_it_started() {
+    use dss_core::jobs::{ClaimedJob, JobId, Origin};
+    use dss_core::testing::{save_release, with_connection};
+    use std::sync::Arc;
+
+    let server = engine_that_kept_downloading(serde_json::json!([])).await;
+    Mock::given(method("GET"))
+        .and(wiremock::matchers::path_regex("/batches/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "transfers": [row("live", "InProgress", 7)] })),
+        )
+        .mount(&server)
+        .await;
+    let enqueued = Arc::new(tokio::sync::Notify::new());
+    let arrived = Arc::clone(&enqueued);
+    Mock::given(method("POST"))
+        .respond_with(move |_: &wiremock::Request| {
+            arrived.notify_one();
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_millis(500))
+                .set_body_json(serde_json::json!({ "batch": { "transfers": [] }, "failures": [] }))
+        })
+        .mount(&server)
+        .await;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let folder = |name: &str| {
+        let path = tmp.path().join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    };
+    let (writer, _thread) =
+        dss_core::store::Writer::spawn(dss_core::store::open_in_memory().unwrap()).unwrap();
+    let app = dss_core::App::new(
+        writer,
+        Arc::new(dss_core::clock::ManualClock::new(domain::Timestamp(0))),
+        Arc::new(dss_testkit::MemorySecrets::default()),
+    );
+    app.save_folders(dss_core::settings::Folders {
+        downloads: folder("downloads"),
+        incomplete: folder("incomplete"),
+        library: folder("library"),
+        shared: None,
+    })
+    .await
+    .unwrap();
+    let mut release = domain::ReleaseBuilder::new(domain::ReleaseId(1))
+        .tracks(&["A1"])
+        .transfer("1:A1", "A1", "peer", domain::TransferState::Requested)
+        .build()
+        .unwrap();
+    TRACK.clone_into(&mut release.transfers[0].remote_path);
+    with_connection(&app, move |conn| {
+        save_release(conn, None, &release).unwrap();
+    })
+    .await;
+    let payload = domain::JobPayload::RequestTransfers {
+        release: domain::ReleaseId(1),
+        transfer: "1:A1".into(),
+        peer: "peer".into(),
+        remote_path: TRACK.into(),
+        size: 1,
+    };
+    let job = ClaimedJob {
+        id: JobId(1),
+        attempt: 1,
+        payload: payload.clone(),
+        origin: Origin::User,
+    };
+
+    let slskd = slskd(&server);
+    let (requested, ()) = tokio::join!(
+        dss_core::transfer::run_request_transfer(
+            &app,
+            &slskd,
+            &dss_core::volumes::AlwaysReadable,
+            &dss_core::library::UnknownVolumeSpace,
+            &job,
+            &payload,
+        ),
+        async {
+            enqueued.notified().await;
+            app.handle(
+                domain::ReleaseId(1),
+                domain::Input::CancelTransfers,
+                Origin::User,
+            )
+            .await
+            .unwrap();
+        }
+    );
+
+    requested.unwrap();
+    assert_eq!(deleted(&server).await, ["file-live"]);
+}

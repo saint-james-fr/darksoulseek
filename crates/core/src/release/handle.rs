@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use domain::{
-    Context, Decision, History, Input, ListedRelease, Rejected, Release, ReleaseId, Timestamp,
-    TrackOutcome, decide,
+    Context, Decision, Download, History, Input, JobPayload, ListedRelease, Rejected, Release,
+    ReleaseId, Timestamp, TrackOutcome, Transfer, TransferState, decide,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
@@ -54,6 +54,32 @@ impl App {
         .map(drop)
     }
 
+    /// What slskd says about one download. A failover reuses the transfer id, so an answer about the file it left
+    /// behind is refused as unknown rather than applied to the new one.
+    pub(crate) async fn observe_transfer(
+        &self,
+        release: ReleaseId,
+        download: Download,
+        state: TransferState,
+        origin: Origin,
+    ) -> Result<(), HandleError> {
+        self.decide_and_write(origin, move |conn| {
+            let before =
+                load_release(conn, release)?.ok_or(HandleError::UnknownRelease(release))?;
+            if !before
+                .transfers
+                .iter()
+                .any(|row| row.download() == download)
+            {
+                return Err(Rejected::UnknownTransfer(download.transfer).into());
+            }
+            let transfer = download.transfer;
+            Ok((before, Input::TransferObserved { transfer, state }))
+        })
+        .await
+        .map(drop)
+    }
+
     /// A release on a Discogs collection or wantlist page: merged through `decide`, starting from
     /// `Release::empty` the first time. Tests only; the app lists through the sync job.
     #[cfg(any(debug_assertions, feature = "testing"))]
@@ -98,17 +124,19 @@ impl App {
     /// Removes a release and every row keyed to it. This is the one deletion of release state, run on the same writer
     /// as `handle`, in one transaction, and announced after commit.
     ///
-    /// Files already filed stay on disk: this forgets the release, it does not touch the user's music.
+    /// Files already filed stay on disk: this forgets the release, it does not touch the user's music. Downloads still
+    /// running are cancelled at slskd by a job, since no row is left to stop them from.
     /// Deletes release rows directly (no `decide`). Architecture review #8.4: route through `Input::RemoveRelease` later.
     pub async fn remove_release(&self, release: ReleaseId) -> Result<(), HandleError> {
         let announcer = self.announcer();
+        let now = self.clock().now();
         self.writer()
             .call(move |conn| {
-                delete_release(conn, release)?;
+                let enqueued = delete_release(conn, release, now)?;
                 announcer.committed(Committed {
                     release,
                     changed: true,
-                    enqueued: false,
+                    enqueued,
                     library_disk: false,
                 });
                 Ok(())
@@ -233,21 +261,23 @@ fn filed_paths(release: &Release) -> BTreeSet<(String, String)> {
 }
 
 /// Deletes the aggregate and what hangs off it. Tracks, transfers, sources, facets and history cascade from
-/// `releases`; samples and jobs carry no foreign key to it, so they are named here.
-fn delete_release(conn: &mut Connection, release: ReleaseId) -> Result<(), HandleError> {
+/// `releases`; samples and jobs carry no foreign key to it, so they are named here. Returns whether a job was queued to
+/// stop the downloads it had running.
+fn delete_release(
+    conn: &mut Connection,
+    release: ReleaseId,
+    now: Timestamp,
+) -> Result<bool, HandleError> {
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(StoreError::from)?;
-    let exists: bool = tx
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM releases WHERE id = ?1)",
-            [release.0],
-            |row| row.get(0),
-        )
-        .map_err(StoreError::from)?;
-    if !exists {
-        return Err(HandleError::UnknownRelease(release));
-    }
+    let downloads: Vec<Download> = load_release(&tx, release)?
+        .ok_or(HandleError::UnknownRelease(release))?
+        .transfers
+        .iter()
+        .filter(|transfer| transfer.state.is_active())
+        .map(Transfer::download)
+        .collect();
     tx.execute(
         "DELETE FROM transfer_samples WHERE transfer_id IN
          (SELECT id FROM transfers WHERE release_id = ?1)",
@@ -259,8 +289,13 @@ fn delete_release(conn: &mut Connection, release: ReleaseId) -> Result<(), Handl
         .map_err(StoreError::from)?;
     tx.execute("DELETE FROM releases WHERE id = ?1", [release.0])
         .map_err(StoreError::from)?;
+    let running = !downloads.is_empty();
+    if running {
+        let cancel = JobPayload::CancelTransfers { release, downloads };
+        enqueue(&tx, &cancel, Origin::User, now)?;
+    }
     tx.commit().map_err(StoreError::from)?;
-    Ok(())
+    Ok(running)
 }
 
 fn append_history(

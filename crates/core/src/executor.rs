@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use domain::{Input, JobPayload, SearchTarget};
+use domain::{Download, Input, JobPayload, SearchTarget};
 
 use crate::App;
 use crate::collection::{Discogs, DiscogsError, DiscogsToken, SyncRun};
@@ -11,6 +11,7 @@ use crate::library::{
     default_volume_space,
 };
 use crate::release::HandleError;
+use crate::release::store::load_release;
 use crate::search::{SearchTuning, run_search};
 use crate::settings::read_settings;
 use crate::slskd::Slskd;
@@ -178,12 +179,21 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 )
                 .await
             }
-            // Story 6.2: the rows are already gone from the aggregate, so this only stops slskd downloading.
-            JobPayload::CancelTransfers {
-                release: _,
-                downloads,
-            } => {
-                for download in downloads {
+            // Story 6.2: the rows are already gone from the aggregate, so this only stops slskd downloading. A download
+            // listed again was asked for again since, and is left running.
+            JobPayload::CancelTransfers { release, downloads } => {
+                let release = *release;
+                let wanted = self
+                    .app
+                    .read(move |conn| load_release(conn, release))
+                    .await?
+                    .map_or_else(Vec::new, |release| release.transfers);
+                let wanted_again = |download: &Download| {
+                    wanted
+                        .iter()
+                        .any(|row| row.state.is_active() && row.download() == *download)
+                };
+                for download in downloads.iter().filter(|download| !wanted_again(download)) {
                     self.slskd.cancel_transfer(download).await?;
                 }
                 Ok(())

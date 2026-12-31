@@ -106,13 +106,19 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
             release,
             transfer,
             peer,
+            remote_path,
             ..
         } => JobMeta {
             slot_group: TRANSFER,
             // slskd rate-limits enqueue calls; one release's files ask for a batch one at a time instead of eight
             // at once, which otherwise comes back "slow down" and retries the whole set.
             serial_key: Some(format!("request-transfers:{}", release.0)),
-            dedupe_key: Some(format!("request-transfer:{}:{}", transfer.0, peer.0)),
+            // The path too: the same peer can hold another copy, and a job left over from the first must not stand in
+            // for the second.
+            dedupe_key: Some(format!(
+                "request-transfer:{}:{}:{remote_path}",
+                transfer.0, peer.0
+            )),
             max_attempts: 5,
         },
         JobPayload::CoverArt { release } => JobMeta {

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::PoisonError;
 use std::time::Duration;
 
-use domain::{Download, FailureReason, Input, Timestamp, TransferState, moves_on_at};
+use domain::{Download, FailureReason, Timestamp, TransferState, moves_on_at};
 use futures_util::future::join_all;
 
 use crate::App;
@@ -123,8 +123,8 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
         if matches!(row.state, TransferState::Requested) && now >= seen.plus(REQUEST_GIVE_UP) {
             if give_up(app, slskd, row, FailureReason::QueueTimeout, origin).await {
                 updates += 1;
+                memory(app).forget(key);
             }
-            memory(app).forget(key);
             continue;
         }
         // Past the queue limit: stop the transfer at the peer and record it as a timeout, so the track fails over
@@ -134,8 +134,8 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
         {
             if give_up(app, slskd, row, FailureReason::QueueTimeout, origin).await {
                 updates += 1;
+                memory(app).forget(key);
             }
-            memory(app).forget(key);
             continue;
         }
         polls.push((row, seen));
@@ -168,21 +168,13 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
                 if state == row.state {
                     continue;
                 }
-                let transfer = key.transfer.clone();
                 match app
-                    .handle(
-                        row.release_id,
-                        Input::TransferObserved {
-                            transfer: transfer.clone(),
-                            state,
-                        },
-                        origin,
-                    )
+                    .observe_transfer(row.release_id, key.clone(), state, origin)
                     .await
                 {
                     Ok(()) => updates += 1,
                     Err(error) => {
-                        warn!(%error, transfer = %transfer.0, "transfer observation rejected");
+                        warn!(%error, transfer = %key.transfer.0, "transfer observation rejected");
                     }
                 }
             }
@@ -191,10 +183,11 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
             // written.
             Ok(None) => {
                 let misses = memory(app).note_missing(key);
-                if now >= seen.plus(MISSING_GRACE) && misses >= MISSING_POLLS_BEFORE_LOST {
-                    if give_up(app, slskd, row, FailureReason::TransferLost, origin).await {
-                        updates += 1;
-                    }
+                if now >= seen.plus(MISSING_GRACE)
+                    && misses >= MISSING_POLLS_BEFORE_LOST
+                    && give_up(app, slskd, row, FailureReason::TransferLost, origin).await
+                {
+                    updates += 1;
                     memory(app).forget(key);
                 }
             }
@@ -229,7 +222,8 @@ async fn poll_one<S: Slskd>(
 }
 
 /// Stops the transfer at slskd and records why, which makes the track fail over to the next source. Returns whether
-/// the observation was accepted.
+/// the observation was accepted. Nothing is recorded while slskd cannot be told to stop: the old download would keep
+/// running beside its replacement, so the next tick tries again.
 async fn give_up<S: Slskd>(
     app: &App,
     slskd: &S,
@@ -237,19 +231,14 @@ async fn give_up<S: Slskd>(
     reason: FailureReason,
     origin: Origin,
 ) -> bool {
-    let transfer = row.download.transfer.clone();
+    let transfer = &row.download.transfer;
     if let Err(error) = slskd.cancel_transfer(&row.download).await {
         warn!(%error, transfer = %transfer.0, "could not give up a transfer");
+        return false;
     }
+    let failed = TransferState::Failed(reason);
     match app
-        .handle(
-            row.release_id,
-            Input::TransferObserved {
-                transfer: transfer.clone(),
-                state: TransferState::Failed(reason),
-            },
-            origin,
-        )
+        .observe_transfer(row.release_id, row.download.clone(), failed, origin)
         .await
     {
         Ok(()) => true,

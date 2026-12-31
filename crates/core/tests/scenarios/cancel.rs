@@ -1,7 +1,10 @@
 //! Story 6.2's cancel (the M4 deferral): stopping a download leaves the track missing again and stops slskd
 //! downloading it, so it can be queued from another source.
 
-use domain::{History, ReleaseStatus};
+use std::time::Duration;
+
+use domain::{History, JobPayload, ReleaseId, ReleaseStatus};
+use dss_core::slskd::SlskdError;
 use dss_testkit::{FakePeer, World, release_tracks};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
@@ -105,5 +108,91 @@ fn cancelling_with_nothing_running_is_refused() {
     assert!(
         result.is_err(),
         "there is nothing to cancel on an untouched release"
+    );
+}
+
+/// The release hunted, with one peer sharing it, and downloads that stay in flight once slskd has them.
+fn hunted() -> (World, ReleaseId) {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    let id = w.sync(&tender_buttons());
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.slskd().set_deferred_transfers(true);
+    w.slskd().set_transfer_polls_to_complete(1000);
+    (w, id)
+}
+
+/// What slskd was asked to start and stop, in order.
+fn asked(w: &World) -> Vec<String> {
+    w.slskd()
+        .requests()
+        .into_iter()
+        .filter(|request| request.starts_with("download ") || request.starts_with("cancel "))
+        .collect()
+}
+
+#[test]
+fn a_cancel_that_overtakes_the_queued_requests_keeps_them_from_starting() {
+    let (mut w, id) = hunted();
+    w.user().download_best(id).unwrap();
+    // The first request is with slskd, so the cancel runs before the others of the release.
+    let first = w.claim_one();
+    assert!(matches!(first.payload, JobPayload::RequestTransfers { .. }));
+    w.user().cancel_transfers(id).unwrap();
+    w.run_jobs_only();
+    // The app died during the first one: its lease runs out and it runs again.
+    w.advance(Duration::from_mins(6));
+    w.run_jobs_only();
+
+    let asked = asked(&w);
+    assert!(
+        !asked.iter().any(|request| request.starts_with("download ")),
+        "slskd was asked for a cancelled download: {asked:?}"
+    );
+    assert_eq!(
+        w.job_count("failed"),
+        0,
+        "a cancelled request is no failure"
+    );
+}
+
+#[test]
+fn removing_a_release_stops_its_downloads() {
+    let (mut w, id) = hunted();
+    w.user().download_best(id).unwrap();
+    w.run_jobs_only();
+
+    w.user().remove(id).unwrap();
+    w.run_jobs_only();
+
+    let cancelled: Vec<String> = asked(&w)
+        .into_iter()
+        .filter(|request| request.starts_with("cancel "))
+        .collect();
+    assert_eq!(cancelled, ["cancel transfer 1:1", "cancel transfer 1:2"]);
+}
+
+#[test]
+fn a_late_cancel_leaves_a_download_asked_for_again_running() {
+    let (mut w, id) = hunted();
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_jobs_only();
+    w.user().cancel_transfers(id).unwrap();
+    w.slskd().fail_next(SlskdError::Unreachable("busy".into()));
+    w.run_jobs_only();
+    assert_eq!(w.job_count("queued"), 1, "the cancel waits for its retry");
+
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.advance(Duration::from_mins(5));
+    w.run_jobs_only();
+
+    assert_eq!(w.job_count("queued"), 0);
+    let last = asked(&w).pop();
+    assert!(
+        last.as_ref()
+            .is_some_and(|request| request.starts_with("download ")),
+        "the retried cancel stopped the new download: {last:?}"
     );
 }

@@ -170,6 +170,28 @@ async fn a_transfer_stuck_in_requested_is_given_up_and_failed_over() {
     );
 }
 
+/// Failing over while the old download cannot be stopped leaves both running into the same folder.
+#[tokio::test]
+async fn a_transfer_is_not_given_up_while_slskd_cannot_be_told_to_stop_it() {
+    let mut release = requested_from_one_peer();
+    release.transfers[0].state = TransferState::QueuedAtPeer {
+        since: Timestamp(0),
+    };
+    let (app, clock, slskd) = world(release).await;
+    clock.advance(std::time::Duration::from_hours(24));
+
+    slskd.fail_next(dss_core::slskd::SlskdError::Unreachable("busy".into()));
+    tick(&app, slskd.as_ref(), Origin::Background)
+        .await
+        .unwrap();
+    assert_eq!(view(&app).await.transfers[0].peer.0, "peer-a");
+
+    tick(&app, slskd.as_ref(), Origin::Background)
+        .await
+        .unwrap();
+    assert_eq!(view(&app).await.transfers[0].peer.0, "peer-b");
+}
+
 #[tokio::test]
 async fn a_request_job_still_queued_keeps_its_transfer_patient() {
     use domain::{JobPayload, PeerName};

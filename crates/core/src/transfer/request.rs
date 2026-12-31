@@ -1,9 +1,11 @@
-use domain::{Input, JobPayload};
+use domain::{Download, JobPayload, Rejected, TransferState};
 
 use crate::App;
 use crate::jobs::{ClaimedJob, JobError};
 use crate::library::VolumeSpace;
 use crate::library::guard::guard_disk;
+use crate::release::HandleError;
+use crate::release::store::load_release;
 use crate::settings::read_settings;
 use crate::slskd::Slskd;
 use crate::store::StoreError;
@@ -30,6 +32,38 @@ pub async fn run_request_transfer<S: Slskd>(
         return Err(JobError::permanent("wrong payload"));
     };
 
+    let download = Download {
+        transfer: transfer.clone(),
+        peer: peer.clone(),
+        remote_path: remote_path.clone(),
+    };
+    let release_id = *release;
+    let stored = app
+        .read(move |conn| load_release(conn, release_id))
+        .await
+        .map_err(store_to_job)?;
+    // The download may have been cancelled, replaced or removed since this job was queued, and an earlier run of the
+    // job may already have asked slskd for it.
+    match stored
+        .as_ref()
+        .and_then(|release| {
+            release
+                .transfers
+                .iter()
+                .find(|row| row.download() == download)
+        })
+        .map(|row| &row.state)
+    {
+        Some(TransferState::Requested) => {}
+        Some(
+            TransferState::QueuedAtPeer { .. }
+            | TransferState::InProgress { .. }
+            | TransferState::Completed
+            | TransferState::Failed(_),
+        ) => return Ok(()),
+        None => return Ok(slskd.cancel_transfer(&download).await?),
+    }
+
     let settings = app.read(read_settings).await.map_err(store_to_job)?;
     let folders = settings
         .folders
@@ -45,40 +79,28 @@ pub async fn run_request_transfer<S: Slskd>(
     let size = if *size > 0 {
         *size
     } else {
-        let release_id = *release;
-        let peer = peer.clone();
-        let path = remote_path.clone();
-        let found = app
-            .read(move |conn| {
-                Ok(
-                    crate::release::store::load_release(conn, release_id)?.and_then(|release| {
-                        release
-                            .sources
-                            .iter()
-                            .filter(|source| source.peer == peer)
-                            .flat_map(|source| &source.files)
-                            .find(|file| file.path == path)
-                            .map(|file| file.size)
-                    }),
-                )
-            })
-            .await
-            .map_err(store_to_job)?;
-        found.ok_or_else(|| JobError::permanent("the source file has no size"))?
+        stored
+            .iter()
+            .flat_map(|release| &release.sources)
+            .filter(|source| source.peer == *peer)
+            .flat_map(|source| &source.files)
+            .find(|file| file.path == *remote_path)
+            .map(|file| file.size)
+            .ok_or_else(|| JobError::permanent("the source file has no size"))?
     };
     let state = slskd
         .request_download(transfer, peer, remote_path, size)
         .await?;
-    app.handle(
-        *release,
-        Input::TransferObserved {
-            transfer: transfer.clone(),
-            state,
-        },
-        job.origin,
-    )
-    .await?;
-    Ok(())
+    match app
+        .observe_transfer(release_id, download.clone(), state, job.origin)
+        .await
+    {
+        // Cancelled, replaced or removed while slskd was asking the peer: the cancel ran too early to find it.
+        Err(
+            HandleError::Rejected(Rejected::UnknownTransfer(_)) | HandleError::UnknownRelease(_),
+        ) => Ok(slskd.cancel_transfer(&download).await?),
+        observed => Ok(observed?),
+    }
 }
 
 fn store_to_job(error: StoreError) -> JobError {

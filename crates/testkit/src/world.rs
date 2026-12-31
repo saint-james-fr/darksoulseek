@@ -436,6 +436,20 @@ impl World {
         ran
     }
 
+    /// One pass of the transfer monitor, without the jobs it queues. Returns how many transfers changed.
+    pub fn poll_transfers(&mut self) -> usize {
+        let changed = self
+            .runtime
+            .block_on(transfer_monitor_tick(
+                &self.app,
+                &self.slskd,
+                Origin::Background,
+            ))
+            .expect("transfer monitor");
+        drop(self.drain_notices());
+        changed
+    }
+
     pub fn advance(&mut self, by: Duration) {
         self.clock.advance(by);
         self.timeline
