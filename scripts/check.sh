@@ -157,6 +157,8 @@ if $web; then
   step "web lint" web_run lint
   if $quick; then
     step "vitest (changed)" web_run test --changed "$since" --passWithNoTests
+    # These read other files by path, which --changed cannot see.
+    step "vitest (file readers)" web_run test $(cd web && grep -rl --include='*.test.ts' readFileSync src)
   else
     step "vitest" web_run test
   fi
