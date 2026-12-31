@@ -535,3 +535,54 @@ it("fills the fields from a link without running unless asked", async () => {
   expect(artist.value).toBe("Broadcast");
   expect(lookupSoulseek).not.toHaveBeenCalled();
 });
+
+/** Downloads "Tender Buttons", then searches again: the same rank now holds another folder. */
+const downloadThenSearchAgain = async (answer: Promise<number>) => {
+  const downloadSuggestionUnverified = vi.fn(() => 9);
+  let searches = 0;
+  mockApp({
+    lookupSoulseek: () => {
+      searches += 1;
+      return lookup({
+        searchId: searches,
+        suggestions: [suggestion({ name: searches === 1 ? "Tender Buttons" : "Haha Sound" })],
+      });
+    },
+    downloadSuggestion: () => answer,
+    downloadSuggestionUnverified,
+  });
+  await renderApp("/search");
+  await search();
+  const before = await screen.findByRole("list", { name: "Soulseek results" });
+  await userEvent.click(within(before).getByRole("button", { name: /^Download/ }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Release title" }), " again");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  await screen.findByText("Haha Sound");
+  return within(screen.getByRole("list", { name: "Soulseek results" }));
+};
+
+it("does not mark another search's folder as started when a download answers late", async () => {
+  const first = deferred<number>();
+  const results = await downloadThenSearchAgain(first.promise);
+
+  first.resolve(7);
+
+  expect(await toastRegion().findByRole("group", { name: "Download started" })).toBeTruthy();
+  expect(results.queryByRole("link", { name: "Open release" })).toBeNull();
+  expect(results.getByRole("button", { name: /^Download/ })).toBeTruthy();
+});
+
+it("says which folder was refused when its search is gone, and offers nothing on the new one", async () => {
+  const first = deferred<number>();
+  const refused = first.promise.then(() => {
+    throw new Error('cannot download: the file for track "1" is not a confident match (length)');
+  });
+  const results = await downloadThenSearchAgain(refused);
+
+  first.resolve(0);
+
+  const toast = await toastRegion().findByRole("alert");
+  expect(toast.textContent).toContain("Could not download Tender Buttons");
+  expect(results.queryByRole("button", { name: /Download anyway/ })).toBeNull();
+  expect(results.getByRole("button", { name: /^Download/ })).toBeTruthy();
+});
