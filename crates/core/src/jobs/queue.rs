@@ -19,9 +19,8 @@ use crate::store::{StoreError, text_column};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Claim {
     Job(ClaimedJob),
-    /// Nothing may run now. `next_due` is when that can change without anyone enqueuing or finishing a job:
-    /// the next `run_after` in the future, or the next lease to expire. The schedule window's next opening
-    /// is not included yet (S11 lands in M4).
+    /// Nothing may run now. `next_due` is when that can change without anyone enqueuing or finishing a job: the next
+    /// wait to end, the next lease to expire, or the schedule window's next opening.
     Idle {
         next_due: Option<Timestamp>,
     },
@@ -406,21 +405,32 @@ fn enqueue_unsearched_hunts(conn: &Connection, now: Timestamp) -> Result<(), Sto
     Ok(())
 }
 
-fn next_due(
-    conn: &Connection,
-    now: Timestamp,
-    window: Window,
-) -> Result<Option<Timestamp>, StoreError> {
-    // The jobs branches walk `jobs_claimable` in order and stop at the first row, never an aggregate: `min(run_after)`
-    // cannot use the `run_after` prefix of the index, so it reads every queued job to find the row the ordered scan
-    // finds first (1.4 ms against 0.03 ms with 50k queued jobs). Each arm is a subquery because `ORDER BY … LIMIT`
-    // cannot attach to a `UNION ALL` arm directly. The track branch keeps `min`, because no index orders `tracks` by
-    // their schedule and `ORDER BY … LIMIT 1` would sort the table instead.
-    let due: Option<i64> = conn.query_row(
+/// Built once: one arm per priority, so each walks `jobs_claimable` in order and stops at its first row. A `min` over
+/// the whole queue would read every queued job (1.4 ms against 0.03 ms with 50k of them). Each arm is a subquery
+/// because `ORDER BY … LIMIT` cannot attach to a `UNION ALL` arm directly. The track arm keeps `min`: no index orders
+/// `tracks` by their schedule.
+static NEXT_DUE: LazyLock<String> = LazyLock::new(|| {
+    let unscheduled = SLOT_GROUPS
+        .iter()
+        .filter(|slot| !slot.scheduled)
+        .map(|slot| format!("'{}'", slot.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let queued = [Origin::User, Origin::Auto, Origin::Background]
+        .map(|origin| {
+            format!(
+                "SELECT at FROM (
+                     SELECT run_after AS at FROM jobs
+                     WHERE state = 'queued' AND priority = {} AND run_after > :now
+                       AND (:window_open OR origin = 'user' OR slot_group IN ({unscheduled}))
+                     ORDER BY run_after LIMIT 1)",
+                priority(origin)
+            )
+        })
+        .join(" UNION ALL ");
+    format!(
         "SELECT min(at) FROM (
-             SELECT at FROM (
-                 SELECT run_after AS at FROM jobs WHERE state = 'queued' AND run_after > :now
-                     ORDER BY priority, run_after, id LIMIT 1)
+             {queued}
              UNION ALL
              SELECT at FROM (
                  SELECT lease_until AS at FROM jobs WHERE state = 'running'
@@ -428,35 +438,36 @@ fn next_due(
              UNION ALL
              SELECT min(COALESCE(t.retry_next_try_at, t.hunt_next_try_at)) AS at
                  FROM tracks t JOIN releases r ON r.id = t.release_id
-                 WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
-                   AND COALESCE(t.retry_next_try_at, t.hunt_next_try_at) > :now)",
-        named_params! { ":now": now.0 },
-        |row| row.get(0),
-    )?;
-    let due = due.map(Timestamp);
-    match (window.open, window.opens_at) {
-        // A closed window with non-user work waiting: waking at the opening is the only thing that helps.
-        (false, Some(opens_at)) if !user_work_waiting(conn, now)? => Ok(Some(opens_at)),
-        _ => Ok(due),
-    }
-}
+                 WHERE :window_open AND t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
+                   AND COALESCE(t.retry_next_try_at, t.hunt_next_try_at) > :now
+             UNION ALL
+             SELECT :opens_at AS at)"
+    )
+});
 
-/// Whether any queued job that the window holds could run once it opens, or is already waiting only on a slot.
-fn user_work_waiting(conn: &Connection, now: Timestamp) -> Result<bool, StoreError> {
-    let count: i64 = conn.query_row(
-        "SELECT count(*) FROM jobs j
-         WHERE j.state = 'queued' AND j.origin = 'user' AND j.run_after > ?1",
-        [now.0],
+/// When something can start without anyone enqueuing or finishing a job: the earliest wait that ends, among the work
+/// the window lets through, or the window's next opening.
+fn next_due(
+    conn: &Connection,
+    now: Timestamp,
+    window: Window,
+) -> Result<Option<Timestamp>, StoreError> {
+    let due: Option<i64> = conn.prepare_cached(&NEXT_DUE)?.query_row(
+        named_params! {
+            ":now": now.0,
+            ":window_open": window.open,
+            ":opens_at": window.opens_at.map(|at| at.0),
+        },
         |row| row.get(0),
     )?;
-    Ok(count > 0)
+    Ok(due.map(Timestamp))
 }
 
 #[cfg(test)]
 mod tests {
     use rusqlite::named_params;
 
-    use super::CLAIM;
+    use super::{CLAIM, NEXT_DUE};
     use crate::store::open_in_memory;
 
     /// The claim must be a seek on `jobs_claimable` and not a scan. Timed in a test, this either fails on a busy
@@ -490,5 +501,28 @@ mod tests {
             !plan.contains("TEMP B-TREE"),
             "the claim orders from the index rather than sorting the queue:\n{plan}"
         );
+    }
+
+    /// Every idle claim asks this, so it must not read the whole queue either.
+    #[test]
+    fn next_due_reads_one_row_per_priority() {
+        let conn = open_in_memory().unwrap();
+        let sql = format!("EXPLAIN QUERY PLAN {}", &*NEXT_DUE);
+        let mut statement = conn.prepare(&sql).unwrap();
+        let plan = statement
+            .query_map(
+                named_params! { ":now": 0, ":window_open": 1, ":opens_at": 0 },
+                |row| row.get::<_, String>(3),
+            )
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join("\n");
+
+        let seeks = plan
+            .matches("jobs_claimable (priority=? AND run_after>?)")
+            .count();
+        assert_eq!(seeks, 3, "{plan}");
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
     }
 }

@@ -329,6 +329,68 @@ fn a_released_run_is_queued_again_without_spending_an_attempt() {
     assert_eq!(job.attempt, 1);
 }
 
+/// Closed until eight hours after `T0`.
+const CLOSED: Window = Window {
+    open: false,
+    opens_at: Some(Timestamp(T0.0 + 8 * 3_600_000)),
+};
+
+fn next_due(conn: &Connection, window: Window) -> Option<Timestamp> {
+    match claim(conn, T0, LEASE, window.gates(true), window).unwrap() {
+        Claim::Idle { next_due } => next_due,
+        Claim::Job(job) => panic!("nothing is due yet, but {job:?} was claimed"),
+    }
+}
+
+#[test]
+fn the_runner_wakes_for_the_earliest_job_whatever_its_priority() {
+    let conn = open_in_memory().unwrap();
+    let later = T0.plus(Duration::from_mins(10));
+    add(&conn, &search(1), Origin::User, later);
+    let soon = T0.plus(Duration::from_mins(1));
+    add(&conn, &search(2), Origin::Background, soon);
+
+    assert_eq!(next_due(&conn, Window::ALWAYS_OPEN), Some(soon));
+}
+
+#[test]
+fn a_closed_window_hides_only_the_work_it_holds() {
+    let conn = open_in_memory().unwrap();
+    let minutes = |minutes| T0.plus(Duration::from_mins(minutes));
+    add(&conn, &search(1), Origin::Auto, minutes(1));
+    assert_eq!(
+        next_due(&conn, CLOSED),
+        CLOSED.opens_at,
+        "an automatic search waits for the opening"
+    );
+
+    let sync = JobPayload::DiscogsSync { full: false };
+    add(&conn, &sync, Origin::Background, minutes(5));
+    assert_eq!(
+        next_due(&conn, CLOSED),
+        Some(minutes(5)),
+        "Discogs work never waits for the window"
+    );
+
+    add(&conn, &search(2), Origin::User, minutes(3));
+    assert_eq!(
+        next_due(&conn, CLOSED),
+        Some(minutes(3)),
+        "nor does the user's"
+    );
+}
+
+/// A run a crash left behind goes back to the queue when its lease ends, not when the window opens.
+#[test]
+fn a_closed_window_does_not_hide_a_lease_that_runs_out() {
+    let conn = open_in_memory().unwrap();
+    add(&conn, &search(1), Origin::User, T0);
+    let run = claim(&conn, T0, LEASE, CLOSED.gates(true), CLOSED).unwrap();
+    assert!(matches!(run, Claim::Job(_)));
+
+    assert_eq!(next_due(&conn, CLOSED), Some(T0.plus(LEASE)));
+}
+
 /// `just bench-claim`: the claim against its release budget, where timing is meaningful.
 ///
 /// Release builds only. A debug build is unoptimised and shares the machine with the rest of the suite, so the
