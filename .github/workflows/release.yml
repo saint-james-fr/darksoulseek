@@ -382,6 +382,9 @@ jobs:
       - name: build linux/amd64
         run: docker buildx build --platform linux/amd64 -f deploy/Dockerfile -t "$IMAGE:${{ needs.prepare.outputs.version }}" --load .
 
+      - name: smoke the image
+        run: IMAGE="$IMAGE:${{ needs.prepare.outputs.version }}" deploy/smoke-image.sh
+
       - name: push
         if: needs.prepare.outputs.publish == 'true'
         env:

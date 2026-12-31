@@ -110,7 +110,7 @@ Private repo on a **free personal** account cannot use protected branches until 
 | Workspace **nextest** | Push to **develop** (`gate (rust)` job) |
 | Full workspace `just check` | Push to **develop** |
 | Release perf benches | `just verify-release` |
-| `smoke-image` | deploy / manual |
+| `smoke-image` | before an image is pushed (develop and release), and by hand |
 | macOS Tauri bundle | release day |
 
 Setup: `scripts/ci-setup.sh`, `rust-toolchain.toml`, `.nvmrc`, `web/yarn.lock`. `cargo-machete` 0.9.1 is cached in Actions.
