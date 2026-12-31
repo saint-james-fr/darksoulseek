@@ -9,6 +9,7 @@ import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 import UiVisuallyHidden from "@/shared/ui/UiVisuallyHidden.vue";
 
+import { rewriteFiledPaths, rewriting, unfinishedMoves } from "./library-rewrite";
 import { useSettingsMutation } from "./settings-mutation";
 
 const { saved, engine } = defineProps<{ saved: FoldersDto | null; engine: EngineModeDto["kind"] }>();
@@ -59,43 +60,6 @@ watch(
   { immediate: true },
 );
 
-/** Kept apart from a plain save, which must not replace the toast that offers to try the rewrite again. */
-const REWRITE_TOAST = "folders-rewrite";
-const rewriting = ref(false);
-
-const rewriteNote = (count: number): string =>
-  count === 0
-    ? "No filed paths needed rewriting."
-    : `Rewrote ${count.toLocaleString()} filed ${count === 1 ? "path" : "paths"} to the new library folder.`;
-
-/**
- * Points the filed paths at the new library folder. The folder is already saved by now, so saving again would find
- * nothing to change: the toast is the way to try this half again.
- */
-const rewritePaths = (from: string, to: string) => {
-  rewriting.value = true;
-  const work = commands.repointLibraryRoot(from, to).finally(() => {
-    rewriting.value = false;
-  });
-  notify.promise(
-    work,
-    {
-      pending: "Rewriting filed paths",
-      success: (count) => ({ title: "Folders saved", description: rewriteNote(count) }),
-      error: {
-        title: "Folders saved, but filed paths still point at the old library",
-        action: {
-          label: "Try again",
-          run: () => {
-            rewritePaths(from, to);
-          },
-        },
-      },
-    },
-    { key: REWRITE_TOAST },
-  );
-};
-
 type Save = { folders: FoldersDto; moved: { from: string; to: string } | null };
 
 const save = useSettingsMutation(({ folders: input }: Save) => commands.saveFolders(input), {
@@ -103,7 +67,7 @@ const save = useSettingsMutation(({ folders: input }: Save) => commands.saveFold
     if (moved === null) {
       notify.success("Folders saved", { key: "folders-saved" });
     } else {
-      rewritePaths(moved.from, moved.to);
+      rewriteFiledPaths(moved);
     }
   },
 });
@@ -138,6 +102,9 @@ const submit = () => {
 };
 
 const saving = computed(() => save.isPending.value || rewriting.value);
+
+/** Where the filed paths were left, once a rewrite has failed. */
+const leftBehind = computed(() => (rewriting.value ? undefined : unfinishedMoves.value[0]?.from));
 </script>
 
 <template>
@@ -203,6 +170,14 @@ const saving = computed(() => save.isPending.value || rewriting.value);
               Choose… <UiVisuallyHidden>the shared folder</UiVisuallyHidden>
             </UiButton>
           </div>
+        </UiSettingsRow>
+
+        <UiSettingsRow
+          v-if="leftBehind"
+          label="Filed paths still point at the old library"
+          :description="`The new Library folder is saved, but finished albums are still listed under ${leftBehind}.`"
+        >
+          <UiButton size="sm" @click="rewriteFiledPaths()">Try again</UiButton>
         </UiSettingsRow>
 
         <UiSettingsRow

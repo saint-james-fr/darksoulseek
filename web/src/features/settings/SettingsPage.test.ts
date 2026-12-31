@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 
 import { answerQuestions } from "@/app/testing-confirm";
 import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
+import type { SettingsDto } from "@/shared/ipc";
 import { openInBrowser, pickSavePath } from "@/shared/ipc/native";
 vi.mock("@/shared/ipc/native", () => ({
   openInBrowser: vi.fn(),
@@ -88,6 +89,54 @@ it("offers to rewrite the filed paths again when only the folder was saved", asy
   expect(repointLibraryRoot).toHaveBeenCalledTimes(2);
   expect(repointLibraryRoot).toHaveBeenLastCalledWith({ from: previous, to: "/new/library" });
   expect(saveFolders).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the way to finish a failed rewrite in the page, and follows every move in order", async () => {
+  const { folders } = onboarded;
+  let current = { ...onboarded, folders: { ...folders, library: "/old" } } as SettingsDto;
+  let works = false;
+  const repointLibraryRoot = vi.fn(() => {
+    if (!works) {
+      throw new Error("the store is busy");
+    }
+    return 5;
+  });
+  mockApp({
+    getSettings: () => current,
+    saveFolders: (args) => {
+      current = { ...current, folders: args.folders };
+      return current;
+    },
+    repointLibraryRoot,
+  });
+  const { router } = await renderApp("/settings?section=folders");
+  const moveTo = async (path: string) => {
+    const library = await screen.findByRole("textbox", { name: "Library" });
+    await userEvent.clear(library);
+    await userEvent.type(library, path);
+    await userEvent.click(screen.getByRole("button", { name: "Save folders" }));
+  };
+  await moveTo("/new");
+  const refusal = await toastRegion().findByRole("alert");
+  await userEvent.click(within(refusal).getByRole("button", { name: /Dismiss|Close/ }));
+
+  // Leaving the page and losing the toast does not lose the way back.
+  await router.push("/transfers");
+  await router.push("/settings?section=folders");
+  const zone = within(await screen.findByRole("region", { name: "Folders" }));
+  expect(await zone.findByText(/still listed under \/old\./)).toBeTruthy();
+  expect(zone.getByRole("button", { name: "Try again" })).toBeTruthy();
+
+  // The files are still listed under the first folder, so the second move starts from there.
+  works = true;
+  await moveTo("/newer");
+  await toastRegion().findByText(/Rewrote 5 filed paths to/);
+  expect(repointLibraryRoot.mock.calls).toEqual([
+    [{ from: "/old", to: "/new" }],
+    [{ from: "/old", to: "/new" }],
+    [{ from: "/new", to: "/newer" }],
+  ]);
+  expect(zone.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
 it("says why the reports were not cleared", async () => {
