@@ -137,10 +137,6 @@ impl Daemon {
     }
 
     /// The library folder, made and saved in the settings.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the commands under test work on a real library"
-    )]
     async fn library(&self) -> PathBuf {
         let library = self.dir.path().join("library");
         let elsewhere = self.dir.path().join("downloads");
