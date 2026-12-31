@@ -262,16 +262,6 @@ pub(super) fn cancel_cleanup(api: State<'_, Api>) {
     dss_api::tools::cancel_cleanup(&api);
 }
 
-/// How many filed paths a repoint would rewrite, so the page can say it before the button becomes live.
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-pub(super) async fn repoint_preview(
-    api: State<'_, Api>,
-    from: String,
-) -> Result<u32, CommandError> {
-    dss_api::tools::repoint_preview(&api, from).await
-}
-
 /// Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 /// user moved the folder); this only makes the store agree.
 #[tauri::command(rename_all = "camelCase")]

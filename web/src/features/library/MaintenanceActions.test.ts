@@ -20,7 +20,6 @@ const applied = (overrides: object = {}) => ({
   releases: 1,
   tagChanges: 1,
   deletions: 2,
-  reportPath: "",
   jsonPath: "",
   tagged: 1,
   deleted: 2,

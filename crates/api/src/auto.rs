@@ -80,14 +80,6 @@ pub struct AutoView {
     pub downloads: u32,
 }
 
-/// A pass the user asked for, and what it did.
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AutoPassDto {
-    pub started: u32,
-    pub paused: Option<PausedDto>,
-}
-
 async fn view(app: &App) -> Result<AutoView, CommandError> {
     let settings = app.read(read_settings).await?;
     let schedule = app.read(dss_core::settings::stored_schedule).await?;
@@ -120,14 +112,4 @@ pub async fn save_schedule<D, S, C>(
             message: error.to_string(),
         })?;
     view(&api.app).await
-}
-
-/// One pass now, as if the app's own loop had reached its turn.
-pub async fn run_auto_pass<D, S, C>(api: &Api<D, S, C>) -> Result<AutoPassDto, CommandError> {
-    let settings = api.app.read(read_settings).await?;
-    let pass = api.app.auto_pass(&LiveAuto::new(settings)).await?;
-    Ok(AutoPassDto {
-        started: pass.started,
-        paused: PausedDto::of(pass.paused),
-    })
 }

@@ -514,7 +514,6 @@ it("says what a bulk apply changed and what it could not", async () => {
       releases: 1,
       tagChanges: 1,
       deletions: 2,
-      reportPath: "",
       jsonPath: "",
       tagged: 1,
       deleted: 1,

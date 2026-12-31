@@ -1,10 +1,9 @@
-//! Stories 10.1, 10.5 and 10.4's pipeline: retrying a failure from the UI, retrying a filter, and what happens
-//! when the automatic budget runs out.
+//! Stories 10.1 and 10.4's pipeline: retrying a failure from the UI, and what happens when the automatic budget
+//! runs out.
 
 use std::time::Duration;
 
-use domain::{History, JobPayload, Scope, TrackRetry};
-use dss_core::release::ListQuery;
+use domain::{History, JobPayload, TrackRetry};
 use dss_testkit::{DiscogsRelease, FakePeer, World, release_tracks};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
@@ -70,34 +69,6 @@ fn retry_escalation_api() {
         w.view(id).tracks[0].retry,
         None,
         "a filed track has no retry budget left"
-    );
-}
-
-/// 10.5: "Retry these" retries every release under the filter whose track waits, and nothing else.
-#[test]
-fn bulk_retry() {
-    let mut w = World::new();
-    let failing = with_a_failed_track(&mut w, &tender_buttons(1001, "Tender Buttons"));
-    // A second release that never failed is not touched by a bulk retry.
-    let untouched = w.sync(&tender_buttons(1002, "Haha Sound"));
-    let before = w.view(untouched).clone();
-
-    w.slskd().allow_downloads_from("flac-full");
-    let started = w
-        .user()
-        .retry_matching(ListQuery {
-            scope: Some(Scope::Collection),
-            ..ListQuery::default()
-        })
-        .unwrap();
-    w.run_until_idle();
-
-    assert_eq!(started, 1, "only the release with a waiting retry");
-    assert_eq!(w.view(failing).summary.rollup.filed, 2, "the whole album");
-    assert_eq!(
-        w.view(untouched),
-        before,
-        "a release with no failed download is untouched"
     );
 }
 

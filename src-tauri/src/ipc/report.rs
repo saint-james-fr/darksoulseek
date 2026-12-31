@@ -1,25 +1,12 @@
 //! The library reports: what a pass found, one markdown for a person and one JSON for a tool, one pair per run.
 //!
-//! Both kinds — the health scan and the cleanup plan — land in `<data>/reports/<kind>-<ms>.md|json`, so Past reports
-//! is one folder rather than a file per tool. The JSON is output only: nothing here reads it back.
+//! They land in `<data>/reports/<kind>-<ms>.md|json`.
 
-use dss_api::report::{ReportFileDto, ReportPathsDto};
+use dss_api::report::ReportFileDto;
 use tauri::State;
 
 use super::CommandError;
 use crate::ipc::Api;
-
-/// Writes the health report the page just built. The page builds both strings from the scan it is showing, so the
-/// report is what the user sees (including the rows a fix removed) rather than a second, staler scan.
-#[tauri::command]
-#[specta::specta]
-pub(super) async fn save_library_report(
-    api: State<'_, Api>,
-    markdown: String,
-    json: String,
-) -> Result<ReportPathsDto, CommandError> {
-    dss_api::report::save_library_report(&api, markdown, json).await
-}
 
 /// Every report on disk, newest first.
 #[tauri::command]

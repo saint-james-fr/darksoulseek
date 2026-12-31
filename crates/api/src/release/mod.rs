@@ -1,4 +1,4 @@
-//! The release page: catalog entry, tracklist, ranked candidates; hunting one release or a whole filter.
+//! The release page: catalog entry, tracklist, ranked candidates; hunting one release or a selection.
 
 use domain::{Input, Position, ReleaseId, Taking};
 use dss_core::jobs::Origin;
@@ -6,7 +6,7 @@ use dss_core::release;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use super::library::{ListRequest, ReleaseRow, list_query, release_row};
+use super::library::{ReleaseRow, release_row};
 use super::settings::QualityTierDto;
 use crate::{Api, CommandError};
 
@@ -631,18 +631,6 @@ pub async fn download_best<D, S, C>(
         .await?)
 }
 
-/// "Download anyway": the same as [`download_best`] without the title and length check. Sent only after a refusal
-/// named a file the matcher does not trust, so the user has seen what they are taking.
-pub async fn download_best_unverified<D, S, C>(
-    app: &Api<D, S, C>,
-    release_id: u32,
-) -> Result<(), CommandError> {
-    let id = ReleaseId(i64::from(release_id));
-    Ok(app
-        .handle(id, Input::DownloadBest(Taking::Unverified), Origin::User)
-        .await?)
-}
-
 /// Queue downloads for these positions from the best source.
 pub async fn download_tracks<D, S, C>(
     app: &Api<D, S, C>,
@@ -809,22 +797,6 @@ pub async fn retry_release<D, S, C>(
     release_id: u32,
 ) -> Result<(), CommandError> {
     Ok(app.retry_release(ReleaseId(i64::from(release_id))).await?)
-}
-
-/// "Retry these": every release under the filter with a track waiting for another try (10.5).
-pub async fn retry_matching<D, S, C>(
-    app: &Api<D, S, C>,
-    request: ListRequest,
-) -> Result<u32, CommandError> {
-    Ok(app.retry_matching(list_query(request)?).await?)
-}
-
-/// "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started.
-pub async fn hunt_matching<D, S, C>(
-    app: &Api<D, S, C>,
-    request: ListRequest,
-) -> Result<u32, CommandError> {
-    Ok(app.hunt_matching(list_query(request)?).await?)
 }
 
 /// "Hunt these": the releases the user ticked in the list. Returns how many hunts started.

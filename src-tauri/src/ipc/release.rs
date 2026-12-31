@@ -1,6 +1,5 @@
-//! The release page: catalog entry, tracklist, ranked candidates; hunting one release or a whole filter.
+//! The release page: catalog entry, tracklist, ranked candidates; hunting one release or a selection.
 
-use dss_api::library::ListRequest;
 use dss_api::release::{HandlingRow, PickDto, ReleaseView};
 use tauri::State;
 
@@ -119,16 +118,6 @@ pub(super) async fn download_best(
     dss_api::release::download_best(&api, release_id).await
 }
 
-/// "Download anyway": the best source's files without the title and length check.
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-pub(super) async fn download_best_unverified(
-    api: State<'_, Api>,
-    release_id: u32,
-) -> Result<(), CommandError> {
-    dss_api::release::download_best_unverified(&api, release_id).await
-}
-
 /// Queue downloads for these positions from the best source.
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
@@ -224,26 +213,6 @@ pub(super) async fn retry_release(
     release_id: u32,
 ) -> Result<(), CommandError> {
     dss_api::release::retry_release(&api, release_id).await
-}
-
-/// "Retry these": every release under the filter with a track waiting for another try (10.5).
-#[tauri::command]
-#[specta::specta]
-pub(super) async fn retry_matching(
-    api: State<'_, Api>,
-    request: ListRequest,
-) -> Result<u32, CommandError> {
-    dss_api::release::retry_matching(&api, request).await
-}
-
-/// "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started.
-#[tauri::command]
-#[specta::specta]
-pub(super) async fn hunt_matching(
-    api: State<'_, Api>,
-    request: ListRequest,
-) -> Result<u32, CommandError> {
-    dss_api::release::hunt_matching(&api, request).await
 }
 
 /// "Hunt these": the releases the user ticked in the list. Returns how many hunts started.

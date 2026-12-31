@@ -34,8 +34,6 @@ export const commands = {
 	stopHunt: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_hunt", { releaseId }, options),
 	/**  Queue every wanted, missing track from the best ranked source. */
 	downloadBest: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_best", { releaseId }, options),
-	/**  "Download anyway": the best source's files without the title and length check. */
-	downloadBestUnverified: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_best_unverified", { releaseId }, options),
 	/**  Queue downloads for these positions from the best source. */
 	downloadTracks: (releaseId: number, positions: string[], options?: InvokeOptions) => __TAURI_INVOKE<null>("download_tracks", { releaseId, positions }, options),
 	/**  The page's Download: the exact files it showed. `whole_release` records that the user asked for the album. */
@@ -49,8 +47,6 @@ export const commands = {
 	setTrackWanted: (releaseId: number, position: string, wanted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_track_wanted", { releaseId, position, wanted }, options),
 	/**  Want one unticked track and hunt for it: start a release hunt, or force that track's search if already hunting. */
 	huntTrack: (releaseId: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("hunt_track", { releaseId, position }, options),
-	/**  "Hunt everything matching": every not-hunted release under the filter. Returns how many hunts started. */
-	huntMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("hunt_matching", { request }, options),
 	/**
 	 *  "Hunt these": the releases the user ticked in the list. Returns how many hunts started.
 	 * 
@@ -65,8 +61,6 @@ export const commands = {
 	 *  meant?".
 	 */
 	searchDiscogs: (query: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<MatchDto[]>("search_discogs", { query, limit }, options),
-	/**  Keeps the picked release as an "Other" release and opens it. Returns its id. */
-	keepManualRelease: (discogsRelease: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("keep_manual_release", { discogsRelease }, options),
 	/**
 	 *  "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
 	 *  release, keeping the tracks already filed. Returns the release to open, which is the same row unless the pick is
@@ -122,11 +116,6 @@ export const commands = {
 	 *  means every area.
 	 */
 	getLive: (areas: string[], level: string | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<LiveView>("get_live", { areas, level, limit }, options),
-	/**
-	 *  Writes the health report the page just built. The page builds both strings from the scan it is showing, so the
-	 *  report is what the user sees (including the rows a fix removed) rather than a second, staler scan.
-	 */
-	saveLibraryReport: (markdown: string, json: string, options?: InvokeOptions) => __TAURI_INVOKE<ReportPathsDto>("save_library_report", { markdown, json }, options),
 	/**  Every report on disk, newest first. */
 	listLibraryReports: (options?: InvokeOptions) => __TAURI_INVOKE<ReportFileDto[]>("list_library_reports", undefined, options),
 	/**  Deletes every report, both kinds and both formats, and says how many runs that was. */
@@ -200,14 +189,10 @@ export const commands = {
 	 *  user moved the folder); this only makes the store agree.
 	 */
 	repointLibraryRoot: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("repoint_library_root", { from, to }, options),
-	/**  How many filed paths a repoint would rewrite, so the page can say it before the button becomes live. */
-	repointPreview: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("repoint_preview", { from }, options),
 	/**  Saves the auto stages' library filter (story 7.2). */
 	saveAutoScope: (scope: AutoScopeDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_auto_scope", { scope }, options),
 	/**  Saves the automation window (S11). Applies at the next claim, without a restart. */
 	saveSchedule: (schedule: ScheduleDto, options?: InvokeOptions) => __TAURI_INVOKE<AutoView>("save_schedule", { schedule }, options),
-	/**  One pass now, as if the app's own loop had reached its turn. */
-	runAutoPass: (options?: InvokeOptions) => __TAURI_INVOKE<AutoPassDto>("run_auto_pass", undefined, options),
 	/**  The counts the three danger-zone buttons are enabled by. */
 	getRunning: (options?: InvokeOptions) => __TAURI_INVOKE<RunningDto>("get_running", undefined, options),
 	/**  "Clear search queue": every hunt stops, the sources it found stay. */
@@ -235,8 +220,6 @@ export const commands = {
 	cancelTransfer: (releaseId: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_transfer", { releaseId, position }, options),
 	/**  "Try now" on one release: the best source is queued again, whatever wait its tracks were on (10.1). */
 	retryRelease: (releaseId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("retry_release", { releaseId }, options),
-	/**  "Retry these": every release under the filter with a track waiting for another try (10.5). */
-	retryMatching: (request: ListRequest, options?: InvokeOptions) => __TAURI_INVOKE<number>("retry_matching", { request }, options),
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("get_settings", undefined, options),
 	/**  Creates the folders that don't exist yet, then stores them. */
 	saveFolders: (folders: FoldersDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_folders", { folders }, options),
@@ -354,12 +337,6 @@ export type ArtworkVariantDto = {
 	height: number | null,
 	sources: ArtworkSourceDto[],
 	positions: string[],
-};
-
-/**  A pass the user asked for, and what it did. */
-export type AutoPassDto = {
-	started: number,
-	paused: PausedDto | null,
 };
 
 /**  The auto stages' library filter, as the page edits it. */
@@ -546,8 +523,6 @@ export type EnrichReportDto = {
 	releases: number,
 	tagChanges: number,
 	deletions: number,
-	/**  Where the markdown report landed; the page lists it with the JSON beside it. */
-	reportPath: string,
 	/**  The same run as JSON, for a script or a model. */
 	jsonPath: string,
 	/**  Set once a real pass ran. */
@@ -1052,7 +1027,7 @@ export type RepairDto = {
 export type ReportFileDto = {
 	/**  `<kind>-<ms>`: the file's stem, checked before the save command uses it. */
 	id: string,
-	/**  `cleanup` or `health`. */
+	/**  `maintenance`, or `cleanup` or `health` from an older version. */
 	kind: string,
 	/**  Milliseconds since the epoch, for the list's date. */
 	at: number | null,
@@ -1060,12 +1035,6 @@ export type ReportFileDto = {
 	json: string,
 	markdownBytes: number,
 	jsonBytes: number,
-};
-
-/**  Where the two halves of one run landed. */
-export type ReportPathsDto = {
-	markdown: string,
-	json: string,
 };
 
 /**  What the danger zone needs to say before anything is pressed: how much is running. */
@@ -1337,17 +1306,14 @@ export type MockCommandHandlers = {
     applyOnDiskArtworkVariant: (args: { releaseId: number; fingerprint: string }) => CoverArtOutcomeDto | Promise<CoverArtOutcomeDto>,
     stopHunt: (args: { releaseId: number }) => null | Promise<null>,
     downloadBest: (args: { releaseId: number }) => null | Promise<null>,
-    downloadBestUnverified: (args: { releaseId: number }) => null | Promise<null>,
     downloadTracks: (args: { releaseId: number; positions: string[] }) => null | Promise<null>,
     downloadPicks: (args: { releaseId: number; picks: PickDto[]; wholeRelease: boolean }) => null | Promise<null>,
     searchTrackNow: (args: { releaseId: number; position: string }) => null | Promise<null>,
     setTrackWanted: (args: { releaseId: number; position: string; wanted: boolean }) => null | Promise<null>,
     huntTrack: (args: { releaseId: number; position: string }) => null | Promise<null>,
-    huntMatching: (args: { request: ListRequest }) => number | Promise<number>,
     huntSelected: (args: { releaseIds: number[] }) => number | Promise<number>,
     getNeedsYou: () => NeedsYouView | Promise<NeedsYouView>,
     searchDiscogs: (args: { query: string; limit: number | null }) => MatchDto[] | Promise<MatchDto[]>,
-    keepManualRelease: (args: { discogsRelease: number }) => number | Promise<number>,
     repickManualRelease: (args: { release: number; discogsRelease: number }) => number | Promise<number>,
     applyDiscogsMetadata: (args: { release: number; discogsRelease: number }) => number | Promise<number>,
     lookupSoulseek: (args: { requestId: string; artist: string; title: string; track: string; discogsRelease: number | null }) => LookupDto | Promise<LookupDto>,
@@ -1361,7 +1327,6 @@ export type MockCommandHandlers = {
     clearFailedJobs: () => number | Promise<number>,
     repairRollups: () => RepairDto | Promise<RepairDto>,
     getLive: (args: { areas: string[]; level: string | null; limit: number | null }) => LiveView | Promise<LiveView>,
-    saveLibraryReport: (args: { markdown: string; json: string }) => ReportPathsDto | Promise<ReportPathsDto>,
     listLibraryReports: () => ReportFileDto[] | Promise<ReportFileDto[]>,
     clearLibraryReports: () => number | Promise<number>,
     saveReportCopy: (args: { id: string; format: string; destination: string }) => string | Promise<string>,
@@ -1387,10 +1352,8 @@ export type MockCommandHandlers = {
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
     cancelCleanup: () => void | Promise<void>,
     repointLibraryRoot: (args: { from: string; to: string }) => number | Promise<number>,
-    repointPreview: (args: { from: string }) => number | Promise<number>,
     saveAutoScope: (args: { scope: AutoScopeDto }) => SettingsDto | Promise<SettingsDto>,
     saveSchedule: (args: { schedule: ScheduleDto }) => AutoView | Promise<AutoView>,
-    runAutoPass: () => AutoPassDto | Promise<AutoPassDto>,
     getRunning: () => RunningDto | Promise<RunningDto>,
     clearSearchQueue: () => StoppedDto | Promise<StoppedDto>,
     cancelAllDownloads: () => StoppedDto | Promise<StoppedDto>,
@@ -1402,7 +1365,6 @@ export type MockCommandHandlers = {
     cancelTransfers: (args: { releaseId: number }) => null | Promise<null>,
     cancelTransfer: (args: { releaseId: number; position: string }) => null | Promise<null>,
     retryRelease: (args: { releaseId: number }) => null | Promise<null>,
-    retryMatching: (args: { request: ListRequest }) => number | Promise<number>,
     getSettings: () => SettingsDto | Promise<SettingsDto>,
     saveFolders: (args: { folders: FoldersDto }) => SettingsDto | Promise<SettingsDto>,
     connectDiscogs: (args: { token: string }) => SettingsDto | Promise<SettingsDto>,
@@ -1456,17 +1418,14 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "apply_on_disk_artwork_variant": return mockCommandHandler(mockHandlers.applyOnDiskArtworkVariant, "apply_on_disk_artwork_variant", args);
             case "stop_hunt": return mockCommandHandler(mockHandlers.stopHunt, "stop_hunt", args);
             case "download_best": return mockCommandHandler(mockHandlers.downloadBest, "download_best", args);
-            case "download_best_unverified": return mockCommandHandler(mockHandlers.downloadBestUnverified, "download_best_unverified", args);
             case "download_tracks": return mockCommandHandler(mockHandlers.downloadTracks, "download_tracks", args);
             case "download_picks": return mockCommandHandler(mockHandlers.downloadPicks, "download_picks", args);
             case "search_track_now": return mockCommandHandler(mockHandlers.searchTrackNow, "search_track_now", args);
             case "set_track_wanted": return mockCommandHandler(mockHandlers.setTrackWanted, "set_track_wanted", args);
             case "hunt_track": return mockCommandHandler(mockHandlers.huntTrack, "hunt_track", args);
-            case "hunt_matching": return mockCommandHandler(mockHandlers.huntMatching, "hunt_matching", args);
             case "hunt_selected": return mockCommandHandler(mockHandlers.huntSelected, "hunt_selected", args);
             case "get_needs_you": return mockCommandHandler(mockHandlers.getNeedsYou, "get_needs_you", args);
             case "search_discogs": return mockCommandHandler(mockHandlers.searchDiscogs, "search_discogs", args);
-            case "keep_manual_release": return mockCommandHandler(mockHandlers.keepManualRelease, "keep_manual_release", args);
             case "repick_manual_release": return mockCommandHandler(mockHandlers.repickManualRelease, "repick_manual_release", args);
             case "apply_discogs_metadata": return mockCommandHandler(mockHandlers.applyDiscogsMetadata, "apply_discogs_metadata", args);
             case "lookup_soulseek": return mockCommandHandler(mockHandlers.lookupSoulseek, "lookup_soulseek", args);
@@ -1480,7 +1439,6 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "clear_failed_jobs": return mockCommandHandler(mockHandlers.clearFailedJobs, "clear_failed_jobs", args);
             case "repair_rollups": return mockCommandHandler(mockHandlers.repairRollups, "repair_rollups", args);
             case "get_live": return mockCommandHandler(mockHandlers.getLive, "get_live", args);
-            case "save_library_report": return mockCommandHandler(mockHandlers.saveLibraryReport, "save_library_report", args);
             case "list_library_reports": return mockCommandHandler(mockHandlers.listLibraryReports, "list_library_reports", args);
             case "clear_library_reports": return mockCommandHandler(mockHandlers.clearLibraryReports, "clear_library_reports", args);
             case "save_report_copy": return mockCommandHandler(mockHandlers.saveReportCopy, "save_report_copy", args);
@@ -1506,10 +1464,8 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);
             case "cancel_cleanup": return mockCommandHandler(mockHandlers.cancelCleanup, "cancel_cleanup", args);
             case "repoint_library_root": return mockCommandHandler(mockHandlers.repointLibraryRoot, "repoint_library_root", args);
-            case "repoint_preview": return mockCommandHandler(mockHandlers.repointPreview, "repoint_preview", args);
             case "save_auto_scope": return mockCommandHandler(mockHandlers.saveAutoScope, "save_auto_scope", args);
             case "save_schedule": return mockCommandHandler(mockHandlers.saveSchedule, "save_schedule", args);
-            case "run_auto_pass": return mockCommandHandler(mockHandlers.runAutoPass, "run_auto_pass", args);
             case "get_running": return mockCommandHandler(mockHandlers.getRunning, "get_running", args);
             case "clear_search_queue": return mockCommandHandler(mockHandlers.clearSearchQueue, "clear_search_queue", args);
             case "cancel_all_downloads": return mockCommandHandler(mockHandlers.cancelAllDownloads, "cancel_all_downloads", args);
@@ -1521,7 +1477,6 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "cancel_transfers": return mockCommandHandler(mockHandlers.cancelTransfers, "cancel_transfers", args);
             case "cancel_transfer": return mockCommandHandler(mockHandlers.cancelTransfer, "cancel_transfer", args);
             case "retry_release": return mockCommandHandler(mockHandlers.retryRelease, "retry_release", args);
-            case "retry_matching": return mockCommandHandler(mockHandlers.retryMatching, "retry_matching", args);
             case "get_settings": return mockCommandHandler(mockHandlers.getSettings, "get_settings", args);
             case "save_folders": return mockCommandHandler(mockHandlers.saveFolders, "save_folders", args);
             case "connect_discogs": return mockCommandHandler(mockHandlers.connectDiscogs, "connect_discogs", args);

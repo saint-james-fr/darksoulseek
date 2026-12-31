@@ -148,7 +148,6 @@ export const applyAll = (options: { retag?: boolean; deleteCopies?: boolean; cle
     releases: new Set(findings.map((finding) => finding.slug)).size,
     tagChanges: settled("tag_wrong"),
     deletions: doubles.length,
-    reportPath: "/Music/maintenance.md",
     jsonPath: "/Music/maintenance.json",
     tagged: options.retag ? settled("tag_wrong") : 0,
     deleted: options.deleteCopies ? doubles.length : 0,

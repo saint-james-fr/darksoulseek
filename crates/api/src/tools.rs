@@ -23,8 +23,8 @@ use crate::{Api, CommandError};
 use domain::DiscogsId;
 
 pub use crate::library_maintenance::{
-    MaintenanceApplyOptions, MaintenanceApplyProgress, MaintenanceDto, MaintenanceProgress,
-    apply_library_maintenance, library_maintenance, load_library_maintenance,
+    MaintenanceApplyOptions, MaintenanceDto, MaintenanceProgress, apply_library_maintenance,
+    library_maintenance, load_library_maintenance,
 };
 
 /// One filed copy inside a duplicate group.
@@ -566,14 +566,6 @@ pub fn cancel_cleanup<D, S, C>(api: &Api<D, S, C>) {
     api.app.cancel_cleanup();
 }
 
-/// How many filed paths a repoint would rewrite, so the page can say it before the button becomes live.
-pub async fn repoint_preview<D, S, C>(
-    app: &Api<D, S, C>,
-    from: String,
-) -> Result<u32, CommandError> {
-    Ok(app.repoint_count(Path::new(&from)).await?)
-}
-
 /// Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 /// user moved the folder); this only makes the store agree.
 pub async fn repoint_library_root<D, S, C>(
@@ -701,8 +693,6 @@ pub struct EnrichReportDto {
     pub releases: u32,
     pub tag_changes: u32,
     pub deletions: u32,
-    /// Where the markdown report landed; the page lists it with the JSON beside it.
-    pub report_path: String,
     /// The same run as JSON, for a script or a model.
     pub json_path: String,
     /// Set once a real pass ran.

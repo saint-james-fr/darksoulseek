@@ -242,41 +242,6 @@ fn rankable(row: &ReleaseSummary) -> bool {
         )
 }
 
-/// Every release under the filters (paging aside) whose wanted tracks are missing and nobody hunts: what "hunt
-/// these" applies to.
-pub(crate) fn huntable(conn: &Connection, query: &ListQuery) -> Result<Vec<ReleaseId>, StoreError> {
-    let mut filter = Filter::of(query, &[]);
-    filter.add(
-        "r.status = ?",
-        [Param::Text(
-            status_to_sql(ReleaseStatus::NotHunted).to_owned(),
-        )],
-    );
-    // Stop hunting pauses a release until a manual Hunt, so Auto and bulk hunts leave it alone.
-    filter.add("r.hunt_paused_at IS NULL", std::iter::empty());
-    let mut statement = conn.prepare_cached(&format!(
-        "SELECT r.id FROM releases r {} ORDER BY {}",
-        filter.where_clause(),
-        order_by(query.sort)
-    ))?;
-    let ids = statement
-        .query_map(filter.params().as_slice(), |row| row.get(0).map(ReleaseId))?
-        .collect::<Result<_, _>>()?;
-    Ok(ids)
-}
-
-/// Releases under the filters (paging aside) that have a track waiting for another automatic try: what "retry
-/// these" applies to (10.5). A release with a retryable track is, by construction, one whose download failed.
-pub(crate) fn retryable(
-    conn: &Connection,
-    query: &ListQuery,
-) -> Result<Vec<ReleaseId>, StoreError> {
-    Ok(retrying(conn, query)?
-        .into_iter()
-        .map(|row| row.release)
-        .collect())
-}
-
 /// One release in Handling (10.3): the track that failed, which try is coming, and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Retrying {

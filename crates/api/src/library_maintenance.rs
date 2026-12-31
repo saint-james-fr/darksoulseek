@@ -423,9 +423,6 @@ pub struct MaintenanceProgress {
     pub status: String,
 }
 
-/// Legacy name kept for IPC call sites mid-refactor.
-pub type MaintenanceApplyProgress = MaintenanceProgress;
-
 const fn default_apply_enabled() -> bool {
     true
 }
@@ -449,7 +446,7 @@ pub async fn apply_library_maintenance<D, S, C>(
     app: &Api<D, S, C>,
     json_path: String,
     options: MaintenanceApplyOptions,
-    progress: impl Fn(MaintenanceApplyProgress) + Send + Sync + 'static,
+    progress: impl Fn(MaintenanceProgress) + Send + Sync + 'static,
 ) -> Result<EnrichReportDto, CommandError> {
     let json_path = crate::report::resolve_maintenance_json_path(app, &json_path).await?;
     let tracks = app.read(filed_tracks).await?;
@@ -587,7 +584,6 @@ pub async fn apply_library_maintenance<D, S, C>(
         releases,
         tag_changes,
         deletions,
-        report_path: String::new(),
         json_path: json_path.to_string_lossy().into_owned(),
         tagged: retagged.tagged,
         deleted,

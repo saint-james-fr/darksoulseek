@@ -1,7 +1,7 @@
 //! The library reports: what a pass found, one markdown for a person and one JSON for a tool, one pair per run.
 //!
-//! Both kinds — the health scan and the cleanup plan — land in `<data>/reports/<kind>-<ms>.md|json`, so Past reports
-//! is one folder rather than a file per tool. The JSON is output only: nothing here reads it back.
+//! They land in `<data>/reports/<kind>-<ms>.md|json`. Library maintenance reads its own JSON back: it is what a later
+//! apply is allowed to change (ADR 0008).
 
 use std::path::{Path, PathBuf};
 
@@ -12,14 +12,14 @@ use specta::Type;
 use crate::{Api, CommandError};
 
 /// Where the two halves of one run landed.
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ReportPathsDto {
+#[derive(Debug)]
+pub(crate) struct ReportPaths {
     pub markdown: String,
     pub json: String,
 }
 
-/// The two kinds of report, and the only ids the save command accepts.
+/// Every kind of report the app has written. It writes only `maintenance` now; the other two are still listed and
+/// cleared, because an older version left them behind.
 const KINDS: [&str; 3] = ["cleanup", "health", "maintenance"];
 
 /// Where reports accumulate: `<data>/reports/<kind>-<ms>.md|json`.
@@ -104,7 +104,7 @@ pub(crate) async fn write_report_pair(
     at: i64,
     markdown: String,
     json: String,
-) -> Result<ReportPathsDto, CommandError> {
+) -> Result<ReportPaths, CommandError> {
     let dir = reports_dir(paths).await?;
     let markdown_path = dir.join(format!("{kind}-{at}.md"));
     let json_path = dir.join(format!("{kind}-{at}.json"));
@@ -118,21 +118,10 @@ pub(crate) async fn write_report_pair(
         .map_err(|error| CommandError::Internal {
             message: format!("writing {}: {error}", json_path.display()),
         })?;
-    Ok(ReportPathsDto {
+    Ok(ReportPaths {
         markdown: markdown_path.to_string_lossy().into_owned(),
         json: json_path.to_string_lossy().into_owned(),
     })
-}
-
-/// Writes the health report the page just built. The page builds both strings from the scan it is showing, so the
-/// report is what the user sees (including the rows a fix removed) rather than a second, staler scan.
-pub async fn save_library_report<D, S, C>(
-    api: &Api<D, S, C>,
-    markdown: String,
-    json: String,
-) -> Result<ReportPathsDto, CommandError> {
-    let at = api.app.clock().now().0;
-    write_report_pair(&api.paths, "health", at, markdown, json).await
 }
 
 /// One run's two files, as the Past reports list shows them.
@@ -141,7 +130,7 @@ pub async fn save_library_report<D, S, C>(
 pub struct ReportFileDto {
     /// `<kind>-<ms>`: the file's stem, checked before the save command uses it.
     pub id: String,
-    /// `cleanup` or `health`.
+    /// `maintenance`, or `cleanup` or `health` from an older version.
     pub kind: String,
     /// Milliseconds since the epoch, for the list's date.
     pub at: f64,

@@ -10,22 +10,13 @@ pub use self::run::SearchError;
 pub(crate) use self::run::{Patience, run_one};
 use crate::App;
 use crate::jobs::Origin;
-use crate::release::list::huntable;
+use crate::release::HandleError;
 use crate::release::store::load_release;
-use crate::release::{HandleError, ListQuery};
 
 impl App {
-    /// "Hunt these": every release the library filter shows whose wanted tracks are missing and not hunted
-    /// yet. Each one is its own `handle`, so a release that changed meanwhile is decided on its new state.
-    /// Returns how many hunts started.
-    pub async fn hunt_matching(&self, query: ListQuery) -> Result<u32, HandleError> {
-        let ids = self.read(move |conn| huntable(conn, &query)).await?;
-        self.hunt_ids(ids).await
-    }
-
     /// "Hunt these": the releases the user ticked. Each is its own decision, so one that changed meanwhile is handled
-    /// on its new state rather than on the state it had when the list was drawn. Returns how many hunts started: a
-    /// release already hunted or fully filed is skipped, not an error.
+    /// on its new state rather than on the state it had when the list was drawn. Returns how many were accepted: a
+    /// release that is gone or fully filed is skipped, not an error.
     pub async fn hunt_ids(&self, ids: Vec<ReleaseId>) -> Result<u32, HandleError> {
         let mut started = 0;
         for id in ids {

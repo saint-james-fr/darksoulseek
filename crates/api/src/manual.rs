@@ -71,17 +71,6 @@ pub async fn search_discogs<D: Discogs, S, C>(
         .collect())
 }
 
-/// Keeps the picked release as an "Other" release and opens it. Returns its id.
-pub async fn keep_manual_release<D: Discogs, S, C>(
-    app: &Api<D, S, C>,
-    discogs_release: u32,
-) -> Result<u32, CommandError> {
-    let id = app
-        .keep_manual_release(&*app.discogs, DiscogsId(i64::from(discogs_release)))
-        .await?;
-    Ok(u32::try_from(id.0).unwrap_or(u32::MAX))
-}
-
 /// "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
 /// release, keeping the tracks already filed. Returns the release to open, which is the same row unless the pick is
 /// a release the library already holds.

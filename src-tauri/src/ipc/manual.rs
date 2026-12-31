@@ -58,16 +58,6 @@ pub(super) async fn search_discogs(
     dss_api::manual::search_discogs(&api, query, limit).await
 }
 
-/// Keeps the picked release as an "Other" release and opens it. Returns its id.
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-pub(super) async fn keep_manual_release(
-    api: State<'_, Api>,
-    discogs_release: u32,
-) -> Result<u32, CommandError> {
-    dss_api::manual::keep_manual_release(&api, discogs_release).await
-}
-
 /// "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
 /// release, keeping the tracks already filed. Returns the release to open, which is the same row unless the pick is
 /// a release the library already holds.
