@@ -244,6 +244,7 @@ describe("the refresh windows", () => {
   };
   const JOBS = '["jobs"]';
   const LISTS = '["releases","list"]';
+  const NEEDS_YOU = '["needs-you"]';
   const change = () => events.notice.emit({ kind: "release_changed", release: 1 });
 
   afterEach(() => {
@@ -265,7 +266,7 @@ describe("the refresh windows", () => {
       await change();
       await vi.advanceTimersByTimeAsync(elapsed === 2_000 ? 0 : 50);
     }
-    expect([count(JOBS), count(LISTS)]).toEqual([11, 3]);
+    expect([count(JOBS), count(LISTS), count(NEEDS_YOU)]).toEqual([11, 3, 3]);
   });
 
   it("the last notice of a burst is still refreshed, one window after the one before", async () => {

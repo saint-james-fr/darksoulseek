@@ -1,11 +1,15 @@
 import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { autoIdle, mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
 import { events, type AutoScopeDto, type ScheduleDto, type SettingsDto } from "@/shared/ipc";
 
 /** Edits made while an earlier one is still being saved: every edit reaches the store, and stays on screen. */
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const everyDay: ScheduleDto = {
   startMinute: 60,
@@ -67,6 +71,7 @@ const day = async (name: string) =>
 const isOn = async (name: string) => (await day(name)).getAttribute("aria-pressed") === "true";
 
 it("keeps a day toggled while the one before is still being saved", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const store = slowStore();
   await renderApp("/auto");
   await userEvent.click(await day("Mon"));
@@ -75,6 +80,9 @@ it("keeps a day toggled while the one before is still being saved", async () => 
   });
 
   await userEvent.click(await day("Tue"));
+  // Longer than an edit takes to settle: two saves on the wire at once could land in either order.
+  await vi.advanceTimersByTimeAsync(500);
+  expect(store.saveSchedule).toHaveBeenCalledTimes(1);
   await store.landNext();
   await store.landNext();
 
@@ -190,6 +198,7 @@ it("keeps both of two quick stage switches", async () => {
   const before = store.settings().preferences;
   await userEvent.click(await screen.findByLabelText(/nobody has hunted/));
   await userEvent.click(screen.getByLabelText(/Download the best source/));
+  expect(store.savePreferences).toHaveBeenCalledTimes(1);
   await store.landNext();
   await store.landNext();
 
