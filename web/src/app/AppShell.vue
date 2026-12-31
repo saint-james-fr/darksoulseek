@@ -354,7 +354,10 @@ onBeforeUnmount(() => {
       </div>
     </nav>
     <main class="content" tabindex="-1">
-      <RouterView />
+      <!-- One page per release: its open panes, answers and pending buttons must not act on the release opened next. -->
+      <RouterView v-slot="{ Component, route: shown }">
+        <component :is="Component" :key="shown.name === 'release' ? String(shown.params.id) : undefined" />
+      </RouterView>
     </main>
     <TransferDock />
     <CommandPalette :open="paletteOpen" @close="paletteOpen = false" />

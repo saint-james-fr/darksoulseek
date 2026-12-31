@@ -63,6 +63,7 @@ export type {
   TransferStateDto,
   UpdateCheckDto,
 } from "./bindings";
+export { confirmAction } from "./confirm";
 export { downloadTextFile, openInBrowser, pickFolder, pickSavePath } from "./native";
 export { inShell } from "./transport";
 

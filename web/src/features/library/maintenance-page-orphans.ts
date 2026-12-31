@@ -35,9 +35,11 @@ export const withOrphanScope = (state: OrphanInspectorState, scope: ScopeDto): O
   scope,
 });
 
+/** Typing another title is looking for another release: the one picked before must not be adopted for it. */
 export const withOrphanTitle = (state: OrphanInspectorState, title: string): OrphanInspectorState => ({
   ...state,
   title,
+  selected: null,
 });
 
 export const withOrphanDiscogs = (state: OrphanInspectorState, match: MatchDto): OrphanInspectorState => ({

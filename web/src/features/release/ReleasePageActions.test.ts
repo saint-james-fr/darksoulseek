@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
+import { answerQuestions } from "@/app/testing-confirm";
 import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
 import { events, openInBrowser, type ReleaseView } from "@/shared/ipc";
 
@@ -366,12 +367,13 @@ it("says why a pick that is already in the library was not kept here", async () 
 
 it("removes a release only after the user confirms, then returns to the list", async () => {
   const removeRelease = vi.fn(() => null);
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const { confirm, asked } = answerQuestions(false);
   try {
     mockApp({ getSettings: () => onboarded, getRelease: () => view, removeRelease });
     const { router } = await renderApp("/release/7");
 
     await clickMenuItem("Remove from the app");
+    await asked();
     expect(removeRelease).not.toHaveBeenCalled();
     expect(router.currentRoute.value.name).toBe("release");
 
@@ -398,12 +400,13 @@ const clickRowMenuItem = async (position: string, title: string, item: string) =
 
 it("deletes one filed row from the library after confirming", async () => {
   const deleteFiledTrack = vi.fn(() => null);
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const { confirm, asked } = answerQuestions(false);
   try {
     mockApp({ getSettings: () => onboarded, getRelease: () => view, deleteFiledTrack });
     await renderApp("/release/7");
 
     await clickRowMenuItem("A1", "Michael A Grammar", "Delete file from library");
+    await asked();
     expect(deleteFiledTrack).not.toHaveBeenCalled();
 
     confirm.mockReturnValue(true);
@@ -459,15 +462,17 @@ it("disables remove track while the position has a live transfer", async () => {
   expect(remove.getAttribute("title")).toBe("Cancel the download first");
 });
 
-it("shows the folder and the count in the global delete confirm", async () => {
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+it("shows the folder and the count in the global delete confirm, and a no deletes nothing", async () => {
+  const deleteReleaseFiles = vi.fn(() => 1);
+  const { confirm, asked } = answerQuestions(false);
   try {
-    mockApp({ getSettings: () => onboarded, getRelease: () => view });
+    mockApp({ getSettings: () => onboarded, getRelease: () => view, deleteReleaseFiles });
     await renderApp("/release/7");
 
     await clickMenuItem("Delete library files");
 
-    const copy = confirm.mock.calls[0]?.[0] ?? "";
+    const copy = await asked();
+    expect(deleteReleaseFiles).not.toHaveBeenCalled();
     expect(copy).toContain("Permanently delete 1 file");
     expect(copy).toContain("Folder: /Music/Broadcast - Tender Buttons");
     expect(copy).toContain("there is no undo");
@@ -488,11 +493,16 @@ it("hides delete file from library on a row with no file", async () => {
 
 it("removes a row from the release after confirming", async () => {
   const removeTrack = vi.fn(() => null);
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  const { confirm, asked } = answerQuestions(false);
   try {
     mockApp({ getSettings: () => onboarded, getRelease: () => view, removeTrack });
     await renderApp("/release/7");
 
+    await clickRowMenuItem("B1", "Interlude", "Remove track");
+    await asked();
+    expect(removeTrack).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
     await clickRowMenuItem("B1", "Interlude", "Remove track");
 
     await waitFor(() => {

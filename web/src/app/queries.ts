@@ -83,6 +83,16 @@ export const jobsQuery = queryOptions({
 });
 
 /**
+ * What the danger zone can stop. Its counts move with release state (`release_changed`) and its stages with the
+ * settings, and it is opened in an emergency: it never answers from an earlier visit alone.
+ */
+export const runningQuery = queryOptions({
+  queryKey: ["running"] as const,
+  queryFn: () => commands.getRunning(),
+  refetchOnMount: "always",
+});
+
+/**
  * The rail's library counts, and nothing else: one read with no filters and no rows (`limit: 0`), so the facets answer
  * "how many in the collection, how many on the wantlist" without a second command. Same key shape as a list, so a
  * release notice refreshes it with the list it sits beside.

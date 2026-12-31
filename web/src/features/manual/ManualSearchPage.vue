@@ -259,21 +259,27 @@ const download = async (suggestion: SuggestionDto, positions: string[] | null, a
   if (found === null || found.searchId === 0) {
     return;
   }
-  if (state.downloads[suggestion.rank]?.status === "starting") {
+  // The rows of this search: a new search starts a new set, whose ranks name other folders.
+  const downloads = state.downloads;
+  if (downloads[suggestion.rank]?.status === "starting") {
     return;
   }
-  state.downloads[suggestion.rank] = { status: "starting" };
+  downloads[suggestion.rank] = { status: "starting" };
   try {
     const release = anyway
       ? await commands.downloadSuggestionUnverified(found.searchId, suggestion.rank)
       : await commands.downloadSuggestion(found.searchId, suggestion.rank, positions);
-    state.downloads[suggestion.rank] = { status: "started", release };
+    downloads[suggestion.rank] = { status: "started", release };
     notify.success("Download started", {
       key: "manual-download",
       description: positions === null ? suggestion.name : `One track of ${suggestion.name}`,
     });
   } catch (failure) {
-    state.downloads[suggestion.rank] = { status: "failed", error: errorMessage(failure) };
+    downloads[suggestion.rank] = { status: "failed", error: errorMessage(failure) };
+    if (state.downloads !== downloads) {
+      // Its row is gone, so nothing else would say it.
+      notify.failure(`Could not download ${suggestion.name}`, failure, { key: "manual-download" });
+    }
   }
 };
 

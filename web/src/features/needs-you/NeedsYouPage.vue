@@ -5,7 +5,7 @@ import { useRouter } from "vue-router";
 
 import { needsYouQuery } from "@/app/queries";
 import type { BulkWords } from "@/shared/bulk-outcome";
-import { commands } from "@/shared/ipc";
+import { commands, confirmAction } from "@/shared/ipc";
 import { notify } from "@/shared/notify";
 import { compareReleaseRows, parseSortParam, sortOptionsForFields } from "@/shared/release-sort";
 import UiButton from "@/shared/ui/UiButton.vue";
@@ -157,14 +157,14 @@ const selection = useSelection(
 );
 const bulk = useBulkAction({ drop: selection.drop });
 
-const sendSelected = (command: Command) => {
+const sendSelected = async (command: Command) => {
   const picked = shown.value.filter((row) => selection.has(row.release));
   const releases = picked.length === 1 ? "1 release" : `${String(picked.length)} releases`;
   if (
     command === "skip" &&
-    !window.confirm(
+    !(await confirmAction(
       `Skip ${releases}? ${picked.length === 1 ? "Its" : "Their"} tracks will no longer be hunted.`,
-    )
+    ))
   ) {
     return;
   }

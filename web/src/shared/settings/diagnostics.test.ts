@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
 import { mockApp, renderApp, toastRegion } from "@/app/testing";
-import type { StatisticsView } from "@/shared/ipc";
+import type { ConnectionDto, StatisticsView } from "@/shared/ipc";
 
 const stats = (overrides: Partial<StatisticsView> = {}): StatisticsView => ({
   accounting: {
@@ -239,4 +239,28 @@ it("says nothing is running rather than showing zeroes", async () => {
 
   const live = await screen.findByRole("region", { name: "Right now" });
   expect(within(live).getByText("Nothing is running.")).toBeTruthy();
+});
+
+it.each([
+  { path: "/statistics", command: "getStatistics" },
+  { path: "/settings?section=connections", command: "getConnections" },
+  { path: "/settings?section=diagnostics", command: "getDiagnostics" },
+] as const)("reads $path again each time it is opened", async ({ path, command }) => {
+  const read = {
+    getStatistics: vi.fn((): StatisticsView => stats()),
+    getConnections: vi.fn((): ConnectionDto[] => []),
+    getDiagnostics: vi.fn(() => ({ ok: true, checks: [] })),
+  };
+  mockApp(read);
+  const { router } = await renderApp(path);
+  await waitFor(() => {
+    expect(read[command]).toHaveBeenCalledTimes(1);
+  });
+
+  await router.push("/transfers");
+  await router.push(path);
+
+  await waitFor(() => {
+    expect(read[command]).toHaveBeenCalledTimes(2);
+  });
 });
