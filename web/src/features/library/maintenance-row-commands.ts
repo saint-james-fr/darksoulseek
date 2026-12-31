@@ -1,9 +1,10 @@
 import { useMutation } from "@tanstack/vue-query";
 
 import { failureToast } from "@/shared/failure-toast";
-import { commands, errorMessage, type HealthRowDto } from "@/shared/ipc";
+import { commands, type HealthRowDto } from "@/shared/ipc";
 
 import { pathFileName } from "./maintenance-display";
+import { sendRow } from "./maintenance-page-batch";
 
 type MissingRow = { release: number; position: string; path: string; title: string };
 
@@ -25,9 +26,9 @@ export const useMaintenanceRowCommands = ({
     }));
 
   const rename = useMutation({
-    mutationFn: (row: HealthRowDto) => commands.renameTrack(row.release, row.position),
+    mutationFn: (row: HealthRowDto) => sendRow(row, (rows) => commands.renameTracks(rows)),
     ...fileRefusal<HealthRowDto>("rename", (file) => `rename ${file}`),
-    onSuccess: (_path, row) => {
+    onSuccess: (_result, row) => {
       completeAuditRow(row);
     },
   });
@@ -38,40 +39,18 @@ export const useMaintenanceRowCommands = ({
       completeAuditRow(row);
     },
   });
-  const clearRefusal = fileRefusal<HealthRowDto>("clear", (file) => `clear the reference to ${file}`);
   const clearStale = useMutation({
     mutationFn: (row: HealthRowDto) => commands.clearStaleFiled(row.release, row.position),
-    onMutate: clearRefusal.onMutate,
+    ...fileRefusal<HealthRowDto>("clear", (file) => `clear the reference to ${file}`),
     onSuccess: (_result, row) => {
       completeAuditRow(row);
     },
-    onError: (error, row, said) => {
-      const text = errorMessage(error);
-      // The reference is already gone, which is what was asked for.
-      if (
-        text.includes("not filed") ||
-        text.includes("no track at position") ||
-        text.includes("Unknown track")
-      ) {
-        completeAuditRow(row);
-        return;
-      }
-      clearRefusal.onError(error, row, said);
-    },
   });
-  const linkRefusal = fileRefusal<MissingRow>("link", (file) => `link ${file}`);
   const fileIt = useMutation({
-    mutationFn: (row: MissingRow) => commands.fileLocalFile(row.release, row.position, row.path),
-    onMutate: linkRefusal.onMutate,
+    mutationFn: (row: MissingRow) => sendRow(row, (rows) => commands.fileTracks(rows)),
+    ...fileRefusal<MissingRow>("link", (file) => `link ${file}`),
     onSuccess: (_result, row) => {
       completeMissingRow(row);
-    },
-    onError: (error, row, said) => {
-      if (errorMessage(error).includes("already filed")) {
-        completeMissingRow(row);
-        return;
-      }
-      linkRefusal.onError(error, row, said);
     },
   });
   const remove = useMutation({

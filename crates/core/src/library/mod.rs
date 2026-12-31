@@ -8,7 +8,6 @@ mod ffmpeg;
 mod filing;
 mod fs;
 pub(crate) mod guard;
-pub mod health_scan;
 pub mod identity;
 mod intact;
 mod local_file;
@@ -20,6 +19,7 @@ mod present;
 mod probe;
 pub mod report;
 mod rewrite;
+pub mod scan;
 mod space;
 mod tags;
 mod tags_writer;
@@ -28,6 +28,7 @@ pub mod tools;
 pub mod track_title;
 pub mod tracklist_check;
 mod unlink;
+mod workers;
 
 pub use disk_guard::{
     DiskSpaceReport, DiskSpaceShort, format_gb, read_disk_space, require_free_space,

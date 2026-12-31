@@ -465,11 +465,7 @@ it("warns when a folder's files share a track number and were numbered by file o
 
 it("lets the user take a folder anyway after a length refusal", async () => {
   const downloadSuggestion = vi.fn(() =>
-    Promise.reject(
-      new Error(
-        'cannot download: the file for track "1" is not a confident match (the length is more than 5 s off)',
-      ),
-    ),
+    Promise.reject(Object.assign(new Error("the length is more than 5 s off"), { code: "unverified" })),
   );
   const downloadSuggestionUnverified = vi.fn(() => 7);
   mockApp({
@@ -495,7 +491,8 @@ it("lets the user take a folder anyway after a length refusal", async () => {
 it("does not offer to overrule a refusal that has no file to take", async () => {
   mockApp({
     lookupSoulseek: () => lookup({ suggestions: [suggestion({ name: "Waves I" })] }),
-    downloadSuggestion: () => Promise.reject(new Error('cannot download: no source folder holds track "2"')),
+    downloadSuggestion: () =>
+      Promise.reject(Object.assign(new Error('no source folder holds track "2"'), { code: "invalid" })),
   });
   await renderApp("/search");
   await search();
@@ -575,7 +572,7 @@ it("does not mark another search's folder as started when a download answers lat
 it("says which folder was refused when its search is gone, and offers nothing on the new one", async () => {
   const first = deferred<number>();
   const refused = first.promise.then(() => {
-    throw new Error('cannot download: the file for track "1" is not a confident match (length)');
+    throw Object.assign(new Error("the length is more than 5 s off"), { code: "unverified" });
   });
   const results = await downloadThenSearchAgain(refused);
 

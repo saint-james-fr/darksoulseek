@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 
 import { mockApp, onboarded, renderApp } from "@/app/testing";
+import type { BatchResultDto, BatchRowDto } from "@/shared/ipc";
 
 /** One finding in each lane, all in release 1. */
 export const health = () => ({
@@ -80,6 +81,13 @@ export const maintenance = () => ({
   reportPath: "/data/maintenance.md",
   jsonPath: "/data/maintenance.json",
   canceled: false,
+});
+
+/** Answers a rename or a link of every row it is sent. */
+export const allDone = ({ rows }: { rows: BatchRowDto[] }): BatchResultDto => ({
+  done: rows,
+  failed: [],
+  logError: null,
 });
 
 export const openLane = async (name: string | RegExp) => {

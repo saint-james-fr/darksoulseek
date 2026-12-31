@@ -120,7 +120,7 @@ impl Shelf {
         )
     }
 
-    fn delete_listed(&self, path: &Path, kept: &Path) -> Result<(), LocalFileError> {
+    fn delete_listed(&self, path: &Path, kept: &Path) -> Result<bool, LocalFileError> {
         let candidate = CopyCandidate {
             path: path.to_path_buf(),
             kept: kept.to_path_buf(),
@@ -437,6 +437,8 @@ fn a_stale_filing_is_cleared_only_when_the_file_is_gone_or_unreadable() {
     assert_eq!(shelf.filed_at("A1"), None);
     assert_eq!(shelf.filed_at("A2"), None);
     assert!(second.exists(), "clearing never deletes");
+    clear(&shelf, "A1").expect("a reference that is gone already is cleared");
+    clear(&shelf, "Z9").expect("and so is the one of a track that left the release");
 }
 
 // --- filing a file that is already there, tags ---
@@ -457,7 +459,14 @@ fn a_file_on_disk_is_filed_once() {
     let before = fs::read(&path).expect("read");
 
     assert!(matches!(file("B1"), Err(LocalFileError::FileInUse(position)) if position == at("A1")));
-    assert!(matches!(file("A1"), Err(LocalFileError::AlreadyFiled(_))));
+    file("A1").expect("the track already has this file");
+    let other = shelf.on_disk("A1 Intro Blue (1).flac", 5);
+    let taken = shelf.world.block_on(shelf.world.app().file_local_file(
+        shelf.release,
+        at("A1"),
+        other,
+    ));
+    assert!(matches!(taken, Err(LocalFileError::AlreadyFiled(_))));
     assert_eq!(shelf.filed_at("A1"), Some(path.clone()));
     assert_eq!(shelf.filed_at("B1"), None);
     assert_eq!(
@@ -540,6 +549,42 @@ fn a_rename_moves_the_file_tells_the_store_and_is_logged() {
 }
 
 #[test]
+fn a_rename_cut_short_leaves_the_store_on_a_file_that_is_there() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+    shelf.filed("A1", "01 wrong.flac", 5);
+    let new = shelf.album.join("Paper Girl.flac");
+
+    // The app dies as soon as the new name is on the disk.
+    shelf.world.block_on(async {
+        let app = shelf.world.app();
+        let on_disk = async {
+            while !new.exists() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            biased;
+            () = on_disk => {}
+            _ = app.rename_filed_track(shelf.release, at("A1"), &shelf.log) => {}
+        }
+    });
+
+    let filed = shelf.filed_at("A1").expect("still filed");
+    assert!(filed.is_file(), "the store points at {}", filed.display());
+}
+
+#[test]
+fn a_rename_that_was_cut_short_is_finished_by_the_next_one() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+    let old = shelf.filed("A1", "01 wrong.flac", 5);
+    let new = shelf.album.join("Paper Girl.flac");
+    fs::hard_link(&old, &new).expect("both names, as a killed rename leaves them");
+
+    assert_eq!(shelf.rename("A1").expect("renamed"), new);
+    assert_eq!(shelf.names(), ["Paper Girl.flac"]);
+}
+
+#[test]
 fn a_rename_never_takes_a_name_that_is_in_use() {
     let mut shelf = Shelf::new(&[("A1", "Paper Girl"), ("B1", "Paper Girl")]);
     let first = shelf.filed("A1", "Paper Girl.flac", 5);
@@ -614,6 +659,46 @@ fn a_scan_knows_a_filed_file_however_its_name_is_encoded() {
         shelf.delete_untracked(&on_disk),
         Err(LocalFileError::Referenced)
     ));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_scan_removes_what_a_killed_rewrite_left_in_the_library() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl"), ("A2", "Microscopic")]);
+    shelf.filed("A1", "Paper Girl.flac", 5);
+    let elsewhere = shelf.log.with_file_name("elsewhere").join("B-side.flac");
+    song(&elsewhere, 5);
+    file_on(&mut shelf.world, shelf.release, "A2", &elsewhere);
+    let mut ended = Command::new("/bin/sh")
+        .args(["-c", "exit 0"])
+        .spawn()
+        .expect("a process");
+    ended.wait().expect("it ends");
+    let leftover = format!(".dss-{}-0.flac", ended.id());
+    fs::write(shelf.album.join(&leftover), b"half a song").expect("inside");
+    fs::write(elsewhere.with_file_name(&leftover), b"half a song").expect("outside");
+    let scan = |shelf: &Shelf| {
+        let app = shelf.world.app();
+        shelf
+            .world
+            .block_on(app.scan_library(None, || false, |_, _, _| {}))
+            .expect("the library is there")
+            .expect("nobody stopped it");
+    };
+
+    // The files carry the computer's time, whatever the world's clock says: far enough for both.
+    scan(&shelf);
+    assert!(shelf.album.join(&leftover).exists(), "it may be in use");
+    shelf
+        .world
+        .advance(std::time::Duration::from_hours(24 * 365 * 100));
+    scan(&shelf);
+
+    assert_eq!(shelf.names(), ["Paper Girl.flac"]);
+    assert!(
+        elsewhere.with_file_name(&leftover).exists(),
+        "nothing outside the library is touched"
+    );
 }
 
 // --- moving the library ---
@@ -723,7 +808,7 @@ fn a_folder_no_track_is_filed_in_is_an_orphan() {
         )
         .expect("the filed tracks");
 
-    let orphans = dss_core::library::tools::orphan_folders(&library, &tracks);
+    let orphans = dss_core::library::tools::orphan_folders(&library, &tracks, &|| false);
 
     assert_eq!(orphans.len(), 1);
     assert_eq!(orphans[0].paths, [stray]);

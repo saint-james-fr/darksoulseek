@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { errorMessage } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiDensityControl from "@/shared/ui/UiDensityControl.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
@@ -46,7 +47,7 @@ const density = useDensity();
       icon="alert"
       role="alert"
       title="The scan could not run"
-      :body="page.errorMessage(page.maintenance.error.value)"
+      :body="errorMessage(page.maintenance.error.value)"
     />
     <template v-else>
       <div
@@ -114,10 +115,6 @@ const density = useDensity();
           :lane="page.resolvedLane.value"
           :page="page"
           :density="density"
-          @rename-all="page.startRename"
-          @file-all="page.startFileAll"
-          @apply-bulk="page.applyBulk"
-          @confirm-delete="page.confirmDelete"
         />
 
         <UiSelectionBar :count="page.selection.size.value" @clear="page.selection.clear()">

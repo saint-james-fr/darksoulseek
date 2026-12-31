@@ -2,7 +2,7 @@
 
 use dss_api::tools::MaintenanceApplyOptions;
 use dss_api::tools::{
-    BatchResultDto, BatchRowDto, EnrichReportDto, MaintenanceDto,
+    BatchResultDto, BatchRowDto, MaintenanceAppliedDto, MaintenanceDto,
     MaintenanceProgress as ProgressPayload, TracklistCheckDto,
 };
 use serde::Serialize;
@@ -71,7 +71,7 @@ pub(super) async fn apply_library_maintenance(
     handle: AppHandle,
     json_path: String,
     options: MaintenanceApplyOptions,
-) -> Result<EnrichReportDto, CommandError> {
+) -> Result<MaintenanceAppliedDto, CommandError> {
     dss_api::tools::apply_library_maintenance(&api, json_path, options, move |progress| {
         let event = MaintenanceProgress::from(progress);
         if let Err(failure) = event.emit(&handle) {
@@ -79,17 +79,6 @@ pub(super) async fn apply_library_maintenance(
         }
     })
     .await
-}
-
-/// Renames a filed track's file to its title and repoints the store.
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-pub(super) async fn rename_track(
-    api: State<'_, Api>,
-    release: u32,
-    position: String,
-) -> Result<String, CommandError> {
-    dss_api::tools::rename_track(&api, release, position).await
 }
 
 /// Renames the files behind `rows`, one at a time, and reports every result.
@@ -236,18 +225,6 @@ pub(super) async fn refresh_tracklist(
     release: u32,
 ) -> Result<(), CommandError> {
     dss_api::tools::refresh_tracklist(&api, release).await
-}
-
-/// Files a file the folder already holds into the missing track its name points at.
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-pub(super) async fn file_local_file(
-    api: State<'_, Api>,
-    release: u32,
-    position: String,
-    path: String,
-) -> Result<(), CommandError> {
-    dss_api::tools::file_local_file(&api, release, position, path).await
 }
 
 /// Stops the running cleanup pass at its next file or folder. It writes nothing and its command reports

@@ -1,6 +1,7 @@
 //! How core errors read to a client. One mapping for both transports: the Tauri wrapper and the HTTP route return
 //! the same `{ code, message }`, so a page's error handling does not depend on how it reached the app.
 
+use domain::{DownloadBlocked, Rejected};
 use dss_core::manual::ManualError;
 use dss_core::release::HandleError;
 use dss_core::settings::SettingsError;
@@ -27,9 +28,7 @@ impl From<ManualError> for CommandError {
                 message: error.to_string(),
             },
             ManualError::Store(error) => Self::from(error),
-            ManualError::Release(error) => Self::Internal {
-                message: error.to_string(),
-            },
+            ManualError::Release(error) => Self::from(error),
             ManualError::Tags(message) => Self::Internal { message },
         }
     }
@@ -39,6 +38,9 @@ impl From<HandleError> for CommandError {
     fn from(error: HandleError) -> Self {
         let message = error.to_string();
         match error {
+            HandleError::Rejected(Rejected::NothingToDownload(
+                DownloadBlocked::UnverifiedFile { .. },
+            )) => Self::Unverified { message },
             HandleError::Rejected(_) | HandleError::UnknownRelease(_) => Self::Invalid { message },
             HandleError::Store(_) => Self::Internal { message },
         }
@@ -74,7 +76,7 @@ impl From<SettingsError> for CommandError {
 
 #[cfg(test)]
 mod tests {
-    use domain::{Position, Rejected, ReleaseId};
+    use domain::{MatchProblem, Position, ReleaseId};
 
     use super::*;
 
@@ -95,5 +97,22 @@ mod tests {
             };
             assert_eq!(message, expected);
         }
+    }
+
+    #[test]
+    fn only_a_file_the_matcher_doubts_can_be_taken_anyway() {
+        let refused = |blocked| {
+            let error = HandleError::Rejected(Rejected::NothingToDownload(blocked));
+            CommandError::from(ManualError::Release(error))
+        };
+        let position = Position("1".into());
+
+        let doubted = refused(DownloadBlocked::UnverifiedFile {
+            position: position.clone(),
+            problem: MatchProblem::Length,
+        });
+        assert!(matches!(doubted, CommandError::Unverified { .. }));
+        let absent = refused(DownloadBlocked::NoFileForTrack(position));
+        assert!(matches!(absent, CommandError::Invalid { .. }));
     }
 }

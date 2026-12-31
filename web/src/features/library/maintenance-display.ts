@@ -1,7 +1,6 @@
 /** User-facing paths and report labels — never dump absolute data-dir paths in the UI. */
 
 import type { HealthRowDto } from "@/shared/ipc";
-import type { PillTone } from "@/shared/ui/UiPill.vue";
 
 export const pathFileName = (path: string): string => path.split(/[/\\]/).pop() ?? path;
 
@@ -25,31 +24,13 @@ export const retagPlanLine = (count: number): string =>
       ? "Retag 1 file to match the catalog."
       : `Retag up to ${String(count)} files to match the catalog.`;
 
-export const maintenanceClassLabel = (cls: string): string =>
-  cls.replaceAll("_", " ").replace(/^\w/, (letter) => letter.toUpperCase());
-
-export const maintenanceClassTone = (cls: string): PillTone => {
-  switch (cls) {
-    case "name_wrong":
-    case "tag_wrong":
-    case "no_title_tag":
-    case "title_wrong":
-      return "bad";
-    default:
-      return "warn";
-  }
-};
-
 export const maintenanceRowIsName = (row: HealthRowDto) => row.class === "name_wrong";
 export const maintenanceRowIsTag = (row: HealthRowDto) =>
   row.class === "tag_wrong" || row.class === "no_title_tag";
 
-export const maintenanceAuditPresentation = (
-  row: HealthRowDto,
-  libraryRoot: string | undefined,
-): { meta: string } => {
-  const filePath = pathInLibrary(row.path, libraryRoot);
-  const issue = maintenanceClassLabel(row.class);
+/** An audit row's second line. `path` is the file as the page shows it. */
+export const maintenanceAuditMeta = (row: HealthRowDto, path: string): string => {
+  const issue = row.class.replaceAll("_", " ").replace(/^\w/, (letter) => letter.toUpperCase());
   const parts = [`${row.position} · ${row.stored}`, issue];
   if (row.class === "name_wrong") {
     parts.push(row.file);
@@ -57,9 +38,9 @@ export const maintenanceAuditPresentation = (
     const tagLine = row.tagTitle !== null && row.tagTitle !== "" ? `Tag: ${row.tagTitle}` : "No title tag";
     parts.push(tagLine);
   } else if (row.class === "missing_file" || row.class === "unreadable") {
-    parts.push(filePath);
+    parts.push(path);
   }
-  return { meta: parts.join(" · ") };
+  return parts.join(" · ");
 };
 
 /** Relative to the library root when possible; otherwise just the file name. */
