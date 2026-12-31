@@ -33,13 +33,15 @@ struct TrackSeed {
 }
 
 fn transfer_state(seed: u8) -> TransferState {
-    match seed % 5 {
+    match seed % 7 {
         0 => TransferState::Requested,
         1 => TransferState::QueuedAtPeer {
             since: Timestamp(0),
         },
         2 => TransferState::InProgress { bytes: 1 },
         3 => TransferState::Completed,
+        4 => TransferState::Failed(FailureReason::EngineUnreachable),
+        5 => TransferState::Failed(FailureReason::LibraryWrite),
         _ => TransferState::Failed(FailureReason::Stalled),
     }
 }
