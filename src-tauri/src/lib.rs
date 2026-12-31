@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
 use dss_core::clock::{Clock, SystemClock};
-use dss_core::store::{Readers, Writer, open};
+use dss_core::store::Readers;
 use dss_core::{App, Executor, Notice as CoreNotice};
 use dss_runtime::{LOG_FILE, Paths};
 use tauri::async_runtime::JoinHandle;
@@ -147,7 +147,11 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
     let db_path = paths.db();
     info!(db = %db_path.display(), "opening store");
 
-    let (writer, _thread) = Writer::spawn(open(&db_path)?).context("starting the store writer")?;
+    let (writer, backup) =
+        dss_runtime::backup::open_store(&db_path).context("opening the store")?;
+    if let Some(folder) = backup {
+        info!(folder = %folder.display(), "backed the store up before migrating");
+    }
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let app = App::new(writer, Arc::clone(&clock), mode::secrets(&data_dir))
         .with_readers(Readers::new(&db_path));
@@ -209,9 +213,14 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
             Arc::clone(&engine),
             cancel.clone(),
         )),
-        Box::pin(dss_runtime::run_auto(app, cancel.clone())),
+        Box::pin(dss_runtime::run_auto(app, cancel)),
     ];
-    let supervisor = tauri::async_runtime::spawn(dss_runtime::supervise(tasks));
+    // Nothing restarts a desktop app that quits, so a dead task is logged and the rest keeps running.
+    let supervisor = tauri::async_runtime::spawn(dss_runtime::supervise(
+        tasks,
+        lifecycle.cancel.clone(),
+        CancellationToken::new(),
+    ));
     *lifecycle
         .tasks
         .lock()

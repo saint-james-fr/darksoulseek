@@ -89,19 +89,34 @@ loopback-only, so a deployment on the LAN needs a proxy (Traefik, Caddy, nginx) 
 
 ## Backups
 
-The backup set is `./config`. A snapshot is one folder holding the database plus the two files a restore needs:
+The backup set is `./config`. A snapshot is one folder holding the database, the secrets and the account:
 
 ```sh
 docker exec darksoulseek darksoulseekd backup --data-dir /data
-# → /data/backups/backup-<seconds>/{app.db,secrets.json,daemon.json}
+# → /data/backups/backup-<seconds>/{app.db,secrets.json,password}
 ```
 
 `SQLite`'s own `VACUUM INTO` reads a consistent copy while the daemon writes, so a timer needs no downtime. The
 daemon also takes one automatically when the store's schema is older than the binary — the one upgrade step pulling
 an older image cannot undo.
 
-**Restore:** stop the container, replace `config/app.db` (and `secrets.json`) from the snapshot, start it. A newer
-schema refuses to open under an older binary rather than corrupting it.
+**Restore:** stop the daemon, put the snapshot back with the image's own command, start it again. `docker compose run`
+uses the service's folders and user, so the snapshot's path is the one inside the container:
+
+```sh
+docker compose stop darksoulseek
+docker compose run --rm darksoulseek restore /data/backups/<snapshot> --data-dir /data
+docker compose up -d darksoulseek
+```
+
+On the managed deployment the service is called `soulseekd`: run the same three commands with that name, from
+`~/soulseekd` on the target, and stop `soulseekd-update.timer` first (`sudo systemctl stop soulseekd-update.timer`) so it
+does not start the daemon half way.
+
+Do not copy `app.db` by hand. SQLite keeps recent writes in `app.db-wal` beside it, and a journal left next to another
+database damages it or brings back what you wanted to undo. `restore` checks the snapshot first, refuses to run while a
+daemon uses the folder, and keeps everything it replaces in `/data/backups/replaced-<seconds>/`, which you can restore
+the same way. A snapshot taken by an older release has no `password` file: the account already there is kept.
 
 ## Upgrades and rollback
 
@@ -109,7 +124,11 @@ schema refuses to open under an older binary rather than corrupting it.
 docker compose pull && docker compose up -d
 ```
 
-Migrations run at open, after the automatic pre-migration backup. Rollback is the previous tag plus the snapshot.
+Migrations run at open, after the automatic pre-migration backup. A newer schema refuses to open under an older binary
+rather than corrupting it, so going back takes both steps, in this order:
+
+1. Restore `/data/backups/pre-migration-v<n>-<seconds>` as above, with the image you have now, but do not start it.
+2. Set `image:` (or `SOULSEEK_IMAGE`) to the previous version, then `docker compose up -d`.
 
 ## Logs
 
@@ -125,6 +144,8 @@ docker exec darksoulseek darksoulseekd doctor --data-dir /data    # integrity ch
 docker exec darksoulseek darksoulseekd health --data-dir /data    # is it answering; the healthcheck's own command
 docker exec darksoulseek darksoulseekd backup --data-dir /data    # a snapshot now
 ```
+
+`restore` is the one command that needs the daemon stopped: see [Backups](#backups).
 
 ## When it does not work
 

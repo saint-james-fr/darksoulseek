@@ -3,6 +3,7 @@
 //! This crate exists so the desktop app and the daemon share one composition: the same paths, the same job runner,
 //! the same notice bridge. Nothing here knows about Tauri, and nothing here opens a window.
 
+pub mod backup;
 pub mod loops;
 pub mod notices;
 pub mod paths;

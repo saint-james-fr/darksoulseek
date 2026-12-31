@@ -9,17 +9,16 @@ use dss_core::clock::{Clock, SystemClock};
 use dss_core::collection::HttpDiscogs;
 use dss_core::engine::{EngineSlskd, Host, HttpConnect, run_engine};
 use dss_core::secrets::SecretStore;
-use dss_core::store::{Readers, Writer, open};
+use dss_core::store::Readers;
 use dss_core::{App, Executor};
 use dss_runtime::secrets::FileSecrets;
-use dss_runtime::{Paths, Posture};
+use dss_runtime::{Paths, Posture, backup};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use crate::args;
 use crate::auth::Auth;
-use crate::backup;
 use crate::events::{self, BroadcastSink};
 use crate::http::{self, Ctx, DaemonApi};
 use crate::port::CheckedPort;
@@ -33,6 +32,8 @@ pub(crate) fn run(config: args::Serve) -> anyhow::Result<()> {
 }
 
 async fn serve(config: args::Serve) -> anyhow::Result<()> {
+    // Before anything is written: a refused address must not migrate the store on its way out.
+    check_bind(config.bind, config.insecure).map_err(|reason| anyhow::anyhow!(reason))?;
     // Held until the process exits: the folder belongs to this daemon while it runs, and to nobody after.
     let _owner = dss_runtime::posture::claim(&config.data_dir, Posture::Daemon)
         .context("claiming the data folder")?;
@@ -47,13 +48,11 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         }
     }
     let paths = Paths::daemon(&config.data_dir);
-    if let Some(folder) = backup::before_migration(&paths.db(), &paths.data_dir().join("backups"))
-        .context("backing up before migrating")?
-    {
+    let (writer, backup) = backup::open_store(&paths.db()).context("opening the store")?;
+    if let Some(folder) = backup {
         info!(folder = %folder.display(), "backed the store up before migrating");
     }
-    let (writer, _thread) = Writer::spawn(open(&paths.db()).context("opening the store")?)
-        .context("starting the store writer")?;
+    let store = writer.clone();
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let secrets: Arc<dyn SecretStore> = Arc::new(FileSecrets::new(paths.data_dir()));
     let app = App::new(writer, Arc::clone(&clock), secrets).with_readers(Readers::new(&paths.db()));
@@ -90,15 +89,18 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         port: Arc::new(CheckedPort::new()),
     };
     let notices = events::channel();
-    let router = http::router(Ctx::new(
+    let ctx = Ctx::new(
         api,
         Arc::new(auth),
         notices.clone(),
         config.assets.clone(),
         config.trusted_proxies.clone(),
-    ));
+    );
+    let commands = ctx.commands.clone();
+    let router = http::router(ctx);
 
     let cancel = CancellationToken::new();
+    let died = CancellationToken::new();
     // The daemon never spawns a sidecar: the engine is the box's own slskd, chosen in Settings. External mode
     // ignores the host, and the supervisor still watches the engine it names.
     let host = Host {
@@ -132,16 +134,16 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
             Arc::clone(&engine),
             cancel.clone(),
         )),
-        Box::pin(dss_runtime::run_auto(app, cancel.clone())),
+        Box::pin(dss_runtime::run_auto(app.clone(), cancel.clone())),
     ];
-    let supervisor = tokio::spawn(dss_runtime::supervise(tasks));
+    let supervisor = tokio::spawn(dss_runtime::supervise(tasks, cancel.clone(), died.clone()));
 
-    check_bind(config.bind, config.insecure).map_err(|reason| anyhow::anyhow!(reason))?;
     let listener = TcpListener::bind(config.bind)
         .await
         .with_context(|| format!("binding {}", config.bind))?;
-    write_state(&paths, config.bind)?;
-    info!(bind = %config.bind, "serving");
+    let bind = listener.local_addr().context("reading the bound address")?;
+    write_state(&paths, bind)?;
+    info!(%bind, "serving");
 
     // Peer addresses are needed so a forwarded scheme is believed only from the networks asked for.
     let server = axum::serve(
@@ -161,23 +163,34 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
             result.context("serving")?;
         }
         () = shutdown_signal() => info!("signal received, stopping"),
+        () = died.cancelled() => error!("a background task stopped by itself; stopping with it"),
     }
     cancel.cancel();
+    // A library pass stops at its next file, then writes its records like one the user stopped.
+    app.cancel_cleanup();
+    commands.close();
     // A browser holding the SSE stream never closes it by itself, and axum's graceful shutdown waits for every open
     // connection: without a bound, a restart with a tab open would hang forever. Close what is there, then stop.
-    if !served {
-        if let Ok(result) = tokio::time::timeout(SHUTDOWN_GRACE, &mut server).await {
-            result.context("serving")?;
-        } else {
-            warn!("stopping with connections still open");
+    let stopped = tokio::time::timeout(SHUTDOWN_GRACE, async {
+        let connections = async { if served { Ok(()) } else { server.await } };
+        tokio::join!(connections, supervisor, commands.wait())
+    })
+    .await;
+    match stopped {
+        Ok((connections, supervisor, ())) => {
+            connections.context("serving")?;
+            supervisor.context("stopping the background tasks")?;
         }
+        Err(_elapsed) => warn!("stopping with connections or tasks still open"),
     }
-    if tokio::time::timeout(SHUTDOWN_GRACE, supervisor)
-        .await
-        .is_err()
-    {
-        warn!("a background task did not stop in time");
+    if let Err(failure) = store.checkpoint().await {
+        warn!(%failure, "could not fold the write-ahead log into the store");
     }
+    // Non-zero, so the container's restart policy brings back a daemon that works.
+    anyhow::ensure!(
+        !died.is_cancelled(),
+        "a background task stopped by itself; the log says which and why"
+    );
     Ok(())
 }
 
