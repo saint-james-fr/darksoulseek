@@ -18,12 +18,6 @@ pub enum AttemptKind {
 }
 
 impl AttemptKind {
-    /// The kind of a stored entry. Public so the compaction job can group rows without duplicating this table.
-    #[must_use]
-    pub const fn of_public(entry: &History) -> Self {
-        Self::of(entry)
-    }
-
     const fn of(entry: &History) -> Self {
         match entry {
             History::Searched { .. }
@@ -56,9 +50,9 @@ impl AttemptKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
     pub kind: AttemptKind,
-    /// The first entry of the run, so the summary keeps where the run started.
+    /// The run's newest entry.
     pub at: Timestamp,
-    /// How many entries it stands for.
+    /// How many consecutive entries it stands for.
     pub count: u32,
     /// The most useful single line: the last attempt's own words, so "which query" or "which peer" survives.
     pub line: String,
@@ -133,8 +127,6 @@ fn start(at: Timestamp, entry: &History, kind: AttemptKind) -> Summary {
 
 const fn compacted(summary: Summary) -> TimelineRow {
     TimelineRow::Compacted {
-        // The run is newest-first, so its first entry (`summary.at` when started) is its oldest; the latest one is
-        // what the stored count reached last. Callers read `latest_at` for the heading.
         latest_at: summary.at,
         summary,
     }

@@ -124,6 +124,7 @@ pub struct Candidate {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryEntry {
+    pub(super) id: i64,
     pub at: Timestamp,
     pub entry: History,
 }
@@ -420,18 +421,19 @@ fn activity_from_sql(value: Option<i64>) -> Result<SearchActivity, StoreError> {
 /// The release timeline (S6), oldest first.
 pub fn history(conn: &Connection, id: ReleaseId) -> Result<Vec<HistoryEntry>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT at, entry FROM release_history WHERE release_id = ?1 ORDER BY at, id",
+        "SELECT id, at, entry FROM release_history WHERE release_id = ?1 ORDER BY at, id",
     )?;
     let mut rows = statement.query([id.0])?;
     let mut entries = Vec::new();
     while let Some(row) = rows.next()? {
-        let entry: String = row.get(1)?;
+        let entry: String = row.get(2)?;
         let decoded = serde_json::from_str(&entry).map_err(|error| StoreError::Corrupt {
             column: "release_history.entry",
             value: format!("{entry} ({error})"),
         })?;
         entries.push(HistoryEntry {
-            at: Timestamp(row.get(0)?),
+            id: row.get(0)?,
+            at: Timestamp(row.get(1)?),
             entry: decoded,
         });
     }
