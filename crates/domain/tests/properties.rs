@@ -10,10 +10,10 @@ use std::time::Duration;
 use std::collections::HashSet;
 
 use domain::{
-    Catalog, Context, DiscogsId, FailureReason, FetchedRelease, FetchedTrack, FileId,
-    FinishedSearch, FoundBy, Input, JobPayload, ListedRelease, MAX_SOURCES, Position, Release,
-    ReleaseBuilder, ReleaseId, Scope, SearchTarget, Source, SourceFile, Timestamp, TrackOutcome,
-    TransferState, decide,
+    Catalog, Context, Decision, DiscogsId, FailureReason, FetchedRelease, FetchedTrack, FileId,
+    FinishedSearch, FoundBy, Input, JobPayload, ListedRelease, MAX_SOURCES, PickedFolder, Position,
+    Release, ReleaseBuilder, ReleaseId, Scope, SearchTarget, Source, SourceFile, Taking, Timestamp,
+    Track, TransferState, Withdraw, decide,
 };
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseError;
@@ -32,14 +32,14 @@ struct TrackSeed {
     transfer: Option<u8>,
 }
 
-fn transfer_state(seed: u8, filed: bool) -> TransferState {
-    match (seed % 5, filed) {
-        (0, false) => TransferState::Requested,
-        (1, false) => TransferState::QueuedAtPeer {
+fn transfer_state(seed: u8) -> TransferState {
+    match seed % 5 {
+        0 => TransferState::Requested,
+        1 => TransferState::QueuedAtPeer {
             since: Timestamp(0),
         },
-        (2, false) => TransferState::InProgress { bytes: 1 },
-        (3, _) | (_, true) => TransferState::Completed,
+        2 => TransferState::InProgress { bytes: 1 },
+        3 => TransferState::Completed,
         _ => TransferState::Failed(FailureReason::Stalled),
     }
 }
@@ -74,13 +74,12 @@ fn release_strategy() -> impl Strategy<Value = Release> {
                 if seed.filed {
                     builder = builder.filed(&pos, FileId(i64::try_from(index).unwrap_or_default()));
                 }
-                if let Some(state) = seed.transfer {
-                    builder = builder.transfer(
-                        &format!("t{index}"),
-                        &pos,
-                        "peer",
-                        transfer_state(state, seed.filed),
-                    );
+                // Nothing is under way for a filed track, and nothing active for one the user does not want.
+                if let Some(state) = seed.transfer.map(transfer_state)
+                    && !seed.filed
+                    && (seed.wanted || !state.is_active())
+                {
+                    builder = builder.transfer(&format!("1:{pos}"), &pos, "peer", state);
                 }
             }
             if hunting {
@@ -112,20 +111,48 @@ fn listed(scope: Scope, renamed: bool) -> Input {
     }))
 }
 
-fn fetched(positions: impl IntoIterator<Item = String>) -> Input {
-    Input::ReleaseFetched(Box::new(FetchedRelease {
+/// Tracks named after their index, so the same song keeps its title whatever its position is called.
+fn songs(positions: impl IntoIterator<Item = (usize, String)>) -> FetchedRelease {
+    FetchedRelease {
         discogs: DiscogsId(42),
         master_id: None,
         catalog: catalog(false),
         tracks: positions
             .into_iter()
-            .map(|position| FetchedTrack {
-                title: format!("Track {position}"),
+            .map(|(index, position)| FetchedTrack {
+                title: format!("Track {}", self::position(index)),
                 position: Position(position),
                 duration: Some(Duration::from_mins(3)),
             })
             .collect(),
-    }))
+    }
+}
+
+fn fetched(positions: impl IntoIterator<Item = String>) -> Input {
+    Input::ReleaseFetched(Box::new(songs(positions.into_iter().enumerate())))
+}
+
+/// A tracklist with some of the songs, under the usual positions or another pressing's.
+fn pressing_strategy() -> impl Strategy<Value = FetchedRelease> {
+    (
+        prop::collection::vec(any::<bool>(), POSITIONS),
+        any::<bool>(),
+    )
+        .prop_map(|(keep, vinyl)| {
+            songs(
+                keep.into_iter()
+                    .enumerate()
+                    .filter(|(_, kept)| *kept)
+                    .map(|(index, _)| {
+                        let position = if vinyl {
+                            format!("V{index}")
+                        } else {
+                            position(index)
+                        };
+                        (index, position)
+                    }),
+            )
+        })
 }
 
 /// Discogs tracklists with headings or index tracks: repeated or blank positions.
@@ -202,17 +229,153 @@ fn search_strategy() -> impl Strategy<Value = Input> {
         })
 }
 
-fn input_strategy() -> impl Strategy<Value = Input> {
+/// One step of a sequence. Some name a transfer or a track by its place among those the step meets, since which there
+/// are depends on what came before.
+#[derive(Debug, Clone)]
+enum Step {
+    Input(Input),
+    Transfer(usize, TransferState),
+    Filed(usize),
+    /// The search for a missing track found nothing: that is what makes the track wait.
+    Missed(usize),
+    /// The wait of a track ended.
+    Due(usize),
+}
+
+impl Step {
+    fn input(self, release: &Release, step: i64, now: Timestamp) -> Option<Input> {
+        let transfer = |index: usize| {
+            let count = release.transfers.len();
+            (count > 0).then(|| release.transfers[index % count].clone())
+        };
+        match self {
+            Self::Input(input) => Some(input),
+            Self::Transfer(index, state) => transfer(index).map(|row| Input::TransferObserved {
+                transfer: row.id,
+                state,
+            }),
+            Self::Filed(index) => transfer(index)
+                .filter(|row| row.state == TransferState::Completed)
+                .map(|row| Input::TrackFiled {
+                    transfer: row.id,
+                    file: FileId(1_000 + step),
+                    album_folder: "/library/Album".into(),
+                    path: format!("/library/Album/{step}.flac"),
+                }),
+            Self::Missed(index) => {
+                let missing: Vec<_> = release.wanted_missing().collect();
+                (!missing.is_empty()).then(|| {
+                    let track = missing[index % missing.len()].position.clone();
+                    Input::SearchFinished(Box::new(FinishedSearch {
+                        target: SearchTarget::Track(track),
+                        query: "Artist Track".into(),
+                        typed: false,
+                        sources: Vec::new(),
+                    }))
+                })
+            }
+            Self::Due(index) => {
+                let due: Vec<_> = release
+                    .wanted_missing()
+                    .filter(|track| next_try(track).is_some_and(|at| at <= now))
+                    .collect();
+                (!due.is_empty()).then(|| Input::SearchDue {
+                    position: due[index % due.len()].position.clone(),
+                })
+            }
+        }
+    }
+}
+
+fn next_try(track: &Track) -> Option<Timestamp> {
+    track
+        .retry
+        .map_or(track.hunt.map(|hunt| hunt.next_try_at), |retry| {
+            retry.next_try_at
+        })
+}
+
+fn position_strategy() -> impl Strategy<Value = Position> {
+    (0..POSITIONS + 1, any::<bool>()).prop_map(|(index, vinyl)| {
+        Position(if vinyl {
+            format!("V{index}")
+        } else {
+            position(index)
+        })
+    })
+}
+
+fn tracklist_strategy() -> impl Strategy<Value = Input> {
+    (pressing_strategy(), 0..4_u8).prop_map(|(pressing, kind)| match kind {
+        0 => Input::ReleaseFetched(Box::new(pressing)),
+        1 => Input::TracklistReplaced(Box::new(pressing)),
+        2 => Input::ManualRelease(Box::new(pressing)),
+        _ => Input::PickedFolder(Box::new(PickedFolder {
+            artist: "Artist".into(),
+            title: "Album".into(),
+            source: Source {
+                peer: "picked".into(),
+                directory: "Music\\Album".into(),
+                files: Vec::new(),
+                free_slot: true,
+                upload_speed: 1,
+                queue_length: 0,
+                match_score: 1000,
+                found_by: FoundBy::ReleaseSearch,
+                rejected_at: None,
+            },
+            tracks: pressing.tracks,
+        })),
+    })
+}
+
+/// What the user clicks and what automation asks, about the whole release or one track.
+fn command_strategy() -> impl Strategy<Value = Input> {
     prop_oneof![
-        search_strategy(),
         Just(Input::StopHunt),
-        malformed_sync_strategy(),
-        (0..POSITIONS + 2, any::<bool>()).prop_map(|(index, wanted)| Input::SetTrackWanted {
-            position: Position(position(index)),
-            wanted,
-        }),
         Just(Input::HuntRelease),
-        (
+        Just(Input::HuntRelease),
+        Just(Input::SkipRelease),
+        Just(Input::UnskipRelease),
+        Just(Input::CancelTransfers),
+        prop_oneof![
+            Just(Taking::Verified),
+            Just(Taking::Unverified),
+            Just(Taking::Automatic)
+        ]
+        .prop_map(Input::DownloadBest),
+        (position_strategy(), 0..9_u8).prop_map(|(position, kind)| match kind {
+            0 => Input::SearchTrackNow { position },
+            1 => Input::CancelTransfer { position },
+            2 => Input::DownloadTracks {
+                positions: vec![position],
+            },
+            3 => Input::RemoveTrack {
+                position,
+                file: false,
+            },
+            4 => Input::FiledFilesDeleted {
+                positions: vec![position],
+            },
+            5 => Input::ClearStaleFile { position },
+            6 => Input::LocalFileFiled {
+                position,
+                file: FileId(500),
+                album_folder: "/library/Album".into(),
+                path: "/library/Album/own.flac".into(),
+            },
+            _ => Input::SearchDue { position },
+        }),
+        (position_strategy(), any::<bool>())
+            .prop_map(|(position, wanted)| Input::SetTrackWanted { position, wanted }),
+    ]
+}
+
+fn step_strategy() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        2 => search_strategy().prop_map(Step::Input),
+        1 => malformed_sync_strategy().prop_map(Step::Input),
+        1 => (
             prop_oneof![
                 Just(Scope::Collection),
                 Just(Scope::Wantlist),
@@ -220,15 +383,14 @@ fn input_strategy() -> impl Strategy<Value = Input> {
             ],
             any::<bool>()
         )
-            .prop_map(|(scope, renamed)| listed(scope, renamed)),
-        prop::collection::vec(any::<bool>(), POSITIONS).prop_map(|keep| {
-            let kept = keep
-                .iter()
-                .enumerate()
-                .filter(|(_, kept)| **kept)
-                .map(|(index, _)| position(index));
-            fetched(kept)
-        }),
+            .prop_map(|(scope, renamed)| Step::Input(listed(scope, renamed))),
+        2 => tracklist_strategy().prop_map(Step::Input),
+        6 => command_strategy().prop_map(Step::Input),
+        3 => (any::<usize>(), any::<u8>())
+            .prop_map(|(index, state)| Step::Transfer(index, transfer_state(state))),
+        1 => any::<usize>().prop_map(Step::Filed),
+        3 => any::<usize>().prop_map(Step::Missed),
+        3 => any::<usize>().prop_map(Step::Due),
     ]
 }
 
@@ -266,8 +428,8 @@ fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), 
         }
         JobPayload::CoverArt { .. } => {
             prop_assert!(
-                after.wanted_missing().next().is_none(),
-                "asked for a cover before every wanted track had landed"
+                after.tracks.iter().any(|track| track.outcome.is_filed()),
+                "asked for the cover of an empty folder"
             );
         }
         JobPayload::TrackSearch { track, .. } => {
@@ -282,55 +444,128 @@ fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), 
         }
         JobPayload::DiscogsSync { .. } => unreachable!("caught by assert_no_download_jobs"),
         JobPayload::RequestTransfers { transfer, .. } => {
-            let Some(active) = before.transfers.iter().find(|row| &row.id == transfer) else {
-                prop_assert!(false, "queued transfer {transfer:?} missing from release");
-                return Ok(());
-            };
-            let Some(track) = before.track(&active.track) else {
-                prop_assert!(false, "transfer references a track");
-                return Ok(());
-            };
+            let row = after.transfers.iter().find(|row| &row.id == transfer);
+            prop_assert_eq!(row.map(|row| &row.state), Some(&TransferState::Requested));
             prop_assert!(
-                !track.outcome.is_filed(),
-                "P9: queued download for filed track {:?}",
-                active.track
+                row.and_then(|row| after.track(&row.track))
+                    .is_some_and(|track| track.wanted && !track.outcome.is_filed()),
+                "P9: queued download {transfer:?} for a track that is not wanted and missing"
             );
         }
-        JobPayload::FileTrack { position, .. } => {
-            let Some(track) = before.track(position) else {
-                prop_assert!(false, "file job track");
-                return Ok(());
-            };
-            prop_assert!(
-                !track.outcome.is_filed(),
-                "P9: file job for filed track {position:?}"
-            );
+        JobPayload::FileTrack {
+            transfer, position, ..
+        } => {
+            let row = after.transfers.iter().find(|row| &row.id == transfer);
+            prop_assert_eq!(row.map(|row| &row.state), Some(&TransferState::Completed));
+            prop_assert_eq!(row.map(|row| &row.track), Some(position));
         }
         JobPayload::CancelTransfers { transfers, .. } => {
+            let active = |release: &Release, id| {
+                release
+                    .transfers
+                    .iter()
+                    .any(|row| &row.id == id && row.state.is_active())
+            };
             for id in transfers {
-                let transfer = before.transfers.iter().find(|t| &t.id == id);
-                prop_assert!(
-                    transfer.is_some_and(|t| t.state.is_active()),
-                    "cancelled transfer {:?} that wasn't active",
-                    id
-                );
-                let unwanted = transfer
-                    .and_then(|t| after.track(&t.track))
-                    .is_some_and(|track| !track.wanted);
-                prop_assert!(unwanted, "cancelled transfer {:?} of a wanted track", id);
+                prop_assert!(active(before, id), "cancelled {id:?}, which was not active");
+                prop_assert!(!active(after, id), "cancelled {id:?} and kept it");
             }
         }
     }
     Ok(())
 }
 
-fn filed_positions(release: &Release) -> Vec<(Position, TrackOutcome)> {
-    release
-        .tracks
+/// A download never just disappears: slskd is told to stop an active one, and the filing of a finished one is taken
+/// back. The exceptions are the two inputs that report how that very download ended.
+fn check_no_lost_transfer(
+    input: &Input,
+    before: &Release,
+    decision: &Decision,
+) -> Result<(), TestCaseError> {
+    let reported = if let Input::TransferObserved { transfer, .. }
+    | Input::TrackFiled { transfer, .. } = input
+    {
+        Some(transfer)
+    } else {
+        None
+    };
+    for row in &before.transfers {
+        let kept = decision
+            .release
+            .transfers
+            .iter()
+            .any(|after| after.id == row.id);
+        if kept || reported == Some(&row.id) || !row.state.has_claim() {
+            continue;
+        }
+        let answered = if row.state.is_active() {
+            decision.jobs.iter().any(|job| {
+                matches!(job, JobPayload::CancelTransfers { transfers, .. } if transfers.contains(&row.id))
+            })
+        } else {
+            decision
+                .withdraw
+                .contains(&Withdraw::FileTrack(row.id.clone()))
+        };
+        prop_assert!(answered, "{row:?} was dropped and nobody was told");
+    }
+    let ids: HashSet<_> = decision
+        .release
+        .transfers
         .iter()
-        .filter(|track| track.outcome.is_filed())
-        .map(|track| (track.position.clone(), track.outcome.clone()))
-        .collect()
+        .map(|row| &row.id)
+        .collect();
+    prop_assert_eq!(ids.len(), decision.release.transfers.len(), "one id twice");
+    Ok(())
+}
+
+/// Only what is asked for by name forgets a filed file, and only the user changes a tick.
+fn check_users_choices(
+    input: &Input,
+    before: &Release,
+    after: &Release,
+) -> Result<(), TestCaseError> {
+    let forgets_files = matches!(
+        input,
+        Input::TracklistReplaced(_)
+            | Input::RemoveTrack { .. }
+            | Input::FiledFilesDeleted { .. }
+            | Input::ClearStaleFile { .. }
+            | Input::LocalFileFiled { .. }
+    );
+    let ticks = matches!(
+        input,
+        Input::SetTrackWanted { .. } | Input::SkipRelease | Input::UnskipRelease
+    );
+    for old in &before.tracks {
+        let same_song = after.tracks.iter().filter(|new| new.title == old.title);
+        if !forgets_files && old.outcome.is_filed() {
+            prop_assert!(
+                same_song.clone().any(|new| new.outcome == old.outcome),
+                "{:?} lost its file",
+                old.position
+            );
+        }
+        if !ticks {
+            prop_assert!(
+                same_song.clone().all(|new| new.wanted == old.wanted),
+                "{:?} lost its tick",
+                old.position
+            );
+        }
+    }
+    for row in &after.transfers {
+        let track = after.track(&row.track);
+        prop_assert!(
+            !row.state.is_active() || track.is_some_and(|track| track.wanted),
+            "{row:?} downloads a track the user does not want"
+        );
+        prop_assert!(
+            track.is_some_and(|track| !track.outcome.is_filed()),
+            "{row:?} is under way for a filed track"
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -353,55 +588,70 @@ fn nothing_downloads_without_a_click() {
     );
 }
 
+/// Long enough for the short waits to end within a sequence.
+const STEP: Duration = Duration::from_mins(20);
+
 proptest! {
     #[test]
     fn every_decision_keeps_the_aggregate_consistent(
         start in release_strategy(),
-        inputs in prop::collection::vec(input_strategy(), 1..25),
+        steps in prop::collection::vec(step_strategy(), 1..40),
     ) {
         let mut release = start;
-        for (step, input) in inputs.into_iter().enumerate() {
+        let mut now = Timestamp(0);
+        for (index, step) in steps.into_iter().enumerate() {
+            now = now.plus(STEP);
             let ctx = Context {
-                now: Timestamp(i64::try_from(step).unwrap_or_default()),
+                now,
                 ..Context::default()
             };
-            let search = matches!(input, Input::SearchFinished(_));
-            let Ok(decision) = decide(&release, input, &ctx) else { continue };
+            let Some(input) = step.input(&release, i64::try_from(index).unwrap_or_default(), now) else {
+                continue;
+            };
+            let Ok(decision) = decide(&release, input.clone(), &ctx) else { continue };
+            let after = &decision.release;
 
-            if search && !release.is_hunting() {
-                prop_assert!(decision.is_noop(&release), "a search changed a release nobody is hunting");
-            }
-            if search {
+            if matches!(input, Input::SearchFinished(_)) {
+                if !release.is_hunting() {
+                    prop_assert!(decision.is_noop(&release), "a search changed a release nobody is hunting");
+                }
                 prop_assert!(
-                    decision.jobs.iter().all(|job| matches!(job, JobPayload::TrackSearch { .. })),
-                    "a search asked for something other than more searching"
+                    release.download_requested_at.is_some()
+                        || !decision.jobs.iter().any(|job| matches!(job, JobPayload::RequestTransfers { .. })),
+                    "a search downloaded what nobody asked for"
                 );
             }
-            let release_sources: Vec<_> = decision
-                .release
+            // Or the same track is searched again at once, for ever.
+            if let Input::SearchDue { position } = &input
+                && let Some(track) = after.track(position)
+                && !decision.jobs.is_empty()
+            {
+                prop_assert!(next_try(track).is_none_or(|at| at > now), "a due search left its wait where it was");
+            }
+            let release_sources: Vec<_> = after
                 .sources
                 .iter()
                 .filter(|source| source.found_by == FoundBy::ReleaseSearch)
                 .collect();
-            prop_assert!(release_sources.len() <= MAX_SOURCES);
+            prop_assert!(release_sources.len() <= MAX_SOURCES + 1, "more than a search keeps, plus a picked folder");
             let peers: HashSet<_> = release_sources.iter().map(|source| &source.peer).collect();
             prop_assert_eq!(peers.len(), release_sources.len(), "two folders from one peer");
 
-            prop_assert_eq!(decision.release.check_invariants(), Ok(()));
-            prop_assert_eq!(decision.release.id, release.id);
+            prop_assert_eq!(after.check_invariants(), Ok(()));
+            prop_assert_eq!(after.id, release.id);
 
-            if decision.release != release {
+            // A moved wait and a transfer's progress show on the page without a line in the timeline.
+            if after != &release
+                && !matches!(input, Input::SearchDue { .. } | Input::TransferObserved { .. })
+            {
                 prop_assert!(!decision.history.is_empty(), "a state change without history");
             }
 
             for job in &decision.jobs {
-                check_job(job, &release, &decision.release)?;
+                check_job(job, &release, after)?;
             }
-
-            for (pos, outcome) in filed_positions(&release) {
-                let after = decision.release.track(&pos).map(|t| t.outcome.clone());
-                prop_assert_eq!(after, Some(outcome), "a filed track was lost");
-            }
+            check_no_lost_transfer(&input, &release, &decision)?;
+            check_users_choices(&input, &release, after)?;
 
             release = decision.release;
         }
