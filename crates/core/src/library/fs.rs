@@ -545,11 +545,11 @@ mod tests {
         let other = dir.path().join("other.flac");
         std::fs::write(&other, b"another song").expect("the other");
 
-        // The other copy starts and ends while this one is half done.
+        // The other copy starts and ends just before this one is done.
         let outcome = move_across_devices(&from, &to, |from, partial| {
-            std::fs::write(partial, b"whole")?;
+            let copied = std::fs::copy(from, partial)?;
             move_across_devices(&other, &to, |other, partial| std::fs::copy(other, partial))?;
-            std::fs::copy(from, partial)
+            Ok(copied)
         });
 
         let refused = outcome.expect_err("the name is taken");
