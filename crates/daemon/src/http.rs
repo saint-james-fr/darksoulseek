@@ -39,6 +39,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
+use tokio_util::task::TaskTracker;
 
 use crate::assets;
 use crate::auth::{Auth, Login, Status};
@@ -58,6 +59,8 @@ pub(crate) struct Ctx {
     pub(crate) assets: Option<std::path::PathBuf>,
     /// The networks whose `X-Forwarded-Proto` may be believed.
     pub(crate) trusted_proxies: Vec<Cidr>,
+    /// Every command still running, browser or not: a shutdown waits for them.
+    pub(crate) commands: TaskTracker,
 }
 
 impl Ctx {
@@ -74,6 +77,7 @@ impl Ctx {
             events,
             assets,
             trusted_proxies,
+            commands: TaskTracker::new(),
         }
     }
 }
@@ -430,7 +434,15 @@ async fn require_session(State(ctx): State<Ctx>, request: Request, next: Next) -
                 )
                 .into_response();
             }
-            next.run(request).await
+            // The browser may leave before the answer (a closed tab, a client timeout), and hyper then drops this future.
+            // A command that already moved or deleted files must still write its log and settle the store, so it runs in
+            // a task of its own.
+            ctx.commands
+                .spawn(next.run(request))
+                .await
+                .unwrap_or_else(|failure| {
+                    ApiError::internal(format!("the command stopped: {failure}")).into_response()
+                })
         }
         None => ApiError::unauthorized("log in first").into_response(),
     }
@@ -814,3 +826,6 @@ commands! {
     "repoint_library_root" => dss_api::tools::repoint_library_root, (from: String, to: String),
     "cancel_cleanup" => cancel_cleanup, (),
 }
+
+#[cfg(test)]
+mod tests;
