@@ -76,7 +76,9 @@ impl App {
             .map_err(SettingsError::EngineUnavailable)?;
         match slskd.server().await {
             Ok(_) => {}
-            Err(SlskdError::Unauthorized) => return Err(SettingsError::EngineKeyRejected),
+            Err(SlskdError::Unauthorized | SlskdError::ReadOnlyKey) => {
+                return Err(SettingsError::EngineKeyRejected);
+            }
             Err(error) => return Err(SettingsError::EngineUnavailable(error)),
         }
         self.with_secrets(move |secrets| secrets.set(SecretKey::ExternalSlskdKey, &api_key))
