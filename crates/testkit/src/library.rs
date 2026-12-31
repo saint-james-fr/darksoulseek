@@ -121,6 +121,9 @@ impl LibraryFs for FakeLibraryFs {
 
     fn rename(&self, from: &Path, to: &Path) -> Result<(), io::Error> {
         let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        if from != to && files.contains_key(to) {
+            return Err(io::Error::from(io::ErrorKind::AlreadyExists));
+        }
         let data = files
             .remove(from)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "source missing"))?;

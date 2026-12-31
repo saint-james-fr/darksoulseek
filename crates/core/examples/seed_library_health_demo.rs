@@ -98,22 +98,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &microscopic,
         &patch_for_track(&catalog.artist, &catalog.title, &catalog, "A2", "Wrong Tag"),
     )?;
-    FileTagWriter.apply(&duplicate, &tags("Paper Girl", "A4"))?;
+    FileTagWriter.apply(&duplicate, &tags("Paper Girl", "1"))?;
 
     let mut release = ReleaseBuilder::new(ReleaseId(1))
         .catalog(catalog)
-        .tracks(&["A1", "A2", "A3", "A4"])
+        .tracks(&["A1", "A2", "A3", "1"])
         .track_title("A1", "Paper Girl")
         .track_title("A2", "Microscopic")
         .track_title("A3", "Three")
-        .track_title("A4", "Paper Girl")
+        .track_title("1", "Paper Girl")
         .filed("A1", FileId(1))
         .filed("A2", FileId(2))
-        .filed("A4", FileId(3))
+        .filed("1", FileId(3))
         .build()?;
 
     let ghost = album.join("Ghost.flac");
-    let paths = [("A1", paper_girl.clone()), ("A2", ghost), ("A4", duplicate)];
+    let paths = [("A1", paper_girl.clone()), ("A2", ghost), ("1", duplicate)];
     for track in &mut release.tracks {
         let TrackOutcome::Filed { path, .. } = &mut track.outcome else {
             continue;
@@ -137,7 +137,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         gu.display()
     ));
     report(
-        "Scan Maintenance: broken (A2 ghost path), rescue (A3), tag wrong (Microscopic untracked), untracked+extra, orphans (GU), dupes (A1/A4 credited), bulk plan.",
+        "Scan Maintenance: broken (A2 ghost path), rescue (A3), tag wrong (Microscopic untracked), untracked+extra, orphans (GU), dupes (A1/1 credited), bulk plan.",
     );
     Ok(())
 }

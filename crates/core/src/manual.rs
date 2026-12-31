@@ -315,41 +315,17 @@ impl App {
         )
         .await?;
 
-        let (row, filed) = self
-            .read(move |conn| {
-                let row = crate::release::store::load_release(conn, release)?;
-                let filed: Vec<_> = crate::library::tools::filed_tracks(conn)?
-                    .into_iter()
-                    .filter(|track| track.release == release)
-                    .collect();
-                Ok::<_, StoreError>((row, filed))
-            })
-            .await?;
-        let Some(row) = row else {
-            return Ok(0);
-        };
-        let written = tokio::task::spawn_blocking(move || {
+        let mut filed = self.filed_tracks().await?;
+        filed.retain(|track| track.release == release);
+        let locks = self.file_locks().clone();
+        let tagged = tokio::task::spawn_blocking(move || {
             let tagger = crate::library::FileTagWriter;
-            let mut written = 0;
-            for track in filed {
-                let Some(found) = row.track(&Position(track.position.clone())) else {
-                    continue;
-                };
-                let patch = crate::library::patch_for_track(
-                    &row.catalog.artist,
-                    &row.catalog.title,
-                    &row.catalog,
-                    &track.position,
-                    &found.title,
-                );
-                if crate::library::TagWriter::apply(&tagger, &track.path, &patch).is_ok() {
-                    written += 1;
-                }
-            }
-            written
+            let canceled = std::sync::atomic::AtomicBool::new(false);
+            crate::library::tools::retag(&tagger, &locks, &filed, &canceled, &|_, _| {})
         })
         .await
         .map_err(|error| ManualError::Tags(error.to_string()))?;
+        let written = u32::try_from(tagged.files.len()).unwrap_or(u32::MAX);
         // The file is the point: put the matched cover where the folder can carry it, after the tags are written.
         let _cover = crate::library::cover::ensure_for_release(self, release).await;
         Ok(written)

@@ -8,6 +8,7 @@ use dss_core::collection::Discogs;
 use dss_core::library::audit::AuditClass;
 use dss_core::library::report::RunReport;
 use dss_core::library::scan::LibraryScan;
+use dss_core::library::tools::FiledTrack;
 use dss_core::library::tracklist_check::TracklistError;
 use dss_core::library::{LocalFileError, OrphanAdoptError};
 use dss_runtime::Paths;
@@ -49,6 +50,25 @@ pub struct DuplicateDto {
     pub copy_paths: Vec<DuplicateCopyDto>,
 }
 
+/// One file that several tracks are filed on. The user picks the track that keeps it.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedFileDto {
+    pub path: String,
+    pub tracks: Vec<SharedTrackDto>,
+}
+
+/// One track of a [`SharedFileDto`].
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedTrackDto {
+    pub release: u32,
+    pub artist: String,
+    pub album: String,
+    pub position: String,
+    pub title: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct OrphanFolderDto {
@@ -66,6 +86,7 @@ pub(crate) fn scan_dtos(scan: LibraryScan) -> (HealthDto, RunReport) {
         extra_copies,
         duplicates: duplicate_groups,
         orphan_folders,
+        shared,
         plan,
     } = scan;
     let count = |class: AuditClass| u32::try_from(report.count(class)).unwrap_or(u32::MAX);
@@ -149,6 +170,15 @@ pub(crate) fn scan_dtos(scan: LibraryScan) -> (HealthDto, RunReport) {
                 }
             })
             .collect(),
+        shared: shared
+            .iter()
+            .filter_map(|tracks| {
+                Some(SharedFileDto {
+                    path: tracks.first()?.path.to_string_lossy().into_owned(),
+                    tracks: tracks.iter().map(shared_track).collect(),
+                })
+            })
+            .collect(),
         orphan_folders: orphan_folders
             .into_iter()
             .map(|folder| OrphanFolderDto {
@@ -163,6 +193,16 @@ pub(crate) fn scan_dtos(scan: LibraryScan) -> (HealthDto, RunReport) {
         ..HealthDto::default()
     };
     (health, plan)
+}
+
+fn shared_track(track: &FiledTrack) -> SharedTrackDto {
+    SharedTrackDto {
+        release: u32::try_from(track.release.0).unwrap_or(u32::MAX),
+        artist: track.artist.clone(),
+        album: track.album.clone(),
+        position: track.position.clone(),
+        title: track.title.clone(),
+    }
 }
 
 /// Drops one duplicate copy after the user picked which path to keep.
@@ -354,12 +394,13 @@ pub async fn delete_untracked<D, S, C>(
         .map_err(|error| local_error(&error))
 }
 
-/// Deletes one filed track's file, appends it to the delete log, and returns the track to missing.
+/// Deletes one filed track's file, appends it to the delete log, and returns the track to missing. `false` when there
+/// was no file to delete, or another track uses it and it stays.
 pub async fn delete_filed_track<D, S, C>(
     app: &Api<D, S, C>,
     release: u32,
     position: String,
-) -> Result<(), CommandError> {
+) -> Result<bool, CommandError> {
     let log = delete_log_path(&app.paths);
     app.delete_filed_track(ReleaseId(i64::from(release)), Position(position), &log)
         .await
@@ -598,6 +639,9 @@ pub struct HealthDto {
     pub extra_copies: Vec<ExtraCopyDto>,
     /// Files that hold one track more than once. Listed, never deleted: which copy to keep is the reader's call.
     pub duplicates: Vec<DuplicateDto>,
+    /// Files that several tracks are filed on. A report of an older version has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared: Vec<SharedFileDto>,
     /// Album folders with audio on disk but no filed track in that folder.
     #[serde(default)]
     pub orphan_folders: Vec<OrphanFolderDto>,

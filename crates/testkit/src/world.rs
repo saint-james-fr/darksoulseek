@@ -21,6 +21,7 @@ use dss_core::transfer::tick as transfer_monitor_tick;
 
 mod auto;
 mod manual;
+mod side_by_side;
 use dss_core::{App, Executor, Notice};
 use rusqlite::Connection;
 use rusqlite::OptionalExtension as _;

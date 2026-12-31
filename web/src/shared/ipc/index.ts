@@ -18,6 +18,8 @@ export type {
   DecadeDto,
   DuplicateCopyDto,
   DuplicateDto,
+  SharedFileDto,
+  SharedTrackDto,
   EngineModeDto,
   FoldersDto,
   HealthDto,

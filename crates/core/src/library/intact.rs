@@ -1,9 +1,10 @@
 //! Whether an audio file still holds all of its audio. A header says what a file should hold; only its packets say
 //! what is there, so both checks read the whole file through ffmpeg.
 
-use std::io::Read as _;
+use std::ffi::OsStr;
+use std::io::{Read as _, Write as _};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
 
 use super::ffmpeg;
 use super::probe::read_audio;
@@ -29,11 +30,8 @@ pub(super) fn audio_digest(path: &Path) -> Option<String> {
 /// Whether the file is damaged: ffmpeg stops or complains while it decodes the audio, or decodes clearly less of it
 /// than the header announces. `None` when that cannot be told, because ffmpeg is absent or there is no such file.
 ///
-/// A PCM file overwritten in the middle passes: raw samples carry no checksum. Its missing tail does not.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "ffmpeg is the only decoder of every container the app files"
-)]
+/// A PCM file overwritten in the middle passes: raw samples carry no checksum. Its missing tail does not. An MP3 with
+/// something behind its last frame passes too: players skip it, and many shared files carry an old tag or rubbish there.
 #[must_use]
 pub fn is_damaged(path: &Path) -> Option<bool> {
     let len = std::fs::metadata(path)
@@ -43,14 +41,16 @@ pub fn is_damaged(path: &Path) -> Option<bool> {
     if declared_len(path).is_some_and(|declared| declared > len) {
         return Some(true);
     }
-    let output = Command::new(ffmpeg::binary())
-        .args(["-v", "error", "-nostdin", "-nostats", "-xerror"])
-        .args(["-err_detect", "crccheck", "-progress", "pipe:1", "-i"])
-        .arg(path)
-        .args(["-map", "0:a", "-f", "null", "-"])
-        .output()
-        .ok()?;
-    if !output.status.success() || !output.stderr.trim_ascii().is_empty() {
+    let complains =
+        |output: &Output| !output.status.success() || !output.stderr.trim_ascii().is_empty();
+    let mut output = decode(path.as_os_str(), &[])?;
+    if complains(&output)
+        && let Ok(bytes) = std::fs::read(path)
+        && let Some(end) = mp3_end(&bytes)
+    {
+        output = decode("pipe:0".as_ref(), &bytes[..end])?;
+    }
+    if complains(&output) {
         return Some(true);
     }
     let progress = String::from_utf8_lossy(&output.stdout);
@@ -72,6 +72,78 @@ pub fn is_damaged(path: &Path) -> Option<bool> {
     })
 }
 
+/// Decodes `input` to nothing, and tells ffmpeg to stop at the first fault. `bytes` are what `pipe:0` reads.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "ffmpeg is the only decoder of every container the app files"
+)]
+fn decode(input: &OsStr, bytes: &[u8]) -> Option<Output> {
+    let mut child = Command::new(ffmpeg::binary())
+        .args(["-v", "error", "-nostats", "-xerror"])
+        .args(["-err_detect", "crccheck", "-progress", "pipe:1", "-i"])
+        .arg(input)
+        .args(["-map", "0:a", "-f", "null", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    std::thread::scope(|scope| {
+        // It stops reading when it stops decoding, and says so itself.
+        scope.spawn(move || drop(stdin.write_all(bytes)));
+        child.wait_with_output().ok()
+    })
+}
+
+/// Where the last frame of an MP3 ends, when something that is no audio follows it. `None` when nothing does, when
+/// there is more audio behind (a hole in the middle), or when this is no MP3.
+fn mp3_end(bytes: &[u8]) -> Option<usize> {
+    let chained = |at: usize| {
+        let next = at + mp3_frame_len(bytes.get(at..)?)?;
+        mp3_frame_len(bytes.get(next..)?).map(|_| next)
+    };
+    // Past the tag in front, so that its pictures are not taken for frames.
+    let tag = match bytes {
+        [b'I', b'D', b'3', _, _, _, a, b, c, d, ..] => {
+            10 + [a, b, c, d]
+                .into_iter()
+                .fold(0, |size, part| (size << 7) | usize::from(part & 0x7F))
+        }
+        _ => 0,
+    };
+    let mut at = (tag..bytes.len()).find(|at| chained(*at).is_some())?;
+    while let Some(len) = bytes.get(at..).and_then(mp3_frame_len) {
+        at += len;
+    }
+    let more_audio = (at..bytes.len()).any(|at| chained(at).is_some());
+    (at < bytes.len() && !more_audio).then_some(at)
+}
+
+/// The length of the MPEG layer III frame `bytes` start with.
+fn mp3_frame_len(bytes: &[u8]) -> Option<usize> {
+    const FULL: [usize; 14] = [
+        32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+    ];
+    const HALF: [usize; 14] = [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+    let [0xFF, second, third, _, ..] = *bytes else {
+        return None;
+    };
+    // Sync, then layer III.
+    if second & 0b1110_0110 != 0b1110_0010 {
+        return None;
+    }
+    let (kbps, rate_shift, samples_per_bit) = match (second >> 3) & 0b11 {
+        0b11 => (FULL, 0, 144),
+        0b10 => (HALF, 1, 72),
+        0b00 => (HALF, 2, 72),
+        _ => return None,
+    };
+    let kbps = kbps.get(usize::from(third >> 4).checked_sub(1)?)?;
+    let rate = [44_100, 48_000, 32_000].get(usize::from((third >> 2) & 0b11))? >> rate_shift;
+    Some(samples_per_bit * kbps * 1000 / rate + usize::from((third >> 1) & 1))
+}
+
 /// The length a WAV or AIFF file says it has. Its samples carry no other mark that some are missing.
 fn declared_len(path: &Path) -> Option<u64> {
     let mut start = [0_u8; 8];
@@ -88,4 +160,86 @@ fn declared_len(path: &Path) -> Option<u64> {
     // All ones: a stream whose length was never filled in. The count leaves out these eight bytes, and writers
     // disagree by one about the last padding byte.
     (size != u32::MAX).then(|| u64::from(size) + 7)
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::disallowed_methods,
+        reason = "the test writes real files, because reading what is in them is what is under test"
+    )]
+
+    use std::fs;
+
+    use super::*;
+
+    fn mp3(dir: &Path, extra: &[&str]) -> Vec<u8> {
+        let path = dir.join("made.mp3");
+        let made = Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "anoisesrc=duration=20",
+            ])
+            .args(["-c:a", "libmp3lame"])
+            .args(extra)
+            .arg(&path)
+            .status()
+            .expect("ffmpeg runs");
+        assert!(made.success());
+        fs::read(&path).expect("the song")
+    }
+
+    fn damaged(dir: &Path, bytes: &[u8]) -> bool {
+        let path = dir.join("song.mp3");
+        fs::write(&path, bytes).expect("the song");
+        is_damaged(&path).expect("ffmpeg says")
+    }
+
+    #[test]
+    fn what_follows_the_last_frame_of_an_mp3_is_not_damage() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let rubbish = [&[0; 700][..], b"rubbish rubbish rubbish"].concat();
+        let old_tag = [&b"TAG"[..], &[b' '; 125]].concat();
+        let ape = [
+            &b"APETAGEX\xd0\x07\0\0\x20\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"[..],
+            &[0; 40],
+        ]
+        .concat();
+        for extra in [&[][..], &["-write_xing", "0"], &["-ar", "22050"]] {
+            let song = mp3(dir.path(), extra);
+            assert!(!damaged(dir.path(), &song), "{extra:?}");
+            for tail in [&rubbish, &old_tag, &ape, &b"\0".to_vec()] {
+                let long = [&song[..], tail].concat();
+                assert!(
+                    !damaged(dir.path(), &long),
+                    "{extra:?}, {} bytes",
+                    tail.len()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_mp3_that_stops_early_or_has_a_hole_is_damaged() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let song = mp3(dir.path(), &[]);
+        let half = song.len() / 2;
+
+        assert!(damaged(dir.path(), &song[..half]), "half of it");
+        let and_rubbish = [&song[..half], &b"rubbish"[..]].concat();
+        assert!(damaged(dir.path(), &and_rubbish), "half of it, and rubbish");
+        let zeros = [&song[..half], &vec![0; half][..]].concat();
+        assert!(
+            damaged(dir.path(), &zeros),
+            "half of it, the rest never written"
+        );
+        let mut hole = song;
+        hole[half..half + 4000].fill(0);
+        assert!(damaged(dir.path(), &hole), "a hole in the middle");
+    }
 }
