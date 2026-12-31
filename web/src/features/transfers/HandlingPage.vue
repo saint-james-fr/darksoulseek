@@ -8,6 +8,7 @@ import { failureToast } from "@/shared/failure-toast";
 import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
+import UiDensityControl from "@/shared/ui/UiDensityControl.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
@@ -15,6 +16,7 @@ import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSelectAll from "@/shared/ui/UiSelectAll.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
+import { useDensity } from "@/shared/ui/density";
 import { useBulkAction } from "@/shared/ui/use-bulk-action";
 import { useSelection } from "@/shared/ui/use-selection";
 
@@ -25,6 +27,7 @@ import { HANDLING_EMPTY, handlingLine } from "./handling-text";
  * the question here is "what is the app retrying", and the answer is not a transfer that is moving.
  */
 const client = useQueryClient();
+const density = useDensity();
 
 const handling = useQuery({ queryKey: ["handling"] as const, queryFn: () => commands.getHandling() });
 
@@ -71,12 +74,15 @@ const retrySelected = () => {
 
 /** The row grammar is shared; only these four tracks belong to Handling. */
 const rowGrid =
-  "grid-cols-[2rem_var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)_auto]";
+  "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_auto] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
   <section
     class="handling grid gap-lg"
+    :class="
+      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
+    "
     aria-labelledby="handling-title"
     :aria-busy="handling.isPending.value"
   >
@@ -88,6 +94,9 @@ const rowGrid =
     >
       <template v-if="rows.length > 0" #status>
         {{ rows.length }} {{ rows.length === 1 ? "track" : "tracks" }} retrying
+      </template>
+      <template #actions>
+        <UiDensityControl v-model="density" />
       </template>
     </UiPageHeader>
     <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
@@ -130,6 +139,8 @@ const rowGrid =
           :title="row.title"
           action="Try now"
           :action-disabled="bulk.running.value !== null"
+          :density="density"
+          keep-meta
           reveal-action
           :class="rowGrid"
           @action="retryOne.mutate(row)"

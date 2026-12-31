@@ -19,7 +19,7 @@ import UiCover from "./UiCover.vue";
  *
  * When `to` is set the record carries a stretched link, so the whole row opens the release without nesting the
  * checkbox or the action inside the anchor. `compact` is the Maintenance shape (no state cell, cover optional);
- * `density="compact"` is the library's Compact density (shorter row, smaller art, no meta line).
+ * `density="compact"` is the shared Compact density (shorter row, smaller art, no meta line unless `keepMeta`).
  */
 const props = defineProps<{
   /** The release this row opens. Absent for a row that acts in place (Maintenance). */
@@ -43,8 +43,13 @@ const props = defineProps<{
   revealAction?: boolean;
   /** Narrow rows: put the action under the record instead of beside it. For rows with more than one verb. */
   stackAction?: boolean;
-  /** How tall the row reads. Compact hides the meta line and shrinks the art with the row. */
+  /** How tall the row reads. Compact shrinks the art and hides the meta line, unless `keepMeta` keeps it. */
   density?: "comfortable" | "compact";
+  /**
+   * Keep the meta line in Compact density. For lists whose meta is the row's own state (transfer progress, a retry
+   * reason, the tracks that sent a release to a lane), not secondary catalog copy.
+   */
+  keepMeta?: boolean;
 }>();
 
 const emit = defineEmits<{ action: [] }>();
@@ -148,7 +153,7 @@ const dotTone = computed(() => {
           >{{ title }}
         </span>
         <span
-          v-if="(meta || $slots.meta) && density !== 'compact'"
+          v-if="(meta || $slots.meta) && (density !== 'compact' || keepMeta)"
           class="rec-meta block truncate text-callout text-fg-3"
         >
           <slot name="meta">{{ meta }}</slot>
@@ -160,7 +165,7 @@ const dotTone = computed(() => {
           >{{ title }}
         </span>
         <span
-          v-if="(meta || $slots.meta) && density !== 'compact'"
+          v-if="(meta || $slots.meta) && (density !== 'compact' || keepMeta)"
           class="rec-meta block truncate text-callout text-fg-3 max-shell:whitespace-normal max-shell:wrap-anywhere"
         >
           <slot name="meta">{{ meta }}</slot>

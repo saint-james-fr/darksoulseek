@@ -15,7 +15,7 @@ import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
-import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
+import UiDensityControl from "@/shared/ui/UiDensityControl.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
@@ -27,7 +27,7 @@ import { useSettingsMutation } from "@/shared/settings/settings-mutation";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 
-import { readDensity, storeDensity, type Density } from "./density";
+import { useDensity } from "@/shared/ui/density";
 import {
   decadeParam,
   DEFAULT_FILTERS,
@@ -70,14 +70,7 @@ const filters = computed(() => {
 });
 
 /** Row 4.5: a display preference, remembered on this machine rather than stored. */
-const density = ref<Density>(readDensity(typeof localStorage === "undefined" ? undefined : localStorage));
-const densityOptions: Segment<Density>[] = [
-  { value: "comfortable", label: "Comfortable" },
-  { value: "compact", label: "Compact" },
-];
-const setDensity = () => {
-  storeDensity(typeof localStorage === "undefined" ? undefined : localStorage, density.value);
-};
+const density = useDensity();
 
 watchEffect(() => {
   if (isListName(route.name)) {
@@ -576,12 +569,7 @@ const emptyBody = computed(() => {
       <!-- Order and density get their own line: a reader can tell a reorder from a filter without guessing. -->
       <UiSortControl v-model="sort" class="order" label="Sort by" :options="sortOptions">
         <!-- Row 4.5: how much of the list fits, without changing what the rows say. -->
-        <UiSegmentedControl
-          v-model="density"
-          label="Row density"
-          :options="densityOptions"
-          @update:model-value="setDensity"
-        />
+        <UiDensityControl v-model="density" />
       </UiSortControl>
 
       <UiEmptyState

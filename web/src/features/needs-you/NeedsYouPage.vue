@@ -10,6 +10,7 @@ import { notify } from "@/shared/notify";
 import { compareReleaseRows, parseSortParam, sortOptionsForFields } from "@/shared/release-sort";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
+import UiDensityControl from "@/shared/ui/UiDensityControl.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiFilterRow from "@/shared/ui/UiFilterRow.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
@@ -21,6 +22,7 @@ import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
+import { useDensity } from "@/shared/ui/density";
 import { useBulkAction } from "@/shared/ui/use-bulk-action";
 import { useSelection } from "@/shared/ui/use-selection";
 
@@ -67,6 +69,7 @@ const info = computed(() => (current.value ? lanes[current.value] : null));
 /** Filtering and ordering are view state, not addresses: a lane already has its own, and these change per visit. */
 const filter = ref("");
 const order = ref("default");
+const density = useDensity();
 
 const ORDER_OPTIONS = [
   { value: "default", label: "Most urgent first" },
@@ -179,14 +182,17 @@ const sendSelected = (command: Command) => {
 /** The shared row, with Needs you's tracks. A lane with several actions puts them under the record on a phone. */
 const rowGrid = computed(() =>
   selectable.value
-    ? "grid-cols-[2rem_var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)]"
-    : "grid-cols-[var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row-compact)_minmax(0,1fr)]",
+    ? "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_auto] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)]"
+    : "grid-cols-[var(--cover-size)_minmax(0,1fr)_auto] max-shell:grid-cols-[var(--size-row-compact)_minmax(0,1fr)]",
 );
 </script>
 
 <template>
   <section
     class="needs-you grid gap-lg"
+    :class="
+      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
+    "
     aria-labelledby="needs-you-title"
     :aria-busy="needsYou.isPending.value"
   >
@@ -222,7 +228,9 @@ const rowGrid = computed(() =>
           autocapitalize="off"
           spellcheck="false"
         />
-        <UiSortControl v-model="order" class="order" label="Sort by" :options="ORDER_OPTIONS" />
+        <UiSortControl v-model="order" class="order" label="Sort by" :options="ORDER_OPTIONS">
+          <UiDensityControl v-model="density" />
+        </UiSortControl>
       </UiFilterRow>
 
       <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
@@ -280,6 +288,8 @@ const rowGrid = computed(() =>
             :artist="row.artist"
             :title="row.title"
             :meta="trackLine(row, current)"
+            :density="density"
+            keep-meta
             reveal-action
             stack-action
             :class="rowGrid"

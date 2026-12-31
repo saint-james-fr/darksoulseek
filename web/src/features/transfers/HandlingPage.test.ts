@@ -92,3 +92,30 @@ it("says which retry was refused and why, and takes that back when the user trie
   expect(await toastRegion().findByText("Retry started")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("toggles the row density and keeps the track and retry reason in compact", async () => {
+  const now = Date.now();
+  mockApp({
+    getHandling: () => [
+      {
+        release: 7,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        thumbUrl: null,
+        track: "A2",
+        attempts: 2,
+        nextTryAt: now + 25 * 60_000,
+      },
+    ],
+  });
+  await renderApp("/handling");
+
+  await screen.findByRole("link", { name: /Tender Buttons/ });
+  await userEvent.click(screen.getByRole("radio", { name: "Compact" }));
+
+  const row = screen.getByRole("link", { name: /Tender Buttons/ }).closest(".list-row");
+  expect(row?.getAttribute("data-density")).toBe("compact");
+  expect(row?.textContent).toContain("A2");
+  expect(row?.textContent).toContain("Attempt 2 of 5");
+  expect(localStorage.getItem("darksoulseek.list_density")).toBe("compact");
+});

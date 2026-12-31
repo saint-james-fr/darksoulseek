@@ -1,20 +1,30 @@
 <script setup lang="ts">
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiDensityControl from "@/shared/ui/UiDensityControl.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSummaryStrip from "@/shared/ui/UiSummaryStrip.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
+import { useDensity } from "@/shared/ui/density";
 
 import MaintenanceLanePanels from "./MaintenanceLanePanels.vue";
 import { useMaintenancePage } from "./use-maintenance-page";
 
 const page = useMaintenancePage();
+const density = useDensity();
 </script>
 
 <template>
-  <section class="maintenance" role="region" aria-labelledby="maintenance-title">
+  <section
+    class="maintenance"
+    :class="
+      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
+    "
+    role="region"
+    aria-labelledby="maintenance-title"
+  >
     <UiPageHeader
       eyebrow="Library"
       title="Maintenance"
@@ -22,6 +32,7 @@ const page = useMaintenancePage();
       description="Scan the filed library and fix what it finds."
     >
       <template #actions>
+        <UiDensityControl v-if="page.view.value" v-model="density" />
         <UiButton
           :busy="page.maintenance.isFetching.value"
           @click="page.scope.value !== null && page.view.value ? page.scanAll() : page.refresh()"
@@ -103,6 +114,7 @@ const page = useMaintenancePage();
           v-if="page.resolvedLane.value && page.view.value"
           :lane="page.resolvedLane.value"
           :page="page"
+          :density="density"
           @rename-all="page.startRename"
           @file-all="page.startFileAll"
           @apply-bulk="page.applyBulk"

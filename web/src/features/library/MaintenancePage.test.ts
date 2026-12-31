@@ -606,3 +606,19 @@ it("says what a bulk apply changed and what it could not", async () => {
   expect(toast.textContent).toContain("Retagged 1, deleted 1.");
   expect(toast.textContent).toContain("/lib/Album/b.flac: permission denied");
 });
+
+it("toggles the shared row density on Maintenance and keeps the row's audit line in compact", async () => {
+  const libraryMaintenance = vi.fn(() => maintenance());
+  mockApp({ getSettings: () => onboarded, libraryMaintenance });
+  await renderApp("/library/maintenance");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await openLane(/Names & tags/);
+  await screen.findByText(/Old Name\.flac/);
+  await userEvent.click(screen.getByRole("radio", { name: "Compact" }));
+
+  const row = screen.getByText(/Old Name\.flac/).closest(".list-row");
+  expect(row?.getAttribute("data-density")).toBe("compact");
+  expect(row?.textContent).toContain("Old Name.flac");
+  expect(localStorage.getItem("darksoulseek.list_density")).toBe("compact");
+});

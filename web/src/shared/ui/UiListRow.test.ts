@@ -123,3 +123,10 @@ it("drops the meta line and shrinks the density when the library is compact", ()
   expect(screen.queryByText("2 tracks: A2, B1")).toBeNull();
   expect(container.querySelector(".list-row")?.getAttribute("data-density")).toBe("compact");
 });
+
+it("keeps the meta line in compact when the page says the meta is its state", () => {
+  const { container } = renderRow({ density: "compact", keepMeta: true });
+
+  expect(screen.getByText("2 tracks: A2, B1")).toBeTruthy();
+  expect(container.querySelector(".list-row")?.getAttribute("data-density")).toBe("compact");
+});
