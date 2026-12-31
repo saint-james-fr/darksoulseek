@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Command;
 use std::sync::Arc;
+use std::time::Duration;
 
 use domain::{FileId, Input, Position, ReleaseId, TrackOutcome};
 use dss_api::library_maintenance::{
@@ -20,7 +21,7 @@ use dss_api::library_maintenance::{
 use dss_api::tools::{
     BatchRowDto, EnrichReportDto, read_library_path_log, rename_track, rename_tracks,
 };
-use dss_api::{Api, Ports};
+use dss_api::{Api, CommandError, Ports};
 use dss_core::engine::PortCheck;
 use dss_core::jobs::Origin;
 use dss_testkit::{World, release_tracks};
@@ -33,6 +34,18 @@ impl Ports for NoPort {
         unreachable!("maintenance never checks a port")
     }
 }
+
+const EVERYTHING: MaintenanceApplyOptions = MaintenanceApplyOptions {
+    retag: true,
+    delete_copies: true,
+    clear_stale_refs: true,
+};
+
+const NOTHING: MaintenanceApplyOptions = MaintenanceApplyOptions {
+    retag: false,
+    delete_copies: false,
+    clear_stale_refs: false,
+};
 
 struct Library {
     world: World,
@@ -120,18 +133,20 @@ impl Library {
     }
 
     fn apply(&self, report: String) -> EnrichReportDto {
-        self.world
-            .block_on(apply_library_maintenance(
-                &self.api,
-                report,
-                MaintenanceApplyOptions {
-                    retag: true,
-                    delete_copies: true,
-                    clear_stale_refs: true,
-                },
-                |_| {},
-            ))
-            .expect("the pass runs")
+        self.try_apply(report, EVERYTHING).expect("the pass runs")
+    }
+
+    fn try_apply(
+        &self,
+        report: String,
+        options: MaintenanceApplyOptions,
+    ) -> Result<EnrichReportDto, CommandError> {
+        self.world.block_on(apply_library_maintenance(
+            &self.api,
+            report,
+            options,
+            |_| {},
+        ))
     }
 
     fn delete_track(&self, position: &str) {
@@ -265,4 +280,105 @@ fn one_rename_is_logged_like_a_batch_of_them() {
         .block_on(read_library_path_log(&library.api, "renames".into()))
         .expect("the log");
     assert_eq!(log.lines().count(), 3, "a header and two moves: {log}");
+}
+
+#[test]
+fn each_part_of_a_pass_runs_only_when_it_is_asked_for() {
+    let mut library = Library::new(&[("A1", "Paper Girl"), ("A2", "Microscopic")]);
+    library.filed("A1", "Paper Girl.flac");
+    let gone = library.filed("A2", "Microscopic.flac");
+    let copy = library.album.join("01 Paper Girl.mp3");
+    song(&copy);
+    fs::remove_file(&gone).expect("deleted by hand");
+    let (report, _) = library.scan();
+    let did = |options| {
+        let applied = library
+            .try_apply(report.clone(), options)
+            .expect("the pass runs");
+        assert_eq!(applied.failed, Vec::<String>::new());
+        (applied.tagged, applied.deleted, applied.cleared)
+    };
+
+    assert_eq!(did(NOTHING), (0, 0, 0));
+    assert!(copy.exists());
+    assert_eq!(library.filed_at("A2"), Some(gone));
+    assert_eq!(
+        did(MaintenanceApplyOptions {
+            clear_stale_refs: true,
+            ..NOTHING
+        }),
+        (0, 0, 1)
+    );
+    assert_eq!(
+        did(MaintenanceApplyOptions {
+            delete_copies: true,
+            ..NOTHING
+        }),
+        (0, 1, 0)
+    );
+    assert_eq!(
+        did(MaintenanceApplyOptions {
+            retag: true,
+            ..NOTHING
+        }),
+        (1, 0, 0)
+    );
+}
+
+#[test]
+fn a_pass_tags_only_the_files_its_report_lists() {
+    let mut library = Library::new(&[("A1", "Paper Girl"), ("A2", "Microscopic")]);
+    library.filed("A1", "Paper Girl.flac");
+    let (report, _) = library.scan();
+    let since = library.filed("A2", "Microscopic.flac");
+    let before = fs::read(&since).expect("the file");
+
+    assert_eq!(library.apply(report).tagged, 1);
+    assert_eq!(fs::read(&since).expect("the file"), before);
+}
+
+#[test]
+fn the_page_opens_on_the_newest_scan_of_the_whole_library() {
+    let mut library = Library::new(&[("A1", "Paper Girl")]);
+    library.filed("A1", "Paper Girl.flac");
+    let open = |library: &Library| {
+        library
+            .world
+            .block_on(load_library_maintenance(&library.api, None))
+            .map(|loaded| loaded.json_path)
+    };
+    let scan_one_release = |library: &mut Library| {
+        library.world.advance(Duration::from_secs(60));
+        let release = u32::try_from(library.release.0).expect("a small id");
+        library
+            .world
+            .block_on(library_maintenance(&library.api, Some(release), |_| {}))
+            .expect("the scan runs");
+    };
+
+    assert!(open(&library).is_err(), "nothing was scanned yet");
+    scan_one_release(&mut library);
+    assert!(open(&library).is_err(), "one release is not the library");
+    library.world.advance(Duration::from_secs(60));
+    let (full, _) = library.scan();
+    scan_one_release(&mut library);
+
+    assert_eq!(open(&library).expect("the full scan"), full);
+}
+
+#[test]
+fn only_a_report_in_the_data_folder_is_run() {
+    let mut library = Library::new(&[("A1", "Paper Girl")]);
+    library.filed("A1", "Paper Girl.flac");
+    let (report, _) = library.scan();
+    let elsewhere = tempfile::tempdir().expect("a folder");
+    let name = Path::new(&report).file_name().expect("a name");
+    let copy = elsewhere.path().join(name);
+    fs::copy(&report, &copy).expect("a copy with the same name");
+
+    for path in [copy, elsewhere.path().join("maintenance-1.json")] {
+        let refused = library.try_apply(path.to_string_lossy().into_owned(), EVERYTHING);
+        assert!(matches!(refused, Err(CommandError::Invalid { .. })));
+    }
+    assert_eq!(library.apply(report).tagged, 1, "the real one still runs");
 }
