@@ -24,7 +24,7 @@ VITE_PORT="${VITE_PORT:-5180}"
 SLSKD_PORT="${SLSKD_PORT:-5030}"
 SLSKD_WEB_PORT="${SLSKD_WEB_PORT:-50300}"
 USERNAME="admin"
-PASSWORD="admin"
+PASSWORD="admin-dev" # the daemon refuses fewer than 8 characters
 container="darksoulseek-health-demo-$$"
 
 mkdir -p "$data" "$library_dir" "$downloads" "$incomplete"
@@ -64,10 +64,8 @@ with open(secret, "w") as file:
 PY
 chmod 600 "$data/secrets.json"
 
-if [[ ! -f "$data/password" ]]; then
-    say "login for the dev UI: $USERNAME / $PASSWORD"
-    printf '%s\n' "$PASSWORD" | "$daemon" passwd --data-dir "$data" --username "$USERNAME" >/dev/null
-fi
+say "login for the dev UI: $USERNAME / $PASSWORD"
+printf '%s\n' "$PASSWORD" | "$daemon" passwd --data-dir "$data" --username "$USERNAME" >/dev/null
 
 for port in "$PORT" "$VITE_PORT"; do
     if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
@@ -88,8 +86,7 @@ if [[ -n "$slskd_free" ]]; then
     key="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
     say "starting slskd on $SLSKD_PORT (optional; library health needs no engine)"
     docker run -d --name "$container" \
-        -e SLSKD_SLSK_USERNAME="dss-health-demo" \
-        -e SLSKD_SLSK_PASSWORD="not-a-real-password" \
+        -e SLSKD_FLAGS_NO_CONNECT=true \
         -e SLSKD_API_KEY="$key" \
         -e SLSKD_DOWNLOADS_DIR=/downloads \
         -e SLSKD_INCOMPLETE_DIR=/incomplete \

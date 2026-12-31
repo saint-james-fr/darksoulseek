@@ -15,7 +15,7 @@ PY
 
 base="${DAEMON_URL:-http://127.0.0.1:6767}"
 user="${DSS_USER:-admin}"
-pass="${DSS_PASS:-admin}"
+pass="${DSS_PASS:-admin-dev}"
 cookie="$(mktemp)"
 trap 'rm -f "$cookie"' EXIT
 

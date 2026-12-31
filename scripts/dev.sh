@@ -80,7 +80,7 @@ VITE_PORT="${VITE_PORT:-5180}"
 SLSKD_PORT="${SLSKD_PORT:-5030}"
 SLSKD_WEB_PORT="${SLSKD_WEB_PORT:-50300}"
 USERNAME="admin"
-PASSWORD="admin"
+PASSWORD="admin-dev" # the daemon refuses fewer than 8 characters
 # Named for this checkout and this run: cleanup can then tell a live sibling worktree's engine from an orphan.
 source "$repo/scripts/dev-engines.sh"
 container="$(engine_container_name "$repo" "$$")"
@@ -468,10 +468,9 @@ fi
 
 point_engine "$data/app.db" "$SLSKD_PORT"
 
-if [[ ! -f "$data/password" ]]; then
-    say "creating the account ($USERNAME / $PASSWORD)"
-    printf '%s\n' "$PASSWORD" | "$daemon" passwd --data-dir "$data" --username "$USERNAME" >/dev/null
-fi
+# Every run, not only the first: this script signs in below, and a kept store may hold an older password.
+say "setting the account ($USERNAME / $PASSWORD)"
+printf '%s\n' "$PASSWORD" | "$daemon" passwd --data-dir "$data" --username "$USERNAME" >/dev/null
 
 key="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
 
