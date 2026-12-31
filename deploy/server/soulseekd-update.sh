@@ -3,7 +3,9 @@
 #
 # Installed to /usr/local/bin/soulseekd-update by deploy/server-update.sh and run by
 # soulseekd-update.timer as root. Pulls SOULSEEK_IMAGE, compares the pulled image with the
-# running container's image and recreates the daemon only when it changed. A local-only
+# running container's image and recreates the daemon only when it changed. When it did not,
+# a daemon that is unhealthy or keeps restarting still fails the unit, on every run: a bad
+# rollout stays visible in `systemctl --failed` until it is fixed. A local-only
 # tag (from `just deploy-server --ref ...`) fails the pull and is left alone; point
 # SOULSEEK_IMAGE at a registry tag (e.g. ghcr.io/<owner>/darksoulseek:develop) to opt in.
 set -euo pipefail
@@ -23,6 +25,14 @@ fi
 
 pulled="$(docker image inspect --format '{{.Id}}' "$image")"
 if [[ "$pulled" == "$running" ]]; then
+    # A container somebody stopped is "exited": that is a choice, not a failure.
+    state="$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' soulseekd)"
+    case "$state" in
+    restarting* | "running unhealthy")
+        echo "soulseekd-update: soulseekd runs $image but is $state; see: docker logs soulseekd" >&2
+        exit 1
+        ;;
+    esac
     exit 0
 fi
 
