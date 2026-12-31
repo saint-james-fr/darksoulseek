@@ -11,8 +11,9 @@ on:
     types: [completed]
     branches: [develop]
 
+# By event too: a scheduled or manual Check only skips the job below, and must not cancel the build of a push.
 concurrency:
-  group: develop-image-${{ github.event.workflow_run.head_branch }}
+  group: develop-image-${{ github.event.workflow_run.head_branch }}-${{ github.event.workflow_run.event }}
   cancel-in-progress: true
 
 defaults:
