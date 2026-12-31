@@ -421,7 +421,9 @@ pub async fn hunt_release<D, S, C>(
 /// Back to not hunted: queued searches are withdrawn, candidates already found stay.
 pub async fn stop_hunt<D, S, C>(app: &Api<D, S, C>, release_id: u32) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
-    Ok(app.handle(id, Input::StopHunt, Origin::User).await?)
+    Ok(app
+        .handle(id, Input::StopHunt { pause: true }, Origin::User)
+        .await?)
 }
 
 /// Never hunt this release: every track is unwanted, and Auto ignores it until Unskip.

@@ -36,29 +36,19 @@ impl App {
         Ok(started)
     }
 
-    /// Hunt one release. A release with a tracklist but **no** wanted tracks cannot be hunted by `decide` (the
-    /// "a wrong title is worse than a number" guard has a sibling here: hunting nothing is pointless). The user
-    /// pressing Hunt on such a row has said what they want, so want every track first and then hunt. The domain
-    /// invariant is unchanged: by the time `HuntRelease` arrives, the release does have wanted tracks.
+    /// Hunt one release. Pressing Hunt on a skipped one means the user changed their mind, so it is unskipped; the
+    /// domain refuses a bare hunt of it, which is what keeps Auto away.
     pub async fn hunt_or_want(&self, id: ReleaseId) -> Result<(), HandleError> {
         let release = self.read(move |conn| load_release(conn, id)).await?;
         let Some(release) = release else {
             return Err(HandleError::UnknownRelease(id));
         };
-        if !release.tracks.is_empty() && release.tracks.iter().all(|track| !track.wanted) {
-            for position in release.tracks.iter().map(|track| track.position.clone()) {
-                self.handle(
-                    id,
-                    Input::SetTrackWanted {
-                        position,
-                        wanted: true,
-                    },
-                    Origin::User,
-                )
-                .await?;
-            }
-        }
-        self.handle(id, Input::HuntRelease, Origin::User).await
+        let input = if release.skipped_at.is_some() {
+            Input::UnskipRelease
+        } else {
+            Input::HuntRelease
+        };
+        self.handle(id, input, Origin::User).await
     }
 
     /// Want one unticked track and hunt for it: start a release hunt, or force that track's search if already hunting.

@@ -386,7 +386,7 @@ fn late_results_change_nothing() {
 pub(crate) fn stop_hunt_withdraws_queued_searches_and_keeps_sources() {
     let release = hunting(&["A1", "A2"]).source("p", &["A1"]).build().unwrap();
 
-    let d = decide(&release, Input::StopHunt, &now_ctx()).unwrap();
+    let d = decide(&release, Input::StopHunt { pause: true }, &now_ctx()).unwrap();
 
     assert!(!d.release.is_hunting());
     assert_eq!(d.release.hunt_paused_at, Some(now_ctx().now));
@@ -394,7 +394,7 @@ pub(crate) fn stop_hunt_withdraws_queued_searches_and_keeps_sources() {
     assert_eq!(d.history, [History::HuntStopped]);
     assert_eq!(d.withdraw, search_jobs(&release));
     assert!(
-        decide(&d.release, Input::StopHunt, &now_ctx())
+        decide(&d.release, Input::StopHunt { pause: true }, &now_ctx())
             .unwrap()
             .is_noop(&d.release)
     );
@@ -402,6 +402,10 @@ pub(crate) fn stop_hunt_withdraws_queued_searches_and_keeps_sources() {
     let resumed = decide(&d.release, Input::HuntRelease, &now_ctx()).unwrap();
     assert!(resumed.release.is_hunting());
     assert_eq!(resumed.release.hunt_paused_at, None);
+
+    let cleared = decide(&release, Input::StopHunt { pause: false }, &now_ctx()).unwrap();
+    assert!(!cleared.release.is_hunting());
+    assert_eq!(cleared.release.hunt_paused_at, None, "Auto may resume it");
 }
 
 #[test]

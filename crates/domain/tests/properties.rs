@@ -205,7 +205,7 @@ fn search_strategy() -> impl Strategy<Value = Input> {
 fn input_strategy() -> impl Strategy<Value = Input> {
     prop_oneof![
         search_strategy(),
-        Just(Input::StopHunt),
+        any::<bool>().prop_map(|pause| Input::StopHunt { pause }),
         malformed_sync_strategy(),
         (0..POSITIONS + 2, any::<bool>()).prop_map(|(index, wanted)| Input::SetTrackWanted {
             position: Position(position(index)),

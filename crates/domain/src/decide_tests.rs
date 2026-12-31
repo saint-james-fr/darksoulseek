@@ -83,7 +83,7 @@ fn table_test_for(input: &Input) -> fn() {
         Input::HuntRelease => hunt_starts_a_release_search,
         Input::SkipRelease | Input::UnskipRelease => skip::skip_is_permanent_until_unskip,
         Input::UndoSkip { .. } => skip::undo_skip_restores_the_ticks_and_the_hunt,
-        Input::StopHunt => {
+        Input::StopHunt { .. } => {
             crate::hunting::tests::stop_hunt_withdraws_queued_searches_and_keeps_sources
         }
         Input::SearchFinished(_) => {
@@ -146,7 +146,7 @@ fn every_input_variant_has_a_table_test() {
             hunting: false,
             paused: false,
         },
-        Input::StopHunt,
+        Input::StopHunt { pause: true },
         Input::SearchFinished(Box::new(crate::input::FinishedSearch {
             target: crate::input::SearchTarget::Release,
             query: String::new(),
@@ -845,6 +845,26 @@ fn hunt_with_everything_filed_is_rejected() {
     assert_eq!(
         decide(&release, Input::HuntRelease, &now_ctx()),
         Err(Rejected::NothingToHunt)
+    );
+}
+
+#[test]
+fn hunting_an_unskipped_release_with_nothing_ticked_wants_every_track() {
+    let mut release = synced(&["A1", "A2"]);
+    for track in &mut release.tracks {
+        track.wanted = false;
+    }
+
+    let d = decide(&release, Input::HuntRelease, &now_ctx()).unwrap();
+
+    assert!(d.release.is_hunting());
+    assert!(d.release.tracks.iter().all(|track| track.wanted));
+
+    release.skipped_at = Some(Timestamp(1));
+    assert_eq!(
+        decide(&release, Input::HuntRelease, &now_ctx()),
+        Err(Rejected::NothingToHunt),
+        "a skip is the user's no"
     );
 }
 
