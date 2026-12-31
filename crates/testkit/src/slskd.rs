@@ -251,6 +251,7 @@ struct FakeSlskdState {
     polls_to_finish: u32,
     held: bool,
     rate_limited_starts: u32,
+    errored_searches: u32,
     failures: VecDeque<SlskdError>,
     requests: Vec<String>,
     stalled_peers: HashSet<PeerName>,
@@ -326,6 +327,7 @@ impl Default for FakeSlskd {
                 polls_to_finish: 1,
                 held: false,
                 rate_limited_starts: 0,
+                errored_searches: 0,
                 failures: VecDeque::new(),
                 requests: Vec::new(),
                 stalled_peers: HashSet::new(),
@@ -475,6 +477,11 @@ impl FakeSlskd {
     /// The next request fails with `error`, whatever it is.
     pub fn fail_next(&self, error: SlskdError) {
         self.state().failures.push_back(error);
+    }
+
+    /// The next search starts, then loses its Soulseek connection on the way.
+    pub fn break_next_search(&self) {
+        self.state().errored_searches += 1;
     }
 
     /// Downloads from this peer report stalled on enqueue, as when a transfer never moves.
@@ -704,6 +711,10 @@ impl Slskd for FakeSlskd {
             search.ended = Some("Completed, Errored");
             state.searches.insert(request.id.clone(), search);
             return Err(SlskdError::NotLoggedIn(NOT_LOGGED_IN.into()));
+        }
+        if state.errored_searches > 0 {
+            state.errored_searches -= 1;
+            search.ended = Some("Completed, Errored");
         }
         search.answers = state.answers(&request.text, limit);
         state.searches.insert(request.id.clone(), search);

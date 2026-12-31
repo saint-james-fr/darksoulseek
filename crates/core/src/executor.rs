@@ -12,7 +12,7 @@ use crate::library::{
 };
 use crate::release::HandleError;
 use crate::release::store::load_release;
-use crate::search::{SearchTuning, run_search};
+use crate::search::run_search;
 use crate::settings::read_settings;
 use crate::slskd::Slskd;
 use crate::store::StoreError;
@@ -30,7 +30,6 @@ pub struct Executor<D, S> {
     library: SharedLibraryFs,
     volume_space: SharedVolumeSpace,
     tagger: SharedTagWriter,
-    tuning: SearchTuning,
 }
 
 /// How long a job waits after the store or the keychain failed under it.
@@ -80,7 +79,6 @@ impl<D: Discogs, S: Slskd> Executor<D, S> {
             library,
             volume_space,
             tagger,
-            tuning: SearchTuning::default(),
         }
     }
 }
@@ -134,7 +132,6 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 run_search(
                     &self.app,
                     &*self.slskd,
-                    self.tuning,
                     &job,
                     *release,
                     SearchTarget::Release,
@@ -145,7 +142,6 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 run_search(
                     &self.app,
                     &*self.slskd,
-                    self.tuning,
                     &job,
                     *release,
                     SearchTarget::Track(track.clone()),

@@ -353,10 +353,7 @@ impl World {
         let before_hist = self.history_by_release();
         let before_rollup = self.release_rollups();
         loop {
-            let ran = self
-                .runtime
-                .block_on(self.runner.run_until_idle())
-                .expect("job runner");
+            let ran = self.drain_jobs();
             if ran.is_empty()
                 && self
                     .runtime
@@ -410,6 +407,24 @@ impl World {
         ran
     }
 
+    /// Runs due jobs. The clock moves only while one of them sleeps on it, as a search waiting for its answers does.
+    fn drain_jobs(&self) -> Vec<dss_core::jobs::JobId> {
+        self.runtime.block_on(async {
+            let mut jobs = std::pin::pin!(self.runner.run_until_idle());
+            loop {
+                tokio::select! {
+                    biased;
+                    ran = &mut jobs => break ran.expect("job runner"),
+                    () = tokio::task::yield_now() => {
+                        if self.clock.is_awaited() {
+                            self.clock.advance(Duration::from_millis(250));
+                        }
+                    }
+                }
+            }
+        })
+    }
+
     /// Runs due jobs but not the transfer monitor, for a test that must act while a transfer is still in flight.
     ///
     /// Notices are drained but not compared: a transfer moving between active states (queued → in progress) is a
@@ -418,10 +433,7 @@ impl World {
     /// `run_until_idle`.
     pub fn run_jobs_only(&mut self) -> Vec<JobPayload> {
         loop {
-            let ran = self
-                .runtime
-                .block_on(self.runner.run_until_idle())
-                .expect("job runner");
+            let ran = self.drain_jobs();
             if ran.is_empty() {
                 break;
             }
