@@ -122,6 +122,9 @@ impl From<CommandError> for ApiError {
     fn from(error: CommandError) -> Self {
         match error {
             CommandError::Invalid { message } => Self::invalid(message),
+            CommandError::Unverified { message } => {
+                Self::new(StatusCode::BAD_REQUEST, "unverified", message)
+            }
             CommandError::Unavailable { message } => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message)
             }

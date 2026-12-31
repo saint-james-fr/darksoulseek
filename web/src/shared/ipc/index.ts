@@ -1,7 +1,10 @@
+import type { CommandError } from "./bindings";
+
 export { commands, events } from "./bindings";
 export type {
   ActiveTransferDto,
   ActiveTransferLineDto,
+  AppliedTrackDto,
   AutoScopeDto,
   BatchResultDto,
   BatchRowDto,
@@ -19,6 +22,7 @@ export type {
   FoldersDto,
   HealthDto,
   HealthRowDto,
+  MaintenanceAppliedDto,
   MaintenanceApplyOptions,
   MaintenanceProgress,
   JobFailureDto,
@@ -66,6 +70,13 @@ export type {
 export { confirmAction } from "./confirm";
 export { downloadTextFile, openInBrowser, pickFolder, pickSavePath } from "./native";
 export { inShell } from "./transport";
+
+/** Whether a download was refused for a file the matcher doubts: the one refusal the user can overrule. */
+export const isUnverifiedRefusal = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  error.code === ("unverified" satisfies CommandError["code"]);
 
 /** What a failed command says, for showing next to the control that sent it. */
 export const errorMessage = (error: unknown): string => {

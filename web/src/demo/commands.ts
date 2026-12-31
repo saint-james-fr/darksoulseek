@@ -526,7 +526,6 @@ export const demoCommands = (version: string): Handlers => ({
   libraryMaintenance: ({ release }) => scan(release),
   loadLibraryMaintenance: () => scanResult(),
   applyLibraryMaintenance: ({ options }) => applyAll(options),
-  renameTrack: ({ release, position }) => fix(release, position),
   renameTracks: ({ rows }) => batch(rows),
   fileTracks: ({ rows }) => batch(rows),
   writeTrackTags: ({ release, position }) => {

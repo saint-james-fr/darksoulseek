@@ -56,7 +56,7 @@ export type DemoRelease = {
   searchedAt: number | null;
   finishedAt: number | null;
   found: CandidateDto[];
-  history: { at: number; what: string; line: string }[];
+  history: { at: number; line: string }[];
 };
 
 export const now = () => Date.now();
@@ -91,9 +91,7 @@ const seed = (record: DemoRecord, index: number): DemoRelease => {
     searchedAt: searched ? now() - (index + 3) * 7 * MINUTE : null,
     finishedAt: record.start === "complete" ? now() - (index + 1) * 26 * 60 * MINUTE : null,
     found: searched ? foldersFor(record) : [],
-    history: searched
-      ? [{ at: now() - (index + 3) * 7 * MINUTE, what: "hunt_started", line: "hunting" }]
-      : [],
+    history: searched ? [{ at: now() - (index + 3) * 7 * MINUTE, line: "hunting" }] : [],
   };
 };
 
@@ -329,8 +327,8 @@ export const announce = (release: DemoRelease, disk = false) => {
   void events.notice.emit({ kind: "release_changed", release: release.id, library_disk: disk });
 };
 
-const note = (release: DemoRelease, area: "search" | "download" | "library", what: string, line: string) => {
-  release.history.unshift({ at: now(), what, line });
+const note = (release: DemoRelease, area: "search" | "download" | "library", line: string) => {
+  release.history.unshift({ at: now(), line });
   world.log.unshift({
     at: new Date().toISOString(),
     release: release.id,
@@ -349,7 +347,7 @@ export const hunt = (release: DemoRelease) => {
   }
   release.hunting = true;
   release.search = "queued";
-  note(release, "search", "hunt_started", "hunting");
+  note(release, "search", "hunting");
   announce(release);
   wake();
 };
@@ -370,7 +368,7 @@ export const cancel = (release: DemoRelease, position?: string) => {
       track.transfer = null;
     }
   }
-  note(release, "download", "transfer_canceled", "download canceled");
+  note(release, "download", "download canceled");
   announce(release);
 };
 
@@ -392,7 +390,7 @@ export const download = (release: DemoRelease, picks: readonly PickDto[]) => {
       state: "requested",
       since: now(),
     };
-    note(release, "download", "transfer_requested", `requested ${track.position} from ${pick.peer}`);
+    note(release, "download", `requested ${track.position} from ${pick.peer}`);
   }
   release.hunting = true;
   announce(release);
@@ -422,12 +420,7 @@ const finishSearch = (release: DemoRelease) => {
   release.search = "idle";
   release.searchedAt = now();
   release.found = foldersFor(release.record);
-  note(
-    release,
-    "search",
-    "searched",
-    `searched "${queryOf(release.record)}", ${String(release.found.length)} found`,
-  );
+  note(release, "search", `searched "${queryOf(release.record)}", ${String(release.found.length)} found`);
   const unfound = new Set(
     planOf(release)
       .leftOut.filter((left) => left.why === "no_source")
@@ -460,7 +453,7 @@ const advanceTransfer = (release: DemoRelease, track: DemoTrack, transfer: Trans
       const next = release.found.find((each) => each.freeSlot && each.verified[index]);
       const file = next?.tracks[index];
       if (waited > 5_000 && next && file) {
-        note(release, "download", "moved_on", `${transfer.peer} kept us waiting, trying ${next.peer}`);
+        note(release, "download", `${transfer.peer} kept us waiting, trying ${next.peer}`);
         track.transfer = {
           peer: next.peer,
           path: file.path,
@@ -479,7 +472,7 @@ const advanceTransfer = (release: DemoRelease, track: DemoTrack, transfer: Trans
         const extension = transfer.path.split(".").pop() ?? "flac";
         track.filed = `${folderOf(release.record)}/${track.title}.${extension}`;
         track.transfer = null;
-        note(release, "library", "filed", `filed ${track.position} ${track.title}`);
+        note(release, "library", `filed ${track.position} ${track.title}`);
         if (missing(release).length === 0) {
           release.hunting = false;
           release.finishedAt = now();

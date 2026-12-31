@@ -87,8 +87,6 @@ pub enum TimelineRowDto {
     Entry {
         /// Milliseconds since the Unix epoch.
         at: f64,
-        /// The entry as the domain names it (`hunt_started`, `searched`, …).
-        what: String,
         /// A short line the page can print without decoding the entry itself.
         line: String,
     },

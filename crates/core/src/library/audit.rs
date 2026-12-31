@@ -6,15 +6,13 @@
 //! `no_title_tag` when there is no title tag to compare; `disagree` when no two agree; plus the file-level
 //! `missing_file` and `unreadable`.
 
+use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use domain::search::{library_stem, normalize_for_match};
-use lofty::prelude::TaggedFileExt;
 
+use crate::library::report::{TagSnapshot, tag_snapshot};
 use crate::library::tools::FiledTrack;
-use crate::library::track_title::file_key_of_title;
 
 /// What the three-fold comparison concluded for one file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -46,10 +44,7 @@ impl AuditClass {
 /// What reading a file's identity found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdentityRead {
-    Tags {
-        title: Option<String>,
-        track: Option<String>,
-    },
+    Tags(Box<TagSnapshot>),
     Missing,
     Unreadable,
 }
@@ -85,58 +80,11 @@ impl AuditReport {
     }
 }
 
-/// Audits every filed track. `read` is the file probe, so tests do not need real audio.
-pub fn audit<F>(tracks: &[FiledTrack], read: F) -> AuditReport
-where
-    F: Fn(&Path) -> IdentityRead,
-{
-    let mut report = AuditReport {
-        filed: tracks.len(),
-        ..AuditReport::default()
-    };
-    for track in tracks {
-        let read = read(&track.path);
-        match classify(track, &read) {
-            Some(class) => report.rows.push(row_for(track, &read, class)),
-            None => report.agree += 1,
-        }
-    }
-    report
-}
-
-/// Audits the real library, reading files with a small fixed worker pool: the library is usually a network share,
-/// where one file open costs tens of milliseconds.
-#[must_use]
-pub fn audit_from_disk(tracks: &[FiledTrack]) -> AuditReport {
-    let reads: Vec<Mutex<Option<IdentityRead>>> = tracks.iter().map(|_| Mutex::new(None)).collect();
-    let next = AtomicUsize::new(0);
-    let workers = crate::library::report::FILE_CONCURRENCY.min(tracks.len().max(1));
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                loop {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    if index >= tracks.len() {
-                        break;
-                    }
-                    let read = read_identity(&tracks[index].path);
-                    if let Ok(mut slot) = reads[index].lock() {
-                        *slot = Some(read);
-                    }
-                }
-            });
-        }
-    });
-    let mut report = AuditReport {
-        filed: tracks.len(),
-        ..AuditReport::default()
-    };
-    for (track, read) in tracks.iter().zip(&reads) {
-        let read = read
-            .lock()
-            .ok()
-            .and_then(|mut slot| slot.take())
-            .unwrap_or(IdentityRead::Unreadable);
+/// Audits every filed track against what reading its file found.
+pub fn audit<'a>(files: impl IntoIterator<Item = (&'a FiledTrack, IdentityRead)>) -> AuditReport {
+    let mut report = AuditReport::default();
+    for (track, read) in files {
+        report.filed += 1;
         match classify(track, &read) {
             Some(class) => report.rows.push(row_for(track, &read, class)),
             None => report.agree += 1,
@@ -147,16 +95,13 @@ pub fn audit_from_disk(tracks: &[FiledTrack]) -> AuditReport {
 
 /// `None` means the store, the tag and the name agree.
 fn classify(track: &FiledTrack, read: &IdentityRead) -> Option<AuditClass> {
-    match read {
+    let tags = match read {
         IdentityRead::Missing => return Some(AuditClass::MissingFile),
         IdentityRead::Unreadable => return Some(AuditClass::Unreadable),
-        IdentityRead::Tags { .. } => {}
-    }
-    let IdentityRead::Tags { title, .. } = read else {
-        return Some(AuditClass::Disagree);
+        IdentityRead::Tags(tags) => tags,
     };
     let stored = normalize_for_match(&track.title);
-    let tag = normalize_for_match(title.as_deref().unwrap_or_default());
+    let tag = normalize_for_match(tags.title.as_deref().unwrap_or_default());
     let stem = track
         .path
         .file_name()
@@ -193,7 +138,7 @@ fn classify(track: &FiledTrack, read: &IdentityRead) -> Option<AuditClass> {
 
 fn row_for(track: &FiledTrack, read: &IdentityRead, class: AuditClass) -> AuditRow {
     let (tag_title, tag_track) = match read {
-        IdentityRead::Tags { title, track } => (title.clone(), track.clone()),
+        IdentityRead::Tags(tags) => (tags.title.clone(), tags.track.clone()),
         IdentityRead::Missing | IdentityRead::Unreadable => (None, None),
     };
     AuditRow {
@@ -214,33 +159,19 @@ fn row_for(track: &FiledTrack, read: &IdentityRead, class: AuditClass) -> AuditR
     }
 }
 
-/// Reads a real file's `TITLE` and `TRACKNUMBER`.
+/// Reads a real file's tags. A share that fails to answer is not the same as a file that is gone.
 #[must_use]
 pub fn read_identity(path: &Path) -> IdentityRead {
-    if !path.is_file() {
-        return IdentityRead::Missing;
-    }
-    let Ok(tagged) = lofty::read_from_path(path) else {
-        return IdentityRead::Unreadable;
-    };
-    let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
-    let (title, track) = match tag {
-        Some(tag) => {
-            use lofty::prelude::{Accessor, ItemKey};
-            (
-                tag.title().map(|title| title.to_string()),
-                tag.get_string(ItemKey::TrackNumber).map(str::to_owned),
-            )
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => return IdentityRead::Missing,
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return IdentityRead::Missing;
         }
-        None => (None, None),
-    };
-    IdentityRead::Tags { title, track }
-}
-
-/// The file-name key of a title, for the UI's "rename to" preview.
-#[must_use]
-pub fn title_key(title: &str) -> String {
-    file_key_of_title(title)
+        Ok(_) | Err(_) => {}
+    }
+    tag_snapshot(path).map_or(IdentityRead::Unreadable, |tags| {
+        IdentityRead::Tags(Box::new(tags))
+    })
 }
 
 #[cfg(test)]
@@ -271,69 +202,73 @@ mod tests {
     }
 
     fn tags(title: &str, track: &str) -> IdentityRead {
-        IdentityRead::Tags {
+        IdentityRead::Tags(Box::new(TagSnapshot {
             title: Some(title.into()),
             track: Some(track.into()),
-        }
+            ..TagSnapshot::default()
+        }))
     }
 
     #[test]
     fn a_missing_file_is_reported_not_guessed() {
-        let report = audit(&[track("/lib/Album/Gone.flac", "Paper Girl")], |_| {
-            IdentityRead::Missing
-        });
+        let report = audit([(
+            &track("/lib/Album/Gone.flac", "Paper Girl"),
+            IdentityRead::Missing,
+        )]);
         assert_eq!(report.rows[0].class, AuditClass::MissingFile);
     }
 
     #[test]
     fn an_unreadable_file_is_reported_not_guessed() {
-        let report = audit(&[track("/lib/Album/Broken.flac", "Paper Girl")], |_| {
-            IdentityRead::Unreadable
-        });
+        let report = audit([(
+            &track("/lib/Album/Broken.flac", "Paper Girl"),
+            IdentityRead::Unreadable,
+        )]);
         assert_eq!(report.rows[0].class, AuditClass::Unreadable);
     }
 
     #[test]
     fn a_name_that_is_not_the_title_is_name_wrong() {
-        let report = audit(&[track("/lib/Album/Old Name.flac", "Paper Girl")], |_| {
-            tags("Paper Girl", "A1")
-        });
+        let report = audit([(
+            &track("/lib/Album/Old Name.flac", "Paper Girl"),
+            tags("Paper Girl", "A1"),
+        )]);
         assert_eq!(report.rows[0].class, AuditClass::NameWrong);
     }
 
     #[test]
     fn a_store_title_that_the_tag_contradicts_is_title_wrong() {
-        let report = audit(
-            &[track("/lib/Album/Paper Girl.flac", "Wrong Title")],
-            |_| tags("Paper Girl", "A1"),
-        );
+        let report = audit([(
+            &track("/lib/Album/Paper Girl.flac", "Wrong Title"),
+            tags("Paper Girl", "A1"),
+        )]);
         assert_eq!(report.rows[0].class, AuditClass::TitleWrong);
     }
 
     #[test]
     fn a_tag_that_the_store_and_name_contradict_is_tag_wrong() {
-        let report = audit(&[track("/lib/Album/Paper Girl.flac", "Paper Girl")], |_| {
-            tags("Another Title", "A1")
-        });
+        let report = audit([(
+            &track("/lib/Album/Paper Girl.flac", "Paper Girl"),
+            tags("Another Title", "A1"),
+        )]);
         assert_eq!(report.rows[0].class, AuditClass::TagWrong);
     }
 
     #[test]
     fn a_file_whose_tag_is_missing_is_its_own_class() {
-        let report = audit(&[track("/lib/Album/Paper Girl.flac", "Paper Girl")], |_| {
-            IdentityRead::Tags {
-                title: None,
-                track: Some("A1".into()),
-            }
-        });
+        let report = audit([(
+            &track("/lib/Album/Paper Girl.flac", "Paper Girl"),
+            IdentityRead::Tags(Box::default()),
+        )]);
         assert_eq!(report.rows[0].class, AuditClass::NoTitleTag);
     }
 
     #[test]
     fn nothing_agreeing_is_disagree() {
-        let report = audit(&[track("/lib/Album/Old Name.flac", "Paper Girl")], |_| {
-            tags("Another Title", "A1")
-        });
+        let report = audit([(
+            &track("/lib/Album/Old Name.flac", "Paper Girl"),
+            tags("Another Title", "A1"),
+        )]);
         assert_eq!(report.rows[0].class, AuditClass::Disagree);
     }
 }

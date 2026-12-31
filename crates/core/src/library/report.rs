@@ -4,53 +4,34 @@
 //! share it, so the file lists every deletion candidate with the reason and the track it would keep. Nothing here
 //! decides; it records what the pass would do so a wrong call is caught by reading rather than by losing a file.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 use domain::ReleaseId;
 
-use super::present::{file_names, missing_but_present};
-use super::tags::{TagPatch, patch_for_track};
-use super::tools::{CopyCandidate, ExtraCopyFolder, FiledTrack, FolderScan, by_folder, catalog_of};
+use super::tags::TagPatch;
+use super::tools::{CopyCandidate, ExtraCopyFolder};
 
 /// One file's tag change, as the report shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TagChange {
     pub path: PathBuf,
-    /// `(field, current, proposed)` — current is `None` when the file carries nothing.
-    #[serde(serialize_with = "fields_as_objects")]
-    pub fields: Vec<(&'static str, Option<String>, String)>,
+    pub fields: Vec<FieldChange>,
 }
 
-/// The JSON shape of a tag change: `{ "field": …, "current": …, "proposed": … }`, so a script or a model reads it
-/// without knowing this struct's layout.
-fn fields_as_objects<S: Serializer>(
-    fields: &[(&'static str, Option<String>, String)],
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    #[derive(Serialize)]
-    struct FieldJson<'a> {
-        field: &'a str,
-        current: Option<&'a str>,
-        proposed: &'a str,
-    }
-
-    let objects: Vec<FieldJson<'_>> = fields
-        .iter()
-        .map(|(field, current, proposed)| FieldJson {
-            field,
-            current: current.as_deref(),
-            proposed,
-        })
-        .collect();
-    objects.serialize(serializer)
+/// One tag field of a file: what it says now (`None` when the file carries nothing) and what it should say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldChange {
+    pub field: String,
+    pub current: Option<String>,
+    pub proposed: String,
 }
 
 /// One release's entry.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ReleaseReport {
     pub artist: String,
     pub title: String,
@@ -61,8 +42,21 @@ pub struct ReleaseReport {
     pub missing_on_disk: Vec<MissingButPresent>,
 }
 
-/// Everything one dry run found.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+impl ReleaseReport {
+    /// Whether there is nothing to say about this release.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+            && self.candidates.is_empty()
+            && self.extra_copies.is_none()
+            && self.missing_on_disk.is_empty()
+    }
+}
+
+/// Everything one dry run found. It is saved, and the saved copy says what a later pass may touch: a field may be
+/// added, but never renamed or removed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RunReport {
     pub releases: Vec<ReleaseReport>,
     pub files_scanned: usize,
@@ -70,6 +64,18 @@ pub struct RunReport {
 }
 
 impl RunReport {
+    /// How many files the run would retag.
+    #[must_use]
+    pub fn tag_changes(&self) -> usize {
+        self.releases.iter().map(|r| r.changes.len()).sum()
+    }
+
+    /// How many files the run would delete.
+    #[must_use]
+    pub fn deletions(&self) -> usize {
+        self.releases.iter().map(|r| r.candidates.len()).sum()
+    }
+
     /// Whether the run would change anything. A report with nothing to say is not written.
     #[must_use]
     pub fn is_empty(&self) -> bool {
@@ -93,10 +99,8 @@ impl RunReport {
             "Nothing has been written. Read the deletions below, then run the pass with apply enabled.\n\n",
         );
 
-        let deletions: usize = self.releases.iter().map(|r| r.candidates.len()).sum();
-        let changes: usize = self.releases.iter().map(|r| r.changes.len()).sum();
-        let _ = writeln!(out, "- `{changes}` files to retag");
-        let _ = writeln!(out, "- `{deletions}` files to delete");
+        let _ = writeln!(out, "- `{}` files to retag", self.tag_changes());
+        let _ = writeln!(out, "- `{}` files to delete", self.deletions());
         let missing: usize = self.releases.iter().map(|r| r.missing_on_disk.len()).sum();
         if missing > 0 {
             let _ = writeln!(
@@ -117,12 +121,18 @@ impl RunReport {
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    for (field, current, proposed) in &change.fields {
+                    for FieldChange {
+                        field,
+                        current,
+                        proposed,
+                    } in &change.fields
+                    {
                         let _ = writeln!(
                             out,
-                            "| {} | {field} | {} | {proposed} |",
+                            "| {} | {field} | {} | {} |",
                             escape(&file),
-                            current.as_deref().map_or_else(|| "—".to_owned(), escape)
+                            current.as_deref().map_or_else(|| "—".to_owned(), escape),
+                            escape(proposed)
                         );
                     }
                 }
@@ -190,7 +200,11 @@ pub fn tag_change(path: PathBuf, current: &TagSnapshot, patch: &TagPatch) -> Opt
         if now == Some(want.as_str()) {
             return;
         }
-        fields.push((name, now.map(str::to_owned), want.clone()));
+        fields.push(FieldChange {
+            field: name.to_owned(),
+            current: now.map(str::to_owned),
+            proposed: want.clone(),
+        });
     };
     consider("ALBUM", current.album.as_deref(), patch.album.as_ref());
     consider("ARTIST", current.artist.as_deref(), patch.artist.as_ref());
@@ -219,6 +233,8 @@ pub fn tag_change(path: PathBuf, current: &TagSnapshot, patch: &TagPatch) -> Opt
 /// What a file currently says, as far as the report needs to know. Produced by the tag read path.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TagSnapshot {
+    pub title: Option<String>,
+    pub track: Option<String>,
     pub album: Option<String>,
     pub artist: Option<String>,
     pub album_artist: Option<String>,
@@ -228,7 +244,7 @@ pub struct TagSnapshot {
     pub styles: Option<String>,
 }
 
-/// Reads the fields the report compares, from the file itself.
+/// Reads the fields the scan compares, from the file itself. A file without a tag has every field empty.
 ///
 /// Styles are joined the way the patch joins them (`"; "`), so a file carrying three `STYLE` values and a patch with
 /// the same three compare equal and a second run reports no change. `None` when the file cannot be read, which the
@@ -243,17 +259,21 @@ pub fn tag_snapshot(path: &Path) -> Option<TagSnapshot> {
         .ok()?
         .options(
             // Cover art is the expensive part: a FLAC's picture block can be megabytes, and seeking past it on a
-            // network share is what made this read take seconds per file. The report compares six text fields.
+            // network share is what made this read take seconds per file. The scan compares text fields.
             lofty::config::ParseOptions::new().read_cover_art(false),
         )
         .read()
         .ok()?;
-    let tag = tagged.primary_tag().or_else(|| tagged.first_tag())?;
+    let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) else {
+        return Some(TagSnapshot::default());
+    };
     let styles = {
         let values: Vec<&str> = tag.get_strings(ItemKey::ContentGroup).collect();
         (!values.is_empty()).then(|| values.join("; "))
     };
     Some(TagSnapshot {
+        title: tag.title().map(|v| v.to_string()),
+        track: tag.get_string(ItemKey::TrackNumber).map(str::to_owned),
         album: tag.album().map(|v| v.to_string()),
         artist: tag.artist().map(|v| v.to_string()),
         album_artist: tag.get_string(ItemKey::AlbumArtist).map(str::to_owned),
@@ -270,7 +290,7 @@ pub fn tag_snapshot(path: &Path) -> Option<TagSnapshot> {
 }
 
 /// A track the database calls missing, with the file in its folder that looks like it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MissingButPresent {
     pub release: ReleaseId,
     pub position: String,
@@ -281,224 +301,10 @@ pub struct MissingButPresent {
     pub path: PathBuf,
 }
 
-/// How many files the pass touches at once.
-///
-/// Every read and every tag write is a `stat` plus a header open on a network share, where one costs tens of
-/// milliseconds. Reading the library one file at a time took ten minutes; writing tags serially reached two folders in
-/// an hour. Unbounded fan-out is worse rather than better on the same share (the Node app measured 4 of 120 probes
-/// blocked at 120 parallel stats against 0 for a small fixed limit), so the bound is small.
-pub const FILE_CONCURRENCY: usize = 8;
-
-/// Kept for the name the read path uses; the value is shared with the tag writes.
-pub const READ_CONCURRENCY: usize = FILE_CONCURRENCY;
-
-/// Builds the run report from the real filesystem, reading the files concurrently.
-///
-/// [`build_run_report`] is the serial form; this is what the app calls, because the library is usually a network
-/// share and one file read costs tens of milliseconds. The scan stays serial: one `readdir` per folder is cheap
-/// beside a per-file open, and it keeps the folder order stable for the report.
-#[must_use]
-/// `canceled` is checked between file reads and between folders, so a Stop lands within one file; a pass that was
-/// stopped returns `None` rather than a half-read report nobody should act on.
-pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
-    tracks: &[FiledTrack],
-    missing_by_release: &HashMap<ReleaseId, Vec<(String, String)>, S>,
-    canceled: impl Fn() -> bool + Sync + Send,
-    on_progress: Option<&(dyn Fn(u32, u32) + Sync)>,
-) -> Option<RunReport> {
-    use std::sync::Mutex;
-
-    // Borrowed, not moved: every worker checks the same flag, and the caller's value is still readable after the
-    // scope to decide whether the pass was stopped.
-    let canceled = &canceled;
-    let snapshots: Vec<Mutex<Option<TagSnapshot>>> =
-        tracks.iter().map(|_| Mutex::new(None)).collect();
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let finished = std::sync::atomic::AtomicUsize::new(0);
-    let tag_total = u32::try_from(tracks.len()).unwrap_or(u32::MAX);
-    let report = |done: usize| {
-        if let Some(on_progress) = on_progress {
-            on_progress(u32::try_from(done).unwrap_or(u32::MAX), tag_total);
-        }
-    };
-
-    std::thread::scope(|scope| {
-        let workers = READ_CONCURRENCY.min(tracks.len().max(1));
-        for _ in 0..workers {
-            let next = &next;
-            let finished = &finished;
-            let snapshots = &snapshots;
-            scope.spawn(move || {
-                loop {
-                    if canceled() {
-                        break;
-                    }
-                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(track) = tracks.get(index) else {
-                        break;
-                    };
-                    // `build_run_report` skips a tagged, unchanged file itself; reading it here would defeat that.
-                    if !track.already_tagged() {
-                        let read = tag_snapshot(&track.path);
-                        *snapshots[index]
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner) = read;
-                    }
-                    let done = finished.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                    report(done);
-                }
-            });
-        }
-    });
-    if canceled() {
-        return None;
-    }
-    let snapshots: Vec<TagSnapshot> = snapshots
-        .into_iter()
-        .map(|slot| {
-            slot.into_inner()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .unwrap_or_default()
-        })
-        .collect();
-    let mut by_path: HashMap<PathBuf, TagSnapshot> = HashMap::with_capacity(tracks.len());
-    for (track, snapshot) in tracks.iter().zip(snapshots) {
-        by_path.insert(track.path.clone(), snapshot);
-    }
-
-    let report = build_run_report(
-        tracks,
-        |path| by_path.get(path).cloned().unwrap_or_default(),
-        // Once stopped, each remaining folder is classified as empty: the loop finishes at once and the caller gets
-        // `None`, never a report built from half a library.
-        |folder, known| {
-            if canceled() {
-                FolderScan::default()
-            } else {
-                super::tools::scan_folder(folder, known)
-            }
-        },
-        missing_by_release,
-    );
-    if canceled() { None } else { Some(report) }
-}
-
-/// Builds the run report from what the database knows and what the folders hold.
-///
-/// `read_tags` is the file read (testable without touching a real library); `scan` is the folder classifier. Only
-/// releases with something to report appear, so the file stays short enough to read.
-#[must_use]
-pub fn build_run_report<S: std::hash::BuildHasher>(
-    tracks: &[FiledTrack],
-    read_tags: impl Fn(&Path) -> TagSnapshot,
-    scan: impl Fn(&Path, &[&FiledTrack]) -> FolderScan,
-    missing_by_release: &HashMap<ReleaseId, Vec<(String, String)>, S>,
-) -> RunReport {
-    let folders = by_folder(tracks);
-    let mut report = RunReport {
-        folders_scanned: folders.len(),
-        files_scanned: tracks.len(),
-        ..RunReport::default()
-    };
-
-    for (folder, known) in folders {
-        let scan = scan(&folder, &known);
-        let mut changes = Vec::new();
-        for track in &known {
-            // A file this app tagged and nothing has changed since needs no read: its tags are what the patch would
-            // write, so comparing them finds nothing. This is what keeps a second run cheap on a network share.
-            let current = if track.already_tagged() {
-                track.expected_snapshot()
-            } else {
-                read_tags(&track.path)
-            };
-            let patch = patch_for_track(
-                &track.artist,
-                &track.album,
-                &catalog_of(track),
-                &track.position,
-                &track.title,
-            );
-            if let Some(change) = tag_change(track.path.clone(), &current, &patch) {
-                changes.push(change);
-            }
-        }
-
-        // One entry per release, under the folder it lives in. A folder is one release's by construction.
-        let release = known.first().map(|track| track.release);
-        let declared = release
-            .and_then(|id| missing_by_release.get(&id))
-            .cloned()
-            .unwrap_or_default();
-        // Only the ones the folder actually holds a file for. A missing track whose file is absent is just not
-        // downloaded, and claiming otherwise would be the report inventing a problem.
-        let missing = match release {
-            Some(release) if !declared.is_empty() => {
-                missing_but_present(release, &folder, &declared, &file_names(&scan.untracked))
-            }
-            _ => Vec::new(),
-        };
-        if changes.is_empty() && scan.candidates.is_empty() && missing.is_empty() {
-            continue;
-        }
-        report.releases.push(ReleaseReport {
-            artist: known.first().map(|t| t.artist.clone()).unwrap_or_default(),
-            title: known.first().map(|t| t.album.clone()).unwrap_or_default(),
-            changes,
-            candidates: scan.candidates,
-            extra_copies: scan.extra_copies,
-            missing_on_disk: missing,
-        });
-    }
-    report.releases.sort_by(|a, b| {
-        a.artist
-            .to_lowercase()
-            .cmp(&b.artist.to_lowercase())
-            .then(a.title.to_lowercase().cmp(&b.title.to_lowercase()))
-    });
-    report
-}
-
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::disallowed_methods,
-        reason = "the skip test writes a real file, because reading its size is what is under test"
-    )]
-
     use super::*;
     use crate::library::tools::{CopyReason, ExtraCopyFolder};
-
-    #[test]
-    fn the_json_plan_has_one_object_per_field() {
-        let change = TagChange {
-            path: PathBuf::from("/lib/Album/a.flac"),
-            fields: vec![
-                ("ALBUM", Some("Old".to_owned()), "New".to_owned()),
-                ("GENRE", None, "House".to_owned()),
-            ],
-        };
-
-        let json = serde_json::to_value(&change).expect("a tag change serializes");
-
-        assert_eq!(json["fields"][0]["field"], "ALBUM");
-        assert_eq!(json["fields"][0]["current"], "Old");
-        assert_eq!(json["fields"][0]["proposed"], "New");
-        assert!(
-            json["fields"][1]["current"].is_null(),
-            "an absent tag is null"
-        );
-    }
-
-    #[test]
-    fn a_canceled_pass_returns_no_report() {
-        let missing = HashMap::new();
-        let report = build_report_from_disk(&[], &missing, || true, None);
-        assert!(
-            report.is_none(),
-            "a canceled pass must not hand back a report"
-        );
-    }
 
     fn patch() -> TagPatch {
         TagPatch {
@@ -523,6 +329,7 @@ mod tests {
             label: Some("The Rocket Record Company".into()),
             catalog_number: Some("5C 062-99 506".into()),
             styles: Some("Fusion; Jazz-Funk".into()),
+            ..TagSnapshot::default()
         };
 
         assert_eq!(
@@ -543,13 +350,13 @@ mod tests {
         let album = change
             .fields
             .iter()
-            .find(|(field, _, _)| *field == "ALBUM")
+            .find(|change| change.field == "ALBUM")
             .expect("album is listed");
         assert_eq!(
-            album.1.as_deref(),
+            album.current.as_deref(),
             Some("Fully Interlocking (expanded & re-mastered)")
         );
-        assert_eq!(album.2, "Fully Interlocking");
+        assert_eq!(album.proposed, "Fully Interlocking");
     }
 
     #[test]
@@ -603,7 +410,11 @@ mod tests {
                 title: "T".into(),
                 changes: vec![TagChange {
                     path: PathBuf::from("/lib/A | B.flac"),
-                    fields: vec![("ALBUM", Some("Old | Name".into()), "New".into())],
+                    fields: vec![FieldChange {
+                        field: "ALBUM".into(),
+                        current: Some("Old | Name".into()),
+                        proposed: "New".into(),
+                    }],
                 }],
                 ..ReleaseReport::default()
             }],
@@ -641,179 +452,6 @@ mod tests {
         let md = report.to_markdown();
 
         assert!(md.contains("One | Two"), "prose reads naturally: {md}");
-    }
-
-    #[test]
-    fn a_file_this_app_tagged_is_not_read_again() {
-        let dir = std::env::temp_dir().join(format!("dss-tagged-{}", std::process::id()));
-        drop(std::fs::remove_dir_all(&dir));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("One.flac");
-        std::fs::write(&path, b"some bytes").unwrap();
-        let size = i64::try_from(std::fs::metadata(&path).unwrap().len()).unwrap();
-
-        let mut track = FiledTrack {
-            release: ReleaseId(1),
-            file: domain::FileId(1),
-            path: path.clone(),
-            artist: "A".into(),
-            album: "B".into(),
-            title: "One".into(),
-            position: "A1".into(),
-            year: None,
-            genres: Vec::new(),
-            styles: Vec::new(),
-            label: None,
-            catalog_number: None,
-            tagged_size: Some(size),
-            tagged_at: Some(i64::MAX),
-        };
-
-        // Already tagged and unchanged, so the pass must not read it. The reader panics if it is called: passing
-        // proves the skip.
-        assert!(track.already_tagged(), "unchanged since the write");
-        let report = build_run_report(
-            std::slice::from_ref(&track),
-            |_| panic!("a tagged, unchanged file must not be read"),
-            |_, _| FolderScan::default(),
-            &HashMap::new(),
-        );
-        assert!(
-            report.releases.is_empty(),
-            "nothing was read, so nothing changed"
-        );
-
-        // A different size means another tool touched it, so it is read again.
-        track.tagged_size = Some(size - 1);
-        assert!(!track.already_tagged(), "a size change defeats the skip");
-
-        // So does a later change that kept the size, as an editor reusing the padding leaves.
-        track.tagged_size = Some(size);
-        track.tagged_at = Some(1);
-        assert!(!track.already_tagged(), "a later change defeats the skip");
-        drop(std::fs::remove_dir_all(&dir));
-    }
-
-    #[test]
-    fn a_file_never_tagged_by_this_app_is_read() {
-        let track = FiledTrack {
-            release: ReleaseId(1),
-            file: domain::FileId(1),
-            path: PathBuf::from("/lib/A - B/01 One.flac"),
-            artist: "A".into(),
-            album: "B".into(),
-            title: "One".into(),
-            position: "A1".into(),
-            year: None,
-            genres: Vec::new(),
-            styles: Vec::new(),
-            label: None,
-            catalog_number: None,
-            tagged_size: None,
-            tagged_at: None,
-        };
-
-        assert!(
-            !track.already_tagged(),
-            "no marker means the tags are unknown"
-        );
-    }
-
-    #[test]
-    fn a_release_with_nothing_to_change_is_left_out() {
-        let clean = FiledTrack {
-            release: ReleaseId(1),
-            file: domain::FileId(1),
-            // Already named as the filing rules would name it, so the pass would not move it either.
-            path: PathBuf::from("/lib/A - B/One.flac"),
-            artist: "A".into(),
-            album: "B".into(),
-            title: "One".into(),
-            position: "A1".into(),
-            year: Some(1999),
-            genres: vec!["Jazz".into()],
-            styles: vec!["Fusion".into()],
-            label: Some("Label".into()),
-            catalog_number: Some("CAT1".into()),
-            tagged_size: None,
-            tagged_at: None,
-        };
-        // Every field the file already says.
-        let already = TagSnapshot {
-            album: Some("B".into()),
-            artist: Some("A".into()),
-            album_artist: Some("A".into()),
-            genre: Some("Fusion".into()),
-            label: Some("Label".into()),
-            catalog_number: Some("CAT1".into()),
-            styles: Some("Fusion".into()),
-        };
-
-        let report = build_run_report(
-            &[clean],
-            |_| already.clone(),
-            |_, _| FolderScan::default(),
-            &HashMap::new(),
-        );
-
-        assert!(
-            report.releases.is_empty(),
-            "a clean release does not appear: {:?}",
-            report.releases
-        );
-        assert_eq!(report.folders_scanned, 1, "but it was scanned");
-    }
-
-    #[test]
-    fn a_missing_track_appears_only_when_its_file_is_on_disk() {
-        let track = FiledTrack {
-            release: ReleaseId(7),
-            file: domain::FileId(1),
-            path: PathBuf::from("/lib/G - H/01 One.flac"),
-            artist: "G".into(),
-            album: "H".into(),
-            title: "One".into(),
-            position: "A1".into(),
-            year: None,
-            genres: Vec::new(),
-            styles: Vec::new(),
-            label: None,
-            catalog_number: None,
-            tagged_size: None,
-            tagged_at: None,
-        };
-        let mut missing = HashMap::new();
-        missing.insert(
-            ReleaseId(7),
-            vec![
-                ("A2".to_owned(), "Two".to_owned()),
-                ("A3".to_owned(), "Three".to_owned()),
-            ],
-        );
-
-        // Only track 2 has a file; track 3 is simply not downloaded.
-        let report = build_run_report(
-            &[track],
-            |_| TagSnapshot::default(),
-            |folder, _| FolderScan {
-                untracked: vec![folder.join("02 Two.flac")],
-                ..FolderScan::default()
-            },
-            &missing,
-        );
-
-        assert_eq!(report.releases.len(), 1);
-        assert_eq!(
-            report.releases[0].missing_on_disk,
-            [MissingButPresent {
-                release: ReleaseId(7),
-                position: "A2".into(),
-                title: "Two".into(),
-                file: "02 Two.flac".into(),
-                path: PathBuf::from("/lib/G - H/02 Two.flac"),
-            }],
-            "a missing track with no file is not reported"
-        );
     }
 
     #[test]

@@ -522,7 +522,8 @@ fn a_pass_writes_the_tags_discogs_knows() {
     let applied = retag_all(std::slice::from_ref(&rich));
 
     assert_eq!(
-        applied.tagged, 1,
+        applied.tagged.len(),
+        1,
         "the track was retagged: {:?}",
         applied.failed
     );
@@ -642,7 +643,7 @@ fn a_pass_leaves_every_path_exactly_as_it_was() {
         .collect::<Vec<_>>();
 
     let track = track(1, 1, messy.to_str().unwrap(), "Paper Girl");
-    assert_eq!(retag_all(&[track]).tagged, 1);
+    assert_eq!(retag_all(&[track]).tagged.len(), 1);
 
     assert!(messy.exists(), "the file is still at its old path");
     let after = std::fs::read_dir(&dir)
@@ -664,7 +665,7 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
     let tracks = [track];
 
     let first = retag_all(&tracks);
-    assert_eq!(first.tagged, 1, "the first pass writes the file");
+    assert_eq!(first.tagged.len(), 1, "the first pass writes the file");
     assert_eq!(first.unchanged, 0);
 
     // Read-only from here: a second write would fail rather than be skipped, so passing proves nothing was opened
@@ -683,7 +684,7 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
     perms.set_readonly(false);
     std::fs::set_permissions(&path, perms).unwrap();
 
-    assert_eq!(second.tagged, 0, "nothing was written");
+    assert_eq!(second.tagged, [], "nothing was written");
     assert_eq!(second.unchanged, 1, "it is reported as already correct");
     assert!(
         second.failed.is_empty(),

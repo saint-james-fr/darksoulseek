@@ -76,6 +76,10 @@ pub enum CommandError {
     Invalid {
         message: String,
     },
+    /// The matcher doubts the title or the length of a file. The user may still ask for it as it is.
+    Unverified {
+        message: String,
+    },
     /// Something outside the app (Discogs) didn't answer; trying again later may work.
     Unavailable {
         message: String,

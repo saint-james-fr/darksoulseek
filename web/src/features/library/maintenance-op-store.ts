@@ -1,6 +1,7 @@
-import { computed, reactive } from "vue";
+import { computed, reactive, type Ref } from "vue";
 
-import { events, type MaintenanceProgress } from "@/shared/ipc";
+import { commands, events, type MaintenanceProgress } from "@/shared/ipc";
+import { notify } from "@/shared/notify";
 
 /**
  * Module-scoped so leaving Maintenance mid-scan or mid-apply and coming back still shows where the
@@ -26,6 +27,19 @@ export const markMaintenanceOpRunning = (op: "scan" | "apply") => {
     total: 0,
     status: "running",
   };
+};
+
+/** Asks the pass to stop at its next file. `stopping` stays on until the pass has ended, unless the ask itself failed. */
+export const stopMaintenanceOp = async (what: "scan" | "apply", stopping: Ref<boolean>) => {
+  const key = `maintenance-stop-${what}`;
+  notify.dismiss(key);
+  stopping.value = true;
+  try {
+    await commands.cancelCleanup();
+  } catch (error) {
+    stopping.value = false;
+    notify.failure(`Could not stop the ${what}`, error, { key });
+  }
 };
 
 let listening = false;
@@ -55,8 +69,6 @@ export const ensureMaintenanceOpListener = (): void => {
     }
   });
 };
-
-export const maintenanceOpRunning = computed(() => maintenanceOp.current?.status === "running");
 
 export const maintenanceOpLabel = computed(() => {
   const tick = maintenanceOp.current;

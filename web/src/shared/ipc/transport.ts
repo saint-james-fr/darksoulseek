@@ -47,7 +47,6 @@ export const LONG_COMMANDS: ReadonlySet<string> = new Set([
   // Audio files, often on a network drive.
   "rename_tracks",
   "file_tracks",
-  "file_local_file",
   "write_track_tags",
   "adopt_orphan_folder",
   "refresh_tracklist",

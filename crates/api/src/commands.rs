@@ -122,8 +122,6 @@ macro_rules! commands {
             /// Writes the diagnostics bundle to `<data dir>/diagnostics.txt` and returns where it went, so the page can offer to
             /// open the folder rather than pasting a wall of text.
             call diagnostics::write_diagnostics() -> String;
-            /// Files a file the folder already holds into the missing track its name points at.
-            call tools::file_local_file(release: u32, position: String, path: String) -> ();
             /// Files the files behind `rows` into the missing tracks their names point at, one at a time.
             ///
             /// Filing tags the file and marks the track filed; it never moves it. The page chunks the list the same way it chunks
@@ -147,13 +145,11 @@ macro_rules! commands {
             stream tools::apply_library_maintenance(
                 json_path: String,
                 options: $crate::tools::MaintenanceApplyOptions,
-            ) -> $crate::tools::EnrichReportDto;
+            ) -> $crate::tools::MaintenanceAppliedDto;
             /// Compares the store's tracklist with the linked Discogs pressing.
             call tools::check_tracklist(release: u32) -> $crate::tools::TracklistCheckDto;
             /// Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title.
             call tools::refresh_tracklist(release: u32) -> ();
-            /// Renames a filed track's file to its title and repoints the store.
-            call tools::rename_track(release: u32, position: String) -> String;
             /// Renames the files behind `rows`, one at a time, and reports every result.
             ///
             /// It goes through `rename_filed_track`, the one rename path: a free name is chosen first (`unique_file_name`) and the
