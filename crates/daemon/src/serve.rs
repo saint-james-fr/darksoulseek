@@ -18,6 +18,7 @@ use dss_runtime::secrets::FileSecrets;
 use dss_runtime::{Paths, Posture, backup};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use tracing::{error, info, warn};
 
 use crate::args;
@@ -93,7 +94,6 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     let router = http::router(ctx);
 
     let cancel = CancellationToken::new();
-    let died = CancellationToken::new();
     // The daemon never spawns a sidecar: the engine is the box's own slskd, chosen in Settings. External mode
     // ignores the host, and the supervisor still watches the engine it names.
     let host = Host {
@@ -129,8 +129,6 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         )),
         Box::pin(dss_runtime::run_auto(app.clone(), cancel.clone())),
     ];
-    let supervisor = tokio::spawn(dss_runtime::supervise(tasks, cancel.clone(), died.clone()));
-
     let listener = TcpListener::bind(config.bind)
         .await
         .with_context(|| format!("binding {}", config.bind))?;
@@ -138,6 +136,35 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     write_state(&paths, bind)?;
     info!(%bind, "serving");
 
+    let outcome = run_until_stopped(
+        listener,
+        router,
+        tasks,
+        &app,
+        &commands,
+        cancel,
+        shutdown_signal(),
+    )
+    .await;
+    if let Err(failure) = store.checkpoint().await {
+        warn!(%failure, "could not fold the write-ahead log into the store");
+    }
+    outcome
+}
+
+/// Serves with the background tasks beside it, until `stop` or until one of them dies. Then lets the running commands
+/// finish their records.
+async fn run_until_stopped(
+    listener: TcpListener,
+    router: axum::Router,
+    tasks: Vec<dss_runtime::Task>,
+    app: &App,
+    commands: &TaskTracker,
+    cancel: CancellationToken,
+    stop: impl Future<Output = ()>,
+) -> anyhow::Result<()> {
+    let died = CancellationToken::new();
+    let supervisor = tokio::spawn(dss_runtime::supervise(tasks, cancel.clone(), died.clone()));
     // Peer addresses are needed so a forwarded scheme is believed only from the networks asked for.
     let server = axum::serve(
         listener,
@@ -155,7 +182,7 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
             served = true;
             result.context("serving")?;
         }
-        () = shutdown_signal() => info!("signal received, stopping"),
+        () = stop => info!("signal received, stopping"),
         () = died.cancelled() => error!("a background task stopped by itself; stopping with it"),
     }
     cancel.cancel();
@@ -175,9 +202,6 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
             supervisor.context("stopping the background tasks")?;
         }
         Err(_elapsed) => warn!("stopping with connections or tasks still open"),
-    }
-    if let Err(failure) = store.checkpoint().await {
-        warn!(%failure, "could not fold the write-ahead log into the store");
     }
     // Non-zero, so the container's restart policy brings back a daemon that works.
     anyhow::ensure!(
@@ -304,6 +328,86 @@ mod tests {
             account(dir.path(), true).is_err(),
             "an empty file is damage, not a first start"
         );
+    }
+
+    async fn run(
+        tasks: Vec<dss_runtime::Task>,
+        app: &App,
+        commands: &TaskTracker,
+        cancel: CancellationToken,
+        stop: impl Future<Output = ()>,
+    ) -> anyhow::Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        run_until_stopped(
+            listener,
+            axum::Router::new(),
+            tasks,
+            app,
+            commands,
+            cancel,
+            stop,
+        )
+        .await
+    }
+
+    fn app(dir: &Path) -> App {
+        let (writer, _thread) =
+            dss_core::store::Writer::spawn(dss_core::store::open(&dir.join("app.db")).unwrap())
+                .unwrap();
+        App::new(
+            writer,
+            Arc::new(SystemClock),
+            Arc::new(FileSecrets::new(dir)),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_background_task_that_dies_stops_the_daemon_with_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = CancellationToken::new();
+        let other = cancel.clone();
+        let tasks: Vec<dss_runtime::Task> = vec![
+            Box::pin(async {}),
+            Box::pin(async move { other.cancelled().await }),
+        ];
+
+        let (app, commands) = (app(dir.path()), TaskTracker::new());
+
+        let ended = run(tasks, &app, &commands, cancel, std::future::pending());
+
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(20), ended).await;
+        assert!(ended.expect("it stops").is_err());
+    }
+
+    #[tokio::test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test stands in for a library pass that takes real time"
+    )]
+    async fn a_stop_ends_the_running_library_pass_and_waits_for_its_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(dir.path());
+        let commands = TaskTracker::new();
+        let stopped = app.start_cleanup();
+        let pause = || tokio::time::sleep(std::time::Duration::from_millis(50));
+        let pass = commands.spawn(async move {
+            while !stopped.load(std::sync::atomic::Ordering::Relaxed) {
+                pause().await;
+            }
+            pause().await;
+        });
+
+        run(
+            Vec::new(),
+            &app,
+            &commands,
+            CancellationToken::new(),
+            std::future::ready(()),
+        )
+        .await
+        .unwrap();
+
+        assert!(pass.is_finished(), "the pass wrote its records");
     }
 
     #[test]
