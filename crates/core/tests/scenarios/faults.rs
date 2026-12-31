@@ -240,7 +240,6 @@ fn a_file_slskd_refuses_to_queue_moves_on_at_once() {
 #[test]
 fn a_request_that_never_reached_the_queue_is_no_queue_timeout() {
     let (mut w, id) = hunted(&["alice", "bob"]);
-    w.slskd().set_deferred_transfers(true);
     w.slskd().hold_transfers_as_requested();
     w.user().download_tracks(id, &["1"]).unwrap();
     let first = release(&w, id).transfers[0].peer.clone();

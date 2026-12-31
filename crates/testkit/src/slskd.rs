@@ -206,13 +206,15 @@ struct DownloadSink {
 }
 
 impl DownloadSink {
-    /// Writes a completed transfer, or only the first `held_bytes` of it while the fake copy is held.
-    fn land(&mut self, remote_path: &str, size: u64) {
+    /// Writes a completed transfer into the folder its enqueue named, or only the first `held_bytes` of it while the fake copy is held.
+    fn land(&mut self, download: &Download, size: u64) {
         let Some((library, downloads)) = self.destination.as_ref() else {
             return;
         };
-        let name = remote_path.rsplit(['\\', '/']).next().unwrap_or("download");
-        let path = downloads.join(name);
+        let name = download.remote_path.rsplit(['\\', '/']).next();
+        let path = downloads
+            .join(dss_core::transfer::staging_dir(&download.transfer))
+            .join(name.unwrap_or("download"));
         let library = Arc::clone(library);
         let full = usize::try_from(size).unwrap_or(usize::MAX);
         if let Some(held) = self.held_bytes
@@ -258,8 +260,6 @@ struct FakeSlskdState {
     offline_peers: HashSet<PeerName>,
     non_sharer_peers: HashSet<PeerName>,
     queue_timeout_peers: HashSet<PeerName>,
-    /// When false, downloads complete on the request job alone, as most scenarios expect.
-    deferred_transfers: bool,
     /// Registered downloads stay in slskd's "Requested" state: a transfer that never reaches the peer.
     transfers_stay_requested: bool,
     /// Search texts the network answers nothing to, as Soulseek does for some phrases.
@@ -280,24 +280,21 @@ struct FakeSlskdState {
     downloads: HashMap<Download, FakeDownload>,
 }
 
+/// One file slskd was asked for. It stays listed once finished, as slskd's own rows do.
 #[derive(Debug)]
 struct FakeDownload {
+    size: u64,
     polls: u32,
-    sent_terminal: bool,
 }
 
 impl FakeDownload {
-    const fn new() -> Self {
-        Self {
-            polls: 0,
-            sent_terminal: false,
-        }
-    }
-
-    fn tick(&mut self, polls_to_complete: u32) -> TransferState {
-        self.polls += 1;
+    fn state(&self, polls_to_complete: u32) -> TransferState {
         if self.polls >= polls_to_complete {
             TransferState::Completed
+        } else if self.polls == 0 {
+            TransferState::QueuedAtPeer {
+                since: Timestamp(0),
+            }
         } else {
             TransferState::InProgress {
                 bytes: u64::from(self.polls) * 1_000_000,
@@ -334,7 +331,6 @@ impl Default for FakeSlskd {
                 offline_peers: HashSet::new(),
                 non_sharer_peers: HashSet::new(),
                 queue_timeout_peers: HashSet::new(),
-                deferred_transfers: false,
                 transfers_stay_requested: false,
                 silenced: Vec::new(),
                 replay: None,
@@ -362,13 +358,6 @@ impl FakeSlskd {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .destination = Some((library, downloads));
-    }
-
-    fn write_download(&self, remote_path: &str, size: u64) {
-        self.sink
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .land(remote_path, size);
     }
 
     /// Makes a completed transfer land only `bytes` of its file in the downloads folder: slskd says "Completed" while
@@ -507,10 +496,7 @@ impl FakeSlskd {
     }
 
     /// When true, enqueue returns `QueuedAtPeer` and `poll_transfer` drives progress (M3-U3 monitor).
-    pub fn set_deferred_transfers(&self, on: bool) {
-        self.state().deferred_transfers = on;
-    }
-
+    /// How many polls a download takes to finish; it lands in the downloads folder on the last one.
     pub fn set_transfer_polls_to_complete(&self, polls: u32) {
         self.state().transfer_polls_to_complete = polls.max(1);
     }
@@ -526,18 +512,18 @@ impl FakeSlskd {
     }
 
     /// Registers a download slskd will report on without a `request_download` call (monitor unit tests).
-    pub fn register_deferred(&self, transfer: &TransferId, peer: &PeerName, remote_path: &str) {
+    /// A download slskd already has, for a test that starts from a stored transfer instead of a request.
+    pub fn start_download(&self, transfer: &TransferId, peer: &PeerName, remote_path: &str) {
         self.state().downloads.insert(
             Download {
                 transfer: transfer.clone(),
                 peer: peer.clone(),
                 remote_path: remote_path.to_owned(),
             },
-            FakeDownload::new(),
+            FakeDownload { size: 1, polls: 0 },
         );
     }
 
-    /// Registered downloads never leave slskd's "Requested" state.
     pub fn hold_transfers_as_requested(&self) {
         self.state().transfers_stay_requested = true;
     }
@@ -803,29 +789,26 @@ impl Slskd for FakeSlskd {
         if state.queue_timeout_peers.contains(peer) {
             return Ok(TransferState::Failed(FailureReason::QueueTimeout));
         }
-        if state.deferred_transfers {
-            let asked = Download {
-                transfer: transfer.clone(),
-                peer: peer.clone(),
-                remote_path: remote_path.to_owned(),
-            };
-            if let Some(download) = state.downloads.get_mut(&asked) {
-                if download.sent_terminal {
-                    self.write_download(remote_path, size);
-                    return Ok(TransferState::Completed);
-                }
-                return Ok(TransferState::QueuedAtPeer {
-                    since: Timestamp(0),
-                });
+        let asked = Download {
+            transfer: transfer.clone(),
+            peer: peer.clone(),
+            remote_path: remote_path.to_owned(),
+        };
+        let polls_to_complete = state.transfer_polls_to_complete;
+        if let Some(running) = state.downloads.get(&asked) {
+            let now = running.state(polls_to_complete);
+            if now != TransferState::Completed {
+                return Ok(now);
             }
-            state.downloads.insert(asked, FakeDownload::new());
-            return Ok(TransferState::QueuedAtPeer {
-                since: Timestamp(0),
-            });
         }
-        drop(state);
-        self.write_download(remote_path, size);
-        Ok(TransferState::Completed)
+        // The adapter stops the download this one replaces, so a transfer id never runs twice.
+        state.downloads.retain(|old, _| old.transfer != *transfer);
+        state
+            .downloads
+            .insert(asked, FakeDownload { size, polls: 0 });
+        Ok(TransferState::QueuedAtPeer {
+            since: Timestamp(0),
+        })
     }
 
     #[expect(
@@ -850,20 +833,24 @@ impl Slskd for FakeSlskd {
         state.polls_in_flight = state.polls_in_flight.saturating_sub(1);
         let polls_to_complete = state.transfer_polls_to_complete;
         let stay_requested = state.transfers_stay_requested;
-        let Some(download) = state.downloads.get_mut(download) else {
+        let Some(running) = state.downloads.get_mut(download) else {
             return Ok(None);
         };
         if stay_requested {
             return Ok(Some(TransferState::Requested));
         }
-        if download.sent_terminal {
-            return Ok(None);
+        let before = running.state(polls_to_complete);
+        running.polls = running.polls.saturating_add(1);
+        let now = running.state(polls_to_complete);
+        let size = running.size;
+        drop(state);
+        if now == TransferState::Completed && before != now {
+            self.sink
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .land(download, size);
         }
-        let next = download.tick(polls_to_complete);
-        if matches!(next, TransferState::Completed | TransferState::Failed(_)) {
-            download.sent_terminal = true;
-        }
-        Ok(Some(next))
+        Ok(Some(now))
     }
 
     /// Cancel drops the download: slskd stops tracking it, so polling afterwards finds nothing.

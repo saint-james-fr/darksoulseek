@@ -18,16 +18,9 @@ fn tender_buttons() -> dss_testkit::DiscogsRelease {
     )
 }
 
-/// A download that stays in flight, so the test can cancel it mid-transfer. The fake only defers a download it
-/// already tracks, so the transfer is registered first, as the transfer-monitor tests do.
-fn slow_download(w: &mut World, position: &str) {
-    w.slskd().set_deferred_transfers(true);
+/// Downloads stay in flight, so the test can cancel one mid-transfer.
+fn slow_downloads(w: &World) {
     w.slskd().set_transfer_polls_to_complete(50);
-    w.slskd().register_deferred(
-        &domain::TransferId(format!("1:{position}")),
-        &domain::PeerName("flac-full".into()),
-        "",
-    );
 }
 
 #[test]
@@ -36,7 +29,7 @@ fn cancelling_a_download_stops_it_and_frees_the_tracks() {
     w.slskd()
         .add_peer(FakePeer::new("flac-full").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
     let id = w.sync(&tender_buttons());
-    slow_download(&mut w, "1");
+    slow_downloads(&w);
     w.user().hunt(id).unwrap();
     w.run_until_idle();
     w.user().download_tracks(id, &["1"]).unwrap();
@@ -85,7 +78,7 @@ fn cancelling_leaves_a_filed_track_alone() {
     w.user().download_tracks(id, &["1"]).unwrap();
     w.run_until_idle();
     assert_eq!(w.view(id).summary.rollup.filed, 1);
-    slow_download(&mut w, "2");
+    slow_downloads(&w);
     w.user().download_tracks(id, &["2"]).unwrap();
     w.run_jobs_only();
     w.user().cancel_transfers(id).unwrap();
@@ -119,7 +112,6 @@ fn hunted() -> (World, ReleaseId) {
     let id = w.sync(&tender_buttons());
     w.user().hunt(id).unwrap();
     w.run_until_idle();
-    w.slskd().set_deferred_transfers(true);
     w.slskd().set_transfer_polls_to_complete(1000);
     (w, id)
 }

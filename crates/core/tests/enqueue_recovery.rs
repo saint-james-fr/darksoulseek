@@ -21,7 +21,6 @@ async fn request_transfer_job_is_idempotent_when_retried() {
     let clock = Arc::new(ManualClock::new(Timestamp(1_000_000)));
     let app = App::new(writer, clock, Arc::new(MemorySecrets::default()));
     let slskd = Arc::new(FakeSlskd::default());
-    slskd.set_deferred_transfers(true);
 
     let release = ReleaseBuilder::new(ReleaseId(1))
         .tracks(&["1"])

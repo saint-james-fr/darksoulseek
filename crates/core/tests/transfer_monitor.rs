@@ -21,7 +21,6 @@ async fn monitor_applies_slskd_progress_without_touching_sql_itself() {
         Arc::new(MemorySecrets::default()),
     );
     let slskd = Arc::new(FakeSlskd::default());
-    slskd.set_deferred_transfers(true);
     slskd.set_transfer_polls_to_complete(2);
 
     let release = ReleaseBuilder::new(ReleaseId(1))
@@ -42,7 +41,7 @@ async fn monitor_applies_slskd_progress_without_touching_sql_itself() {
     })
     .await;
 
-    slskd.register_deferred(
+    slskd.start_download(
         &TransferId("1:1".into()),
         &"peer".into(),
         "Music\\peer\\Album\\01 Track 1.flac",
@@ -144,7 +143,7 @@ async fn a_transfer_slskd_forgot_is_failed_over_to_the_next_peer() {
 async fn a_transfer_stuck_in_requested_is_given_up_and_failed_over() {
     let (app, clock, slskd) = world(requested_from_one_peer()).await;
     slskd.hold_transfers_as_requested();
-    slskd.register_deferred(
+    slskd.start_download(
         &TransferId("1:1".into()),
         &"peer-a".into(),
         "Music\\peer-a\\Album\\01 Track 1.flac",
@@ -275,7 +274,7 @@ async fn transfer_polls_overlap_instead_of_running_one_at_a_time() {
     slskd.set_transfer_polls_to_complete(10);
     slskd.set_poll_pause(Duration::from_millis(50));
     for id in 1..=TRANSFERS {
-        slskd.register_deferred(
+        slskd.start_download(
             &TransferId(format!("{id}:1")),
             &"peer".into(),
             "Music\\peer\\a.flac",

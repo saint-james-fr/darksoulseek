@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use domain::{FailureReason, History, TransferId, TransferState};
+use domain::{FailureReason, History, TransferState};
 use dss_testkit::{FakePeer, World, release_tracks};
 
 const FOLDER: &str = "Music\\Broadcast\\Tender Buttons";
@@ -20,15 +20,9 @@ fn tender_buttons() -> dss_testkit::DiscogsRelease {
     )
 }
 
-/// A download that stays queued at the peer, so the limit has something to run out on.
-fn queued_download(w: &mut World, position: &str) {
-    w.slskd().set_deferred_transfers(true);
+/// Downloads stay queued at the peer, so the limit has something to run out on.
+fn slow_downloads(w: &World) {
     w.slskd().set_transfer_polls_to_complete(1_000);
-    w.slskd().register_deferred(
-        &TransferId(format!("1:{position}")),
-        &domain::PeerName("flac-full".into()),
-        "",
-    );
 }
 
 #[test]
@@ -44,7 +38,6 @@ fn a_transfer_that_waited_too_long_moves_to_the_next_source() {
     w.run_until_idle();
 
     // Take the first peer's copy, which then sits in its queue.
-    w.slskd().set_deferred_transfers(true);
     w.slskd().set_transfer_polls_to_complete(1_000);
     w.user()
         .queue_mix(
@@ -93,7 +86,7 @@ fn the_limit_is_what_the_countdown_shows() {
     let id = w.sync(&tender_buttons());
     w.user().hunt(id).unwrap();
     w.run_until_idle();
-    queued_download(&mut w, "1");
+    slow_downloads(&w);
     w.user()
         .queue_mix(
             id,
