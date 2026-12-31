@@ -6,6 +6,10 @@ use std::io::{Read as _, Write as _};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+use lofty::config::ParseOptions;
+use lofty::file::AudioFile as _;
+use lofty::flac::FlacFile;
+
 use super::ffmpeg;
 use super::probe::read_audio;
 
@@ -28,7 +32,7 @@ pub(super) fn audio_digest(path: &Path) -> Option<String> {
 }
 
 /// Whether the file is damaged: ffmpeg stops or complains while it decodes the audio, or decodes clearly less of it
-/// than the header announces. `None` when that cannot be told, because ffmpeg is absent or there is no such file.
+/// than the header announces, or something else than the encoder of a FLAC signed. `None` when that cannot be told, because ffmpeg is absent or there is no such file.
 ///
 /// A PCM file overwritten in the middle passes: raw samples carry no checksum. Its missing tail does not. An MP3 with
 /// something behind its last frame passes too: players skip it, and many shared files carry an old tag or rubbish there.
@@ -43,18 +47,26 @@ pub fn is_damaged(path: &Path) -> Option<bool> {
     }
     let complains =
         |output: &Output| !output.status.success() || !output.stderr.trim_ascii().is_empty();
-    let mut output = decode(path.as_os_str(), &[])?;
+    let signed = flac_signature(path);
+    let samples = signed.as_ref().map_or("pcm_s16le", |(codec, _)| codec);
+    let mut output = decode(path.as_os_str(), &[], samples)?;
     if complains(&output)
         && let Ok(bytes) = std::fs::read(path)
         && let Some(end) = mp3_end(&bytes)
     {
-        output = decode("pipe:0".as_ref(), &bytes[..end])?;
+        output = decode("pipe:0".as_ref(), &bytes[..end], samples)?;
     }
     if complains(&output) {
         return Some(true);
     }
-    let progress = String::from_utf8_lossy(&output.stdout);
-    let decoded = progress
+    let said = String::from_utf8_lossy(&output.stdout);
+    let played = said.lines().find_map(|line| line.strip_prefix("MD5="));
+    if let (Some((_, signature)), Some(played)) = (&signed, played)
+        && signature != played.trim()
+    {
+        return Some(true);
+    }
+    let decoded = said
         .lines()
         .rev()
         .find_map(|line| line.strip_prefix("out_time_us="))
@@ -72,17 +84,35 @@ pub fn is_damaged(path: &Path) -> Option<bool> {
     })
 }
 
-/// Decodes `input` to nothing, and tells ffmpeg to stop at the first fault. `bytes` are what `pipe:0` reads.
+/// What a FLAC says its samples hash to, and the raw format that hash is made of. ffmpeg 6 decodes a damaged
+/// frame to noise without a word, so there this is the only mark of it. `None` when the encoder left it empty, or for
+/// a bit depth that ffmpeg does not give back as it was.
+fn flac_signature(path: &Path) -> Option<(&'static str, String)> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let options = ParseOptions::new().read_tags(false).read_cover_art(false);
+    let flac = FlacFile::read_from(&mut file, options).ok()?;
+    let codec = match flac.properties().bit_depth() {
+        16 => "pcm_s16le",
+        24 => "pcm_s24le",
+        32 => "pcm_s32le",
+        _ => return None,
+    };
+    let signature = flac.properties().signature();
+    (signature != 0).then(|| (codec, format!("{signature:032x}")))
+}
+
+/// Decodes `input` to the hash of its samples, and tells ffmpeg to stop at the first fault. `bytes` are what `pipe:0`
+/// reads.
 #[expect(
     clippy::disallowed_methods,
     reason = "ffmpeg is the only decoder of every container the app files"
 )]
-fn decode(input: &OsStr, bytes: &[u8]) -> Option<Output> {
+fn decode(input: &OsStr, bytes: &[u8], samples: &str) -> Option<Output> {
     let mut child = Command::new(ffmpeg::binary())
         .args(["-v", "error", "-nostats", "-xerror"])
         .args(["-err_detect", "crccheck", "-progress", "pipe:1", "-i"])
         .arg(input)
-        .args(["-map", "0:a", "-f", "null", "-"])
+        .args(["-map", "0:a", "-c:a", samples, "-f", "md5", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -221,6 +251,35 @@ mod tests {
                     tail.len()
                 );
             }
+        }
+    }
+
+    /// Newer versions of ffmpeg notice a damaged frame by themselves, so this damages the signature instead.
+    #[test]
+    fn a_flac_that_does_not_play_what_its_encoder_signed_is_damaged() {
+        const SIGNATURE: std::ops::Range<usize> = 26..42;
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for depth in [&["-sample_fmt", "s16"][..], &["-sample_fmt", "s32"]] {
+            let path = dir.path().join("song.flac");
+            let made = Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "lavfi"])
+                .args(["-i", "anoisesrc=duration=2", "-ac", "2"])
+                .args(depth)
+                .arg(&path)
+                .status()
+                .expect("ffmpeg runs");
+            assert!(made.success());
+            assert!(flac_signature(&path).is_some(), "{depth:?}: signed");
+            assert_eq!(is_damaged(&path), Some(false), "{depth:?}: whole");
+
+            let mut bytes = fs::read(&path).expect("the song");
+            bytes[SIGNATURE.start] ^= 1;
+            fs::write(&path, &bytes).expect("the song");
+            assert_eq!(is_damaged(&path), Some(true), "{depth:?}: other samples");
+
+            bytes[SIGNATURE].fill(0);
+            fs::write(&path, &bytes).expect("the song");
+            assert_eq!(is_damaged(&path), Some(false), "{depth:?}: never signed");
         }
     }
 
