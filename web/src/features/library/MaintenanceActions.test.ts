@@ -84,6 +84,73 @@ it("drops the other copies and keeps the one the user chose", async () => {
   ]);
 });
 
+/** A release with several tracks of one name is common: "Untitled". */
+const untitled = (...groups: string[][]) => ({
+  ...maintenance(),
+  health: {
+    ...health(),
+    duplicates: groups.map((names) => ({
+      release: 1,
+      title: "Untitled",
+      copies: names.length,
+      creditedVariant: false,
+      copyPaths: names.map((name, index) => ({
+        position: `A${String(index + 1)}`,
+        path: `/lib/Album/${name}.flac`,
+      })),
+    })),
+  },
+});
+
+const review = async (index: number) => {
+  const buttons = await screen.findAllByRole("button", { name: "Review copies" });
+  await userEvent.click(buttons[index] as HTMLElement);
+};
+
+it("keeps one copy in each of two groups with the same title", async () => {
+  const dropDuplicateCopy = vi.fn(() => null);
+  await scanned({
+    libraryMaintenance: () => untitled(["x1", "x2"], ["y1", "y2"]),
+    dropDuplicateCopy,
+  });
+  await openLane(/Duplicates/);
+  await review(0);
+  await review(1);
+  await userEvent.click(screen.getByRole("button", { name: "Drop other copies" }));
+
+  await toastRegion().findByRole("group", { name: "Dropped 1 copy" });
+  expect(dropDuplicateCopy.mock.calls).toEqual([
+    [{ release: 1, keeperPath: "/lib/Album/y1.flac", dropPath: "/lib/Album/y2.flac" }],
+  ]);
+  expect(screen.getAllByRole("button", { name: "Review copies" })).toHaveLength(1);
+});
+
+it("tries again only the copies still there when one could not be dropped", async () => {
+  let locked = true;
+  const dropDuplicateCopy = vi.fn(({ dropPath }: { dropPath: string }) => {
+    if (locked && dropPath.endsWith("x3.flac")) {
+      throw new Error("the file is open elsewhere");
+    }
+    return null;
+  });
+  await scanned({ libraryMaintenance: () => untitled(["x1", "x2", "x3"]), dropDuplicateCopy });
+  await openLane(/Duplicates/);
+  await review(0);
+  await userEvent.click(screen.getByRole("button", { name: "Drop other copies" }));
+  expect((await toastRegion().findByRole("alert")).textContent).toContain("the file is open elsewhere");
+  expect(screen.queryByRole("checkbox", { name: /^Keep .*x2\.flac$/ })).toBeNull();
+
+  locked = false;
+  await userEvent.click(screen.getByRole("button", { name: "Drop other copies" }));
+
+  await toastRegion().findByRole("group", { name: "Dropped 1 copy" });
+  expect(dropDuplicateCopy.mock.calls.map(([args]) => args.dropPath)).toEqual([
+    "/lib/Album/x2.flac",
+    "/lib/Album/x3.flac",
+    "/lib/Album/x3.flac",
+  ]);
+});
+
 it("applies the bulk plan of the scan on screen, with only the boxes left on", async () => {
   const applyLibraryMaintenance = vi.fn<(sent: Applied) => ReturnType<typeof applied>>(() => applied());
   await scanned({ libraryMaintenance: () => fullPlan("/data/this-scan.json"), applyLibraryMaintenance });

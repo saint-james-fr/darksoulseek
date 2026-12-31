@@ -1,6 +1,6 @@
 import { computed, ref, watch, type ComputedRef } from "vue";
 
-import type { DuplicateDto, HealthRowDto } from "@/shared/ipc";
+import type { HealthRowDto } from "@/shared/ipc";
 
 import type { MaintenanceLane } from "./maintenance-lanes";
 import { auditRowKey, missingRowKey, untrackedRowKey } from "./maintenance-row-settle";
@@ -33,8 +33,6 @@ const selectableKeysForLane = (args: {
     }
   }
 };
-
-export const dupeGroupKey = (group: DuplicateDto): string => `${String(group.release)}:${group.title}`;
 
 /** The selection state shared by every lane: one key set, cleared when the lane changes. */
 export const createSelectionState = (args: {

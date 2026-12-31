@@ -531,8 +531,8 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
     <ul v-else :class="LANE_LIST" aria-labelledby="duplicates-title">
       <li
         v-for="group in page.duplicateGroups.value"
-        :key="`${group.release}-${group.title}`"
-        :data-settling="page.isRowSettling(page.dupeGroupRowKey(group)) ? 'true' : undefined"
+        :key="group.key"
+        :data-settling="page.isRowSettling(group.key) ? 'true' : undefined"
       >
         <UiListRow
           compact
@@ -546,7 +546,7 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
           :class="rowGrid({ pick: false, cover: false })"
         >
           <template #trailing>
-            <MaintenanceRowDone :done="page.isRowSettling(page.dupeGroupRowKey(group))">
+            <MaintenanceRowDone :done="page.isRowSettling(group.key)">
               <UiButton size="sm" @click="page.openDupeInspector(group)"> Review copies </UiButton>
             </MaintenanceRowDone>
           </template>
@@ -663,7 +663,7 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
   >
     <ul v-if="page.dupeInspector.value" class="inspector-list dupe-copies">
       <li
-        v-for="copy in page.dupeInspector.value.copyPaths ?? []"
+        v-for="copy in page.dupeInspector.value.copyPaths"
         :key="copy.path"
         class="dupe-copy"
         :class="{ 'dupe-copy-keeper': page.dupeKeeper(page.dupeInspector.value) === copy.path }"
@@ -684,10 +684,7 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         </div>
       </li>
     </ul>
-    <template
-      v-if="page.dupeInspector.value && (page.dupeInspector.value.copyPaths?.length ?? 0) > 1"
-      #footer
-    >
+    <template v-if="page.dupeInspector.value" #footer>
       <UiButton
         size="sm"
         variant="danger"

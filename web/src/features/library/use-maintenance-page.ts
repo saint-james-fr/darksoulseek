@@ -7,7 +7,6 @@ import {
   confirmAction,
   errorMessage,
   type DuplicateCopyDto,
-  type DuplicateDto,
   type HealthDto,
   type MaintenanceApplyOptions,
   type MaintenanceDto,
@@ -67,7 +66,7 @@ import {
   startFileAllMissing,
   startRenameAllNames,
 } from "./maintenance-page-selected-actions";
-import { createSelectionState, dupeGroupKey } from "./maintenance-page-selection";
+import { createSelectionState } from "./maintenance-page-selection";
 import { useMaintenanceRowCommands } from "./maintenance-row-commands";
 import { createMaintenanceRows } from "./maintenance-row-progress";
 import { adjustSummaryForSettled, buildMaintenanceSummaryCells } from "./maintenance-page-summary";
@@ -78,6 +77,7 @@ import {
   missingRowKey,
   orphanRowKey,
   untrackedRowKey,
+  type DupeGroup,
 } from "./maintenance-row-settle";
 import { bindMaintenanceSessionIdentity } from "./maintenance-session-identity";
 
@@ -226,10 +226,11 @@ export const useMaintenancePage = () => {
 
   const droppedDupes = ref<string[]>([]);
   const dupeKeepers = ref<Record<string, string>>({});
-  const duplicateGroups = computed(() =>
+  const duplicateGroups = computed((): DupeGroup[] =>
     (view.value?.duplicates ?? [])
       .map((group) => ({
         ...group,
+        key: dupeGroupRowKey(group),
         copyPaths: (group.copyPaths ?? []).filter((copy) => !droppedDupes.value.includes(copy.path)),
       }))
       .filter((group) => group.copyPaths.length > 1),
@@ -242,10 +243,11 @@ export const useMaintenancePage = () => {
     return map;
   });
   const missingForPath = (path: string) => missingByPath.value.get(path);
-  const dupeKey = dupeGroupKey;
-  const dupeKeeper = (group: DuplicateDto) => dupeKeepers.value[dupeKey(group)];
-  const pickDupeKeeper = (group: DuplicateDto, copy: DuplicateCopyDto) => {
-    dupeKeepers.value = { ...dupeKeepers.value, [dupeKey(group)]: copy.path };
+  /** Only a copy the group still holds can be the one that stays. */
+  const dupeKeeper = (group: DupeGroup) =>
+    group.copyPaths.find((copy) => copy.path === dupeKeepers.value[group.key])?.path;
+  const pickDupeKeeper = (group: DupeGroup, copy: DuplicateCopyDto) => {
+    dupeKeepers.value = { ...dupeKeepers.value, [group.key]: copy.path };
   };
 
   const summary = computed(() => {
@@ -347,12 +349,12 @@ export const useMaintenancePage = () => {
     completeUntrackedRow,
   });
   const droppingDupes = ref(false);
-  const dropOtherDuplicateCopies = async (group: DuplicateDto) => {
+  const dropOtherDuplicateCopies = async (group: DupeGroup) => {
     const keeper = dupeKeeper(group);
     if (keeper === undefined) {
       return;
     }
-    const drops = (group.copyPaths ?? []).filter((copy) => copy.path !== keeper);
+    const drops = group.copyPaths.filter((copy) => copy.path !== keeper);
     if (drops.length === 0) {
       return;
     }
@@ -364,7 +366,7 @@ export const useMaintenancePage = () => {
     ) {
       return;
     }
-    const key = `maintenance-dupes:${dupeKey(group)}`;
+    const key = `maintenance-dupes:${group.key}`;
     notify.dismiss(key);
     droppingDupes.value = true;
     try {
@@ -372,7 +374,6 @@ export const useMaintenancePage = () => {
         await commands.dropDuplicateCopy(group.release, keeper, copy.path);
         droppedDupes.value = [...droppedDupes.value, copy.path];
       }
-      closeDupeInspector();
       completeDupeGroup(group);
       notify.success(`Dropped ${String(drops.length)} ${drops.length === 1 ? "copy" : "copies"}`, {
         key,
@@ -692,22 +693,23 @@ export const useMaintenancePage = () => {
     },
   });
 
-  const dupeInspector = ref<DuplicateDto | null>(null);
+  const dupeInspectorKey = ref<string>();
+  /** Read from the list, so the pane shows the copies still there and closes with the group it is about. */
+  const dupeInspector = computed(
+    () => duplicateGroups.value.find((group) => group.key === dupeInspectorKey.value) ?? null,
+  );
   const extraInspector = ref<{ release: number; folder: string; paths: string[] } | null>(null);
   const extraSelection = ref<ReadonlySet<string>>(new Set());
 
-  const openDupeInspector = (group: DuplicateDto) => {
-    dupeInspector.value = group;
-    const copies = group.copyPaths ?? [];
-    if (dupeKeeper(group) === undefined && copies.length > 0) {
-      const first = copies[0];
-      if (first !== undefined) {
-        pickDupeKeeper(group, first);
-      }
+  const openDupeInspector = (group: DupeGroup) => {
+    dupeInspectorKey.value = group.key;
+    const [first] = group.copyPaths;
+    if (dupeKeeper(group) === undefined && first !== undefined) {
+      pickDupeKeeper(group, first);
     }
   };
   const closeDupeInspector = () => {
-    dupeInspector.value = null;
+    dupeInspectorKey.value = undefined;
   };
 
   const openExtraInspector = (release: number, folder: string, paths: string[]) => {
@@ -843,7 +845,7 @@ export const useMaintenancePage = () => {
     applyClearStale.value = false;
     droppingDupes.value = false;
     orphanInspector.value = null;
-    dupeInspector.value = null;
+    dupeInspectorKey.value = undefined;
     extraInspector.value = null;
     extraSelection.value = new Set();
     rename.reset();
@@ -886,7 +888,6 @@ export const useMaintenancePage = () => {
     dupeKeeper,
     pickDupeKeeper,
     dropOtherDuplicateCopies,
-    dupeKey,
     missingForPath,
     fileIt,
     remove,
@@ -924,7 +925,6 @@ export const useMaintenancePage = () => {
     missingRowKey,
     untrackedRowKey,
     orphanRowKey,
-    dupeGroupRowKey,
     droppingDupes,
     openMaintenanceReport,
     displayPath,

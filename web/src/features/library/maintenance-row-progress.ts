@@ -1,13 +1,13 @@
 import { computed, ref, type ComputedRef } from "vue";
 
-import type { DuplicateDto, HealthDto, HealthRowDto } from "@/shared/ipc";
+import type { HealthDto, HealthRowDto } from "@/shared/ipc";
 
 import {
   ROW_SETTLE_MS,
   auditRowKey,
-  dupeGroupRowKey,
   missingRowKey,
   untrackedRowKey,
+  type DupeGroup,
 } from "./maintenance-row-settle";
 
 /**
@@ -56,8 +56,8 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>) 
     });
   };
 
-  const completeDupeGroup = (group: DuplicateDto) => {
-    settleRow(dupeGroupRowKey(group), () => undefined);
+  const completeDupeGroup = (group: DupeGroup) => {
+    settleRow(group.key, () => undefined);
   };
 
   const auditRows = computed(() =>

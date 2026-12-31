@@ -1,4 +1,4 @@
-import type { DuplicateDto, HealthRowDto } from "@/shared/ipc";
+import type { DuplicateCopyDto, DuplicateDto, HealthRowDto } from "@/shared/ipc";
 
 export const ROW_SETTLE_MS = import.meta.env.MODE === "test" ? 0 : 2_200;
 
@@ -11,5 +11,12 @@ export const untrackedRowKey = (path: string): string => `untracked:${path}`;
 
 export const orphanRowKey = (folder: string): string => `orphan:${folder}`;
 
-export const dupeGroupRowKey = (group: DuplicateDto): string =>
-  `dupe:${String(group.release)}:${group.title}`;
+/** A group on screen: the copies still there, under the key the scan gave it. */
+export type DupeGroup = DuplicateDto & { key: string; copyPaths: DuplicateCopyDto[] };
+
+/**
+ * Names a group by its files as scanned: a release can hold several groups with one title ("Untitled"), and a keeper
+ * or an open pane must never pass from one to the other.
+ */
+export const dupeGroupRowKey = (scanned: DuplicateDto): string =>
+  `dupe:${JSON.stringify((scanned.copyPaths ?? []).map((copy) => copy.path))}`;
