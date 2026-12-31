@@ -306,3 +306,29 @@ fn a_short_refusal_by_the_engine_costs_a_download_a_minute_not_hours() {
         assert_eq!(w.job_count("failed"), 0, "{refusal}");
     }
 }
+
+/// slskd took the enqueue and never answered: it may still be asking the peer the track moves away from.
+#[test]
+fn an_enqueue_that_only_times_out_is_cancelled_before_another_peer_is_asked() {
+    let (mut w, id) = hunted(&["alice", "bob"]);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    for _ in 0..5 {
+        w.slskd()
+            .fail_next(SlskdError::Unreachable("timed out".into()));
+        w.run_at_most(1);
+        w.advance(Duration::from_secs(31));
+    }
+    w.run_until_idle();
+
+    let asked: Vec<String> = w
+        .slskd()
+        .requests()
+        .into_iter()
+        .filter(|request| request.starts_with("download ") || request.starts_with("cancel "))
+        .collect();
+    let cancel = asked
+        .iter()
+        .position(|request| request.starts_with("cancel "));
+    assert_eq!(cancel, Some(asked.len() - 2), "{asked:?}");
+    assert!(asked[asked.len() - 1].starts_with("download "), "{asked:?}");
+}
