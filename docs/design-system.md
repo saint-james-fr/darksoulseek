@@ -483,6 +483,10 @@ were moved up from the later list when the doc was approved.
 | `ToastHost`        | The one stack of toasts, mounted in `App.vue`                                                       | none                                                                                                                                                                                            | `role="region"` named Notifications, always mounted; F8 focuses the newest, Escape inside dismisses it and gives the focus back                          | `ToastHost` |
 | `MenuButton`       | A row's `…` actions: teleported popover, bottom sheet under `max-shell`                              | `label`, `items` (`key`, `label`, `icon`, `danger`, `disabled`), `select`                                                                                                                        | `role="menu"`, focus first item, Escape returns focus, Tab closes, repositions on resize, closes on scroll                                                                           | `.menu`, `.menu-item`                                                                                  |
 
+`DiscogsTitleField` (`web/src/shared/`) is not a primitive, since it reads Discogs, but it is the one release title
+field with Discogs hits under it. In a search form the list opens with the focus; with `browse` (the orphan folder
+inspector) it opens on its own, and the pick stays under the field as a card.
+
 ### Later, with the milestone that first needs them
 
 | Primitive         | Purpose                                  | Milestone          | Replaces today                                      |
