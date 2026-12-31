@@ -43,7 +43,7 @@ pub enum LocalFileError {
     NotFiled(Position),
     #[error("the file is still referenced by a track")]
     Referenced,
-    #[error("the library folder at {} is empty or not available; check that its drive is connected", .0.display())]
+    #[error("the library folder at {} is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it first", .0.display())]
     LibraryUnavailable(PathBuf),
     #[error("deleting {path}: {error}")]
     Delete { path: String, error: String },

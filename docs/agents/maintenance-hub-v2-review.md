@@ -20,7 +20,7 @@
 |---|------|-----|
 | 1 | Apply retagged whole library | `retag_plans_from_report` — only paths in report `changes` |
 | 3 | Unvalidated `json_path` | `resolve_maintenance_json_path` under `data/reports/` |
-| 4 | Keeper arbitrary path | `drop_duplicate_copy` — keeper must be under library and a filed path |
+| 4 | Keeper arbitrary path | `drop_duplicate_copy` — the keeper must be another copy in the same duplicate group, found again at that moment, and still playable |
 
 | 2 | Release-scoped scan as hub session | `scopeRelease` on JSON; `load(null)` + UI hydrate; no scoped fallback |
 

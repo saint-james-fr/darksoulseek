@@ -45,7 +45,7 @@ Seed (`seed_library_health_demo`): **missing_file** (A2 ghost path), **tag_wrong
 | 09 plan | toggles + apply + stop | `apply_library_maintenance` | Plan tab checkboxes, Apply |
 | 10 ship | check + demo + mele | `just check` + script | Mele smoke (human) |
 
-**Not in product (spec story #11):** bulk opt-in for clear-stale — only row + optional future toggle; `MaintenanceApplyOptions` is retag + deleteCopies only.
+**Every delete** goes through `App::unlink` (`crates/core/src/library/unlink.rs`): the library folder must be there, the path inside it, and no track filed on it. A saved report only asks; each copy it lists is checked again. An empty library folder counts as an unmounted drive, so a scratch library needs at least one file.
 
 ## Mele smoke (ticket 10)
 

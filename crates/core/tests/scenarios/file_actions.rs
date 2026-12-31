@@ -703,3 +703,28 @@ fn a_folder_of_plain_names_is_adopted() {
     song(&outside.join("01 Paper Girl.flac"), 5);
     assert!(adopt(&outside).is_err());
 }
+
+#[test]
+fn a_folder_no_track_is_filed_in_is_an_orphan() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+    shelf.filed("A1", "Paper Girl.flac", 5);
+    let library = shelf.world.library_root();
+    let stray = library.join("Nobody - Knows").join("01 One.ape");
+    fs::create_dir_all(stray.parent().expect("a folder")).expect("the folder");
+    fs::write(&stray, b"a song").expect("a file");
+    fs::create_dir(library.join("Only scans")).expect("a folder");
+    let tracks = shelf
+        .world
+        .block_on(
+            shelf
+                .world
+                .app()
+                .read(dss_core::library::tools::filed_tracks),
+        )
+        .expect("the filed tracks");
+
+    let orphans = dss_core::library::tools::orphan_folders(&library, &tracks);
+
+    assert_eq!(orphans.len(), 1);
+    assert_eq!(orphans[0].paths, [stray]);
+}

@@ -57,34 +57,41 @@ impl App {
         log: &Path,
     ) -> Result<Unlinked, LocalFileError> {
         self.may_unlink(path, cleared).await?;
-        let target = path.to_path_buf();
-        let removed = tokio::task::spawn_blocking(move || match std::fs::metadata(&target) {
-            Ok(meta) if meta.is_file() => StdLibraryFs.remove_file(&target).map(|()| true),
-            Ok(_) => Err(std::io::Error::other("this is not a file")),
-            Err(error)
-                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
-            {
-                Ok(false)
+        let (target, log_file) = (path.to_path_buf(), log.to_path_buf());
+        let at = self.clock().now().0;
+        // Deleted and logged in one step that cannot be interrupted: a client that hangs up must not leave a deletion
+        // no other app hears about.
+        tokio::task::spawn_blocking(move || {
+            match std::fs::metadata(&target) {
+                Ok(meta) if meta.is_file() => StdLibraryFs.remove_file(&target)?,
+                Ok(_) => return Err(std::io::Error::other("this is not a file")),
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+                {
+                    return Ok(Unlinked {
+                        deleted: false,
+                        log_error: None,
+                    });
+                }
+                // The share failed to answer: that is not the same as the file being gone.
+                Err(error) => return Err(error),
             }
-            // The share failed to answer: that is not the same as the file being gone.
-            Err(error) => Err(error),
+            let log_error = path_log::log_delete(&log_file, at, &target)
+                .err()
+                .map(|error| LocalFileError::Log {
+                    path: log_file,
+                    error: error.to_string(),
+                });
+            Ok(Unlinked {
+                deleted: true,
+                log_error,
+            })
         })
         .await
         .map_err(|error| LocalFileError::Blocking(error.to_string()))?
         .map_err(|error| LocalFileError::Delete {
             path: path.display().to_string(),
             error: error.to_string(),
-        })?;
-        let log_error = removed
-            .then(|| path_log::log_delete(log, self.clock().now().0, path).err())
-            .flatten()
-            .map(|error| LocalFileError::Log {
-                path: log.to_path_buf(),
-                error: error.to_string(),
-            });
-        Ok(Unlinked {
-            deleted: removed,
-            log_error,
         })
     }
 
