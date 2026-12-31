@@ -17,7 +17,7 @@ use crate::release::store::load_release;
 use crate::settings::read_settings;
 use crate::store::StoreError;
 
-use super::fs::{LibraryFs as _, StdLibraryFs};
+use super::fs::{LibraryFs, StdLibraryFs};
 use super::identity::{holds, path_key, same_file};
 use super::intact::is_damaged;
 use super::local_file::{LocalFileError, blocked_by_transfer, handle_refusal, path_inside_library};
@@ -126,6 +126,26 @@ impl App {
             return Err(LocalFileError::Referenced);
         }
         Ok(())
+    }
+
+    /// Whether files were filed in the library and none of them is there: its drive is away, and a file written now
+    /// would be hidden once it is back.
+    pub(crate) async fn library_is_away(
+        &self,
+        library: &dyn LibraryFs,
+        root: &Path,
+    ) -> Result<bool, StoreError> {
+        if library_is_there(root) {
+            return Ok(false);
+        }
+        let mut filed = self
+            .read(filed_rows)
+            .await?
+            .into_iter()
+            .map(|(_, _, path)| path)
+            .filter(|path| path.starts_with(root))
+            .peekable();
+        Ok(filed.peek().is_some() && !filed.any(|path| library.exists(&path)))
     }
 
     async fn release_row(&self, release: ReleaseId) -> Result<Release, LocalFileError> {
