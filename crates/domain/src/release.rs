@@ -203,6 +203,12 @@ impl TransferState {
             Self::Completed | Self::Failed(_) => false,
         }
     }
+
+    /// The track is spoken for: its file is on the way, or it arrived and waits to be filed. Anything that would fetch
+    /// the track again asks this; `is_active` is only for what slskd can still cancel.
+    pub fn has_claim(&self) -> bool {
+        self.is_active() || matches!(self, Self::Completed)
+    }
 }
 
 impl FailureReason {

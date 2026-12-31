@@ -8,7 +8,7 @@ use crate::acquire::{
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{search_due, search_finished, search_jobs, search_track_now, stop_hunt};
 use crate::input::{FetchedRelease, FetchedTrack, Input, ListedRelease, PickedFolder};
-use crate::release::{HuntState, Release, Scope, Track, TrackOutcome, TransferState};
+use crate::release::{HuntState, Release, Scope, Track, TrackOutcome, Transfer, TransferState};
 use crate::source::{FoundBy, Source};
 use crate::values::{DiscogsId, Position};
 
@@ -52,19 +52,11 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         }
         Input::TrackFiled {
             transfer,
-            position,
+            position: _,
             file,
             album_folder,
             path,
-        } => track_filed(
-            release,
-            &transfer,
-            &position,
-            file,
-            &album_folder,
-            &path,
-            ctx.now,
-        ),
+        } => track_filed(release, &transfer, file, &album_folder, &path, ctx.now),
         Input::LocalFileFiled {
             position,
             file,
@@ -284,6 +276,144 @@ fn list(release: &Release, listed: &ListedRelease) -> Result<Decision, Rejected>
     })
 }
 
+/// What a new tracklist did to the release: the rows that came and went, and the work that follows.
+struct MergedTracklist {
+    added: Vec<Position>,
+    removed: Vec<Position>,
+    jobs: Vec<JobPayload>,
+    withdraw: Vec<JobPayload>,
+}
+
+impl MergedTracklist {
+    fn history(&self) -> History {
+        History::TracklistFetched {
+            added: self.added.clone(),
+            removed: self.removed.clone(),
+        }
+    }
+}
+
+/// Puts `incoming` in place of the release's tracklist without losing what the user has: a known position keeps its
+/// row, and a row whose position is gone moves to the new position with its title, along with its file, its tick, its
+/// downloads and the sources found for it. `keep_unlisted` also keeps the rows nothing matches when they are filed or
+/// downloading. Every other row goes, and its downloads are stopped.
+fn merge_tracklist(
+    next: &mut Release,
+    incoming: &[FetchedTrack],
+    keep_unlisted: bool,
+) -> MergedTracklist {
+    let title_key = crate::search::normalize_for_match;
+    let listed = |position: &Position| incoming.iter().any(|track| track.position == *position);
+
+    let old = std::mem::take(&mut next.tracks);
+    let (known, mut unlisted): (Vec<Track>, Vec<Track>) =
+        old.into_iter().partition(|track| listed(&track.position));
+    // Two rows can share a title: the filed one goes first, so its file is not the one left behind.
+    unlisted.sort_by_key(|track| !track.outcome.is_filed());
+
+    let mut added = Vec::new();
+    let mut moved: Vec<(Position, Position)> = Vec::new();
+    for track in incoming {
+        let row = if let Some(row) = known.iter().find(|row| row.position == track.position) {
+            row.clone()
+        } else {
+            added.push(track.position.clone());
+            let title = title_key(&track.title);
+            match unlisted
+                .iter()
+                .position(|row| title_key(&row.title) == title)
+            {
+                Some(index) => {
+                    let row = unlisted.remove(index);
+                    moved.push((row.position.clone(), track.position.clone()));
+                    row
+                }
+                None => Track {
+                    position: track.position.clone(),
+                    title: String::new(),
+                    duration: None,
+                    wanted: true,
+                    outcome: TrackOutcome::Missing,
+                    query_memory: None,
+                    hunt: None,
+                    retry: None,
+                },
+            }
+        };
+        next.tracks.push(Track {
+            position: track.position.clone(),
+            title: track.title.clone(),
+            duration: track.duration,
+            ..row
+        });
+    }
+
+    let (kept, dropped): (Vec<Track>, Vec<Track>) = unlisted.into_iter().partition(|row| {
+        keep_unlisted
+            && (row.outcome.is_filed()
+                || next
+                    .transfers
+                    .iter()
+                    .any(|transfer| transfer.track == row.position && transfer.state.has_claim()))
+    });
+    next.tracks.extend(kept);
+
+    let gone = |position: &Position| dropped.iter().any(|row| row.position == *position);
+    let mut jobs: Vec<JobPayload> = stop_active(next, |transfer| gone(&transfer.track))
+        .into_iter()
+        .collect();
+    let mut withdraw = Vec::new();
+    let filing = |transfer: &Transfer| JobPayload::FileTrack {
+        release: next.id,
+        transfer: transfer.id.clone(),
+        position: transfer.track.clone(),
+        remote_path: transfer.remote_path.clone(),
+    };
+    next.transfers.retain_mut(|transfer| {
+        let completed = transfer.state == TransferState::Completed;
+        if gone(&transfer.track) {
+            if completed {
+                withdraw.push(filing(transfer));
+            }
+            return false;
+        }
+        if let Some((_, to)) = moved.iter().find(|(from, _)| *from == transfer.track) {
+            // The queued filing job names the old position.
+            let refile = completed && !transfer.remote_path.is_empty();
+            if refile {
+                withdraw.push(filing(transfer));
+            }
+            transfer.track = to.clone();
+            if refile {
+                jobs.push(filing(transfer));
+            }
+        }
+        true
+    });
+    next.sources.retain_mut(|source| {
+        if let FoundBy::TrackSearch(position) = &mut source.found_by {
+            if gone(position) {
+                return false;
+            }
+            if let Some((_, to)) = moved.iter().find(|(from, _)| from == position) {
+                *position = to.clone();
+            }
+        }
+        true
+    });
+
+    MergedTracklist {
+        added,
+        removed: moved
+            .into_iter()
+            .map(|(from, _)| from)
+            .chain(dropped.into_iter().map(|row| row.position))
+            .collect(),
+        jobs,
+        withdraw,
+    }
+}
+
 /// Discogs is the source of truth for metadata and the tracklist. Intent and outcome of known tracks are kept;
 /// a track Discogs dropped is removed unless it is filed or still transferring. On the first fetch every track is
 /// new, so every track is wanted (P5).
@@ -300,118 +430,19 @@ fn fetch(
     next.catalog.clone_from(&fetched.catalog);
     next.tracklist_fetched = true;
 
-    let mut added = Vec::new();
-    let mut borrowed: Vec<Position> = Vec::new();
-    let mut tracks = Vec::with_capacity(fetched.tracks.len());
-    for incoming in &fetched.tracks {
-        if let Some(existing) = release.track(&incoming.position) {
-            tracks.push(Track {
-                title: incoming.title.clone(),
-                duration: incoming.duration,
-                ..existing.clone()
-            });
-            continue;
-        }
-        // A refresh may renumber the positions (a bad import wrote 1..12, Discogs lists A1..B3). The file is still
-        // the same recording: carry the old row's outcome when the title matches.
-        let title = crate::search::normalize_for_match(&incoming.title);
-        let matched = release
-            .tracks
-            .iter()
-            .filter(|old| !borrowed.contains(&old.position))
-            .filter(|old| {
-                !fetched
-                    .tracks
-                    .iter()
-                    .any(|other| other.position == old.position)
-            })
-            .find(|old| {
-                crate::search::normalize_for_match(&old.title) == title && old.outcome.is_filed()
-            })
-            .or_else(|| {
-                release
-                    .tracks
-                    .iter()
-                    .filter(|old| !borrowed.contains(&old.position))
-                    .filter(|old| {
-                        !fetched
-                            .tracks
-                            .iter()
-                            .any(|other| other.position == old.position)
-                    })
-                    .find(|old| crate::search::normalize_for_match(&old.title) == title)
-            });
-        if let Some(old) = matched {
-            borrowed.push(old.position.clone());
-            added.push(incoming.position.clone());
-            tracks.push(Track {
-                position: incoming.position.clone(),
-                title: incoming.title.clone(),
-                duration: incoming.duration,
-                wanted: old.wanted,
-                outcome: old.outcome.clone(),
-                query_memory: old.query_memory.clone(),
-                hunt: None,
-                retry: None,
-            });
-            continue;
-        }
-        added.push(incoming.position.clone());
-        tracks.push(Track {
-            position: incoming.position.clone(),
-            title: incoming.title.clone(),
-            duration: incoming.duration,
-            wanted: true,
-            outcome: TrackOutcome::Missing,
-            query_memory: None,
-            hunt: None,
-            retry: None,
-        });
-    }
-
-    let mut removed = Vec::new();
-    for track in &release.tracks {
-        if fetched
-            .tracks
-            .iter()
-            .any(|incoming| incoming.position == track.position)
-        {
-            continue;
-        }
-        if borrowed.contains(&track.position) {
-            removed.push(track.position.clone());
-            continue;
-        }
-        let transferring = release
-            .active_transfers_for(&track.position)
-            .next()
-            .is_some();
-        if keep_unlisted && (track.outcome.is_filed() || transferring) {
-            tracks.push(track.clone());
-        } else {
-            removed.push(track.position.clone());
-        }
-    }
-    next.tracks = tracks;
-    next.transfers
-        .retain(|transfer| !removed.contains(&transfer.track));
-    next.sources.retain(|source| match &source.found_by {
-        FoundBy::TrackSearch(position) => !removed.contains(position),
-        FoundBy::ReleaseSearch => true,
-    });
+    let merged = merge_tracklist(&mut next, &fetched.tracks, keep_unlisted);
 
     let mut history = Vec::new();
     if !release.tracklist_fetched || next.tracks != release.tracks {
-        history.push(History::TracklistFetched { added, removed });
+        history.push(merged.history());
     }
     if next.catalog != release.catalog {
         history.push(History::CatalogChanged);
     }
     Ok(Decision {
         release: next,
-        jobs: Vec::new(),
-
-        withdraw: Vec::new(),
+        jobs: merged.jobs,
+        withdraw: merged.withdraw,
         peer_signals: Vec::new(),
         history,
     })
@@ -502,30 +533,7 @@ fn picked_folder(
     }
 
     check_positions(&picked.tracks)?;
-    let mut added = Vec::new();
-    let mut tracks = Vec::with_capacity(picked.tracks.len());
-    for incoming in &picked.tracks {
-        if let Some(existing) = next.track(&incoming.position) {
-            tracks.push(Track {
-                title: incoming.title.clone(),
-                duration: incoming.duration,
-                ..existing.clone()
-            });
-        } else {
-            added.push(incoming.position.clone());
-            tracks.push(Track {
-                position: incoming.position.clone(),
-                title: incoming.title.clone(),
-                duration: incoming.duration,
-                wanted: true,
-                outcome: TrackOutcome::Missing,
-                query_memory: None,
-                hunt: None,
-                retry: None,
-            });
-        }
-    }
-    next.tracks = tracks;
+    let merged = merge_tracklist(&mut next, &picked.tracks, true);
     next.tracklist_fetched = true;
 
     // The picked folder is the release's source, so "Download" is one click away rather than a fresh hunt.
@@ -550,10 +558,7 @@ fn picked_folder(
         next.hunt = HuntState::Hunting { since: ctx.now };
     }
 
-    let mut history = vec![History::TracklistFetched {
-        added,
-        removed: Vec::new(),
-    }];
+    let mut history = vec![merged.history()];
     if started_hunt {
         history.push(History::HuntStarted);
     }
@@ -564,8 +569,8 @@ fn picked_folder(
     }
     Ok(Decision {
         release: next,
-        jobs: Vec::new(),
-        withdraw: Vec::new(),
+        jobs: merged.jobs,
+        withdraw: merged.withdraw,
         peer_signals: Vec::new(),
         history,
     })
@@ -583,41 +588,16 @@ fn manual_release(release: &Release, fetched: &FetchedRelease) -> Result<Decisio
     }
 
     check_tracklist(fetched)?;
-    let mut added = Vec::new();
-    let mut tracks = Vec::with_capacity(fetched.tracks.len());
-    for incoming in &fetched.tracks {
-        if let Some(existing) = next.track(&incoming.position) {
-            tracks.push(Track {
-                title: incoming.title.clone(),
-                duration: incoming.duration,
-                ..existing.clone()
-            });
-        } else {
-            added.push(incoming.position.clone());
-            tracks.push(Track {
-                position: incoming.position.clone(),
-                title: incoming.title.clone(),
-                duration: incoming.duration,
-                wanted: true,
-                outcome: TrackOutcome::Missing,
-                query_memory: None,
-                hunt: None,
-                retry: None,
-            });
-        }
-    }
+    let merged = merge_tracklist(&mut next, &fetched.tracks, true);
 
     let mut history = Vec::new();
-    let catalog_changed = next.catalog != fetched.catalog;
+    let catalog_changed =
+        next.catalog != fetched.catalog || release.discogs != Some(fetched.discogs);
     next.discogs = Some(fetched.discogs);
     next.catalog.clone_from(&fetched.catalog);
     next.tracklist_fetched = true;
-    next.tracks = tracks;
-    if !added.is_empty() || !release.tracklist_fetched {
-        history.push(History::TracklistFetched {
-            added,
-            removed: Vec::new(),
-        });
+    if !release.tracklist_fetched || next.tracks != release.tracks {
+        history.push(merged.history());
     }
     if catalog_changed {
         history.push(History::CatalogChanged);
@@ -628,8 +608,8 @@ fn manual_release(release: &Release, fetched: &FetchedRelease) -> Result<Decisio
     }
     Ok(Decision {
         release: next,
-        jobs: Vec::new(),
-        withdraw: Vec::new(),
+        jobs: merged.jobs,
+        withdraw: merged.withdraw,
         peer_signals: Vec::new(),
         history,
     })

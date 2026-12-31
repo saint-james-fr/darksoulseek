@@ -1,4 +1,4 @@
-//! Skip, Unskip and the Undo of a Skip.
+//! Skip, Unskip and the Undo of a Skip, and the untick of one track.
 
 use super::*;
 
@@ -93,4 +93,105 @@ fn a_track_nobody_wants_stops_waiting_for_its_retry() {
         let decision = decide(&release, input, &now_ctx()).unwrap();
         assert_eq!(decision.release.tracks[0].retry, None);
     }
+}
+
+/// Alice is sending A1, bob also holds it.
+fn downloading() -> Release {
+    ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "A2"])
+        .source("alice", &["A1"])
+        .source("bob", &["A1"])
+        .transfer("t1", "A1", "alice", TransferState::InProgress { bytes: 10 })
+        .hunting(Timestamp(1))
+        .build()
+        .unwrap()
+}
+
+#[test]
+pub(super) fn untick_cancels_the_tracks_active_transfer() {
+    let untick = Input::SetTrackWanted {
+        position: "A1".into(),
+        wanted: false,
+    };
+    for no_thanks in [untick, Input::SkipRelease] {
+        let d = decide(&downloading(), no_thanks, &now_ctx()).unwrap();
+
+        assert!(!d.release.track(&"A1".into()).unwrap().wanted);
+        assert_eq!(
+            d.jobs,
+            [JobPayload::CancelTransfers {
+                release: ReleaseId(1),
+                transfers: vec![TransferId::from("t1")],
+            }]
+        );
+        assert_eq!(
+            d.release.transfers,
+            [],
+            "nobody is left to report it lost and hand it to bob"
+        );
+    }
+}
+
+/// A row an older version left behind, or a report that crossed the untick.
+#[test]
+fn a_failed_transfer_of_an_unwanted_track_goes_nowhere_else() {
+    let mut release = downloading();
+    release.tracks[0].wanted = false;
+
+    let d = decide(
+        &release,
+        Input::TransferObserved {
+            transfer: "t1".into(),
+            state: TransferState::Failed(crate::FailureReason::TransferLost),
+        },
+        &now_ctx(),
+    )
+    .unwrap();
+
+    assert_eq!(d.jobs, []);
+    assert_eq!(d.release.transfers, []);
+    assert_eq!(d.release.tracks[0].retry, None);
+    assert_eq!(d.peer_signals, []);
+    assert!(
+        d.release
+            .sources
+            .iter()
+            .all(|source| source.rejected_at.is_none()),
+        "we stopped it, so the peer is not to blame"
+    );
+}
+
+/// The bytes are here and the filing job may already be moving them: refusing its report would leave a file in the
+/// library that no track owns.
+#[test]
+fn a_download_that_completed_before_the_untick_is_still_filed() {
+    let mut release = downloading();
+    release.transfers[0].state = TransferState::Completed;
+    let unticked = decide(
+        &release,
+        Input::SetTrackWanted {
+            position: "A1".into(),
+            wanted: false,
+        },
+        &now_ctx(),
+    )
+    .unwrap()
+    .release;
+
+    let filed = decide(
+        &unticked,
+        Input::TrackFiled {
+            transfer: "t1".into(),
+            position: "A1".into(),
+            file: FileId(1),
+            album_folder: "/library/Album".into(),
+            path: "/library/Album/A1.flac".into(),
+        },
+        &now_ctx(),
+    )
+    .unwrap()
+    .release;
+
+    assert!(filed.tracks[0].outcome.is_filed());
+    assert_eq!(filed.transfers, []);
 }

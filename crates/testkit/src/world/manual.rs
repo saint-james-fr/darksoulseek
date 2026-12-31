@@ -312,6 +312,7 @@ impl World {
         discogs: domain::DiscogsId,
     ) -> Result<ReleaseId, dss_core::manual::ManualError> {
         let before = self.history_rows();
+        let before_paths = self.filed_signature(release);
         let result = self.runtime.block_on(self.app.repick_manual_release(
             &*self.discogs,
             release,
@@ -330,7 +331,8 @@ impl World {
             ),
         );
         let committed = self.history_rows() > before;
-        self.check_notices(release, committed, false);
+        let library_disk = before_paths != self.filed_signature(release);
+        self.check_notices(release, committed, library_disk);
         result
     }
 }

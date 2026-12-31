@@ -552,9 +552,9 @@ fn a_track_search_finding_a_rejected_peer_does_not_end_the_retry_wait() {
     refused.found_by = FoundBy::TrackSearch(Position("A1".into()));
     refused.rejected_at = Some(Timestamp(1));
     release.sources.push(refused);
-    let retry = crate::retry::TrackRetry {
+    let retry = TrackRetry {
         attempts: 1,
-        next_try_at: Some(now_ctx().now.plus(crate::retry::TrackRetry::gap(1))),
+        next_try_at: Some(now_ctx().now.plus(TrackRetry::gap(1))),
     };
     release.tracks[0].retry = Some(retry);
 

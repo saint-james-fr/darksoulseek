@@ -895,7 +895,6 @@ fn filed(
 pub(crate) fn track_filed(
     release: &Release,
     transfer_id: &TransferId,
-    position: &Position,
     file: FileId,
     album_folder: &str,
     path: &str,
@@ -908,6 +907,8 @@ pub(crate) fn track_filed(
     else {
         return Err(Rejected::UnknownTransfer(transfer_id.clone()));
     };
+    // The transfer's own position: a new tracklist may have moved the row while the file was being filed.
+    let position = &release.transfers[transfer_index].track;
     // Not refused for a track unticked since its download completed: the file is in the library already, and a refusal
     // would leave it there without an owner.
     if release.track(position).is_none() {
