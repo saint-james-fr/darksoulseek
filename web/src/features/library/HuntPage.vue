@@ -7,6 +7,7 @@ import { commands, errorMessage, type ListRequest, type ReleaseRow } from "@/sha
 import { failureToast } from "@/shared/failure-toast";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
+import UiDensityControl from "@/shared/ui/UiDensityControl.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
@@ -15,6 +16,7 @@ import UiSelectAll from "@/shared/ui/UiSelectAll.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
+import { useDensity } from "@/shared/ui/density";
 import { useBulkAction } from "@/shared/ui/use-bulk-action";
 import { useSelection } from "@/shared/ui/use-selection";
 
@@ -32,6 +34,7 @@ const isHuntTab = (value: string | undefined): value is HuntTab =>
   value === "candidates_found" || value === "all_green" || value === "hunting";
 
 const current = computed((): HuntTab => (isHuntTab(props.status) ? props.status : "candidates_found"));
+const density = useDensity();
 
 /** The API knows three statuses; "all green" is candidates found with every missing track covered above the floor. */
 const apiStatus = (tab: HuntTab) => (tab === "hunting" ? "hunting" : "candidates_found");
@@ -207,17 +210,28 @@ const listLabel = computed(
 
 /** The shared row, with Hunt's five tracks: pick, art, record, track bar and the action cell the row always keeps. */
 const rowGrid =
-  "grid-cols-[2rem_var(--size-row)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)_auto]";
+  "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
-  <section class="hunts grid gap-lg" aria-labelledby="hunts-title" :aria-busy="huntsBusy">
+  <section
+    class="hunts grid gap-lg"
+    :class="
+      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
+    "
+    aria-labelledby="hunts-title"
+    :aria-busy="huntsBusy"
+  >
     <UiPageHeader
       eyebrow="Hunt"
       title="Active hunts"
       title-id="hunts-title"
       description="Releases the app is looking for now. Never hunted and Skipped releases stay in the Library."
-    />
+    >
+      <template #actions>
+        <UiDensityControl v-model="density" />
+      </template>
+    </UiPageHeader>
     <UiTabRow :tabs="tabs" :current="current" label="Hunt state" />
     <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
       <UiButton
@@ -270,6 +284,7 @@ const rowGrid =
           :action-variant="'primary'"
           :action-disabled="queued.has(release.id) || bulk.running.value !== null"
           :reveal-action="current === 'all_green'"
+          :density="density"
           :class="rowGrid"
           @action="downloadOne.mutate(release)"
         >

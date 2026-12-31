@@ -348,3 +348,17 @@ it("reports a bulk run that ends after the user has moved on", async () => {
   finish(null);
   expect(await toastRegion().findByText("1 hunt stopped")).toBeTruthy();
 });
+
+it("offers the shared row density, keeps the lane's track line in compact, and remembers it", async () => {
+  mockApp({ getNeedsYou: () => view({ rows: [unfound(1, "Tender Buttons")] }) });
+  await renderApp("/needs-you/not_found_yet");
+
+  await screen.findByRole("link", { name: /Tender Buttons/ });
+  await userEvent.click(screen.getByRole("radio", { name: "Compact" }));
+
+  const row = screen.getByRole("link", { name: /Tender Buttons/ }).closest(".list-row");
+  expect(row?.getAttribute("data-density")).toBe("compact");
+  // The track line is the lane's own state, so Compact keeps it.
+  expect(row?.textContent).toContain("1 track: A1");
+  expect(localStorage.getItem("darksoulseek.list_density")).toBe("compact");
+});

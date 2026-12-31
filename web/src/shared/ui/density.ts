@@ -1,9 +1,11 @@
+import { ref, watch, type Ref } from "vue";
+
 /**
- * Row density (row 4.5): comfortable or compact, remembered across visits.
+ * Row density: comfortable or compact, remembered across visits.
  *
  * A display preference, so it lives in `localStorage` rather than the store: it is about this window's eye, not about
- * the library, and a setting change would cost a write and a notice for something nobody else needs to see. The same
- * reasoning as the manual search mode.
+ * a page, and a setting change would cost a write and a notice for something nobody else needs to see. The same
+ * reasoning as the manual search mode. One shared preference means the choice holds across every list page.
  *
  * `readDensity` is written to tolerate storage being unavailable (private mode), because a preference that cannot be
  * saved should still render the list.
@@ -13,6 +15,9 @@ export type Density = "comfortable" | "compact";
 const KEY = "darksoulseek.list_density";
 
 const isDensity = (value: unknown): value is Density => value === "comfortable" || value === "compact";
+
+const storage = (): Pick<Storage, "getItem" | "setItem"> | undefined =>
+  typeof localStorage === "undefined" ? undefined : localStorage;
 
 /** The remembered density, comfortable when nothing usable is stored. */
 export const readDensity = (storage: Pick<Storage, "getItem"> | undefined): Density => {
@@ -31,4 +36,13 @@ export const storeDensity = (storage: Pick<Storage, "setItem"> | undefined, dens
   } catch {
     // A density that cannot be saved is one that lasts until the window closes.
   }
+};
+
+/** The page's density ref: read once at mount, saved whenever it changes. */
+export const useDensity = (): Ref<Density> => {
+  const density = ref<Density>(readDensity(storage()));
+  watch(density, (value) => {
+    storeDensity(storage(), value);
+  });
+  return density;
 };

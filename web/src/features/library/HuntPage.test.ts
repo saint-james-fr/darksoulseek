@@ -246,3 +246,20 @@ it("stops every ticked hunt, and forgets the ticks on another tab", async () => 
     expect(screen.queryByRole("toolbar", { name: "Selection" })).toBeNull();
   });
 });
+
+it("toggles the row density from the page header and keeps the state cell in compact", async () => {
+  mockApp({
+    getSettings: () => onboarded,
+    listReleases: () => page([row({ id: 3, status: "hunting", hunting: true })]),
+  });
+  await renderApp("/hunts/hunting");
+
+  await screen.findByRole("link", { name: /Tender Buttons/ });
+  await userEvent.click(screen.getByRole("radio", { name: "Compact" }));
+
+  const listRow = screen.getByRole("link", { name: /Tender Buttons/ }).closest(".list-row");
+  expect(listRow?.getAttribute("data-density")).toBe("compact");
+  expect(listRow?.textContent).toContain("Hunting");
+  expect(within(listRow as HTMLElement).getByRole("img")).toBeTruthy();
+  expect(localStorage.getItem("darksoulseek.list_density")).toBe("compact");
+});

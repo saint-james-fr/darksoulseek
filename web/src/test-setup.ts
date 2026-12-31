@@ -12,4 +12,5 @@ afterEach(() => {
   clearMocks();
   resetListMemory();
   resetToasts();
+  localStorage.clear();
 });

@@ -8,6 +8,7 @@ import { commands, type ActiveTransferLineDto } from "@/shared/ipc";
 import { failureToast } from "@/shared/failure-toast";
 import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiDensityControl from "@/shared/ui/UiDensityControl.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiListRow from "@/shared/ui/UiListRow.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
@@ -18,6 +19,7 @@ import UiSelectAll from "@/shared/ui/UiSelectAll.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
+import { useDensity } from "@/shared/ui/density";
 import { useBulkAction } from "@/shared/ui/use-bulk-action";
 import { useSelection } from "@/shared/ui/use-selection";
 import { transferLine, transferProgress } from "@/shared/transfer-text";
@@ -33,6 +35,7 @@ import {
 } from "./transfers-url";
 
 const route = useRoute();
+const density = useDensity();
 
 /** The open tab. In the address, so a link to "what failed" or Back to where you were both work. */
 const activeTab = computed((): TransferTab => {
@@ -125,17 +128,28 @@ const loadFailed = computed(() => details.isError.value && details.data.value ==
 
 /** The shared row: pick, cover, the record and the transfer reason, then the one action. */
 const rowGrid =
-  "grid-cols-[2rem_var(--size-row)_minmax(0,1fr)_auto] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)_auto]";
+  "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_auto] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)_auto]";
 </script>
 
 <template>
-  <section class="transfers grid gap-lg" aria-labelledby="transfers-title" :aria-busy="loading">
+  <section
+    class="transfers grid gap-lg"
+    :class="
+      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
+    "
+    aria-labelledby="transfers-title"
+    :aria-busy="loading"
+  >
     <UiPageHeader
       eyebrow="Hunt"
       title="Transfers"
       title-id="transfers-title"
       description="What is moving, and what is waiting at a peer."
-    />
+    >
+      <template #actions>
+        <UiDensityControl v-model="density" />
+      </template>
+    </UiPageHeader>
     <UiTabRow :tabs="tabItems" :current="activeTab" label="Transfer state" />
     <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
       <UiButton
@@ -167,6 +181,8 @@ const rowGrid =
           :thumb-url="line.release.thumbUrl"
           :artist="line.release.artist"
           :title="line.release.title"
+          :density="density"
+          keep-meta
           reveal-action
           :class="rowGrid"
         >

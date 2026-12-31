@@ -226,3 +226,21 @@ it("names the file it could not cancel, and why", async () => {
   expect(refusal.textContent).toMatch(/Could not cancel .+ 2/);
   expect(refusal.textContent).toContain("engine offline");
 });
+
+it("toggles the row density and keeps the transfer status and progress in compact", async () => {
+  mockApp({
+    getSettings: () => onboarded,
+    listActiveTransfers: () => [line(5, downloadingTransfer)],
+  });
+  vi.setSystemTime(new Date(1_700_000_000_000));
+  await renderApp("/transfers");
+
+  await screen.findByText(/2 from flac-b/);
+  await userEvent.click(screen.getByRole("radio", { name: "Compact" }));
+
+  const row = screen.getByText(/2 from flac-b/).closest(".list-row");
+  expect(row?.getAttribute("data-density")).toBe("compact");
+  expect(screen.getByRole("progressbar", { name: "2 from flac-b" })).toBeTruthy();
+  expect(localStorage.getItem("darksoulseek.list_density")).toBe("compact");
+  vi.useRealTimers();
+});
