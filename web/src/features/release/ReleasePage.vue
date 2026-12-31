@@ -433,13 +433,6 @@ const refetchAfterFiles = async () => {
   await client.invalidateQueries({ queryKey: releaseKeys.lists() });
 };
 
-watch(
-  () => releaseId,
-  () => {
-    beforeSkip.value = null;
-  },
-);
-
 /** The result of a deletion: the rows change far from the menu that asked for it. */
 const FILES_CHANGED = "release-files-changed";
 

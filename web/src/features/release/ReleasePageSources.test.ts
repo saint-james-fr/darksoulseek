@@ -331,9 +331,9 @@ it("unpicks a plan's file too, so a dot toggles off as well as on", async () => 
 });
 
 it("keeps one release's exclusions out of the release opened next", async () => {
-  // The pane's exclusions are working state for one release, and a release that is already cached comes back
-  // without the loading skeleton that would remount the pane — so A2 unpicked on one release must not leave A2
-  // unpicked on the next one, which is a silent one-track download.
+  // The pane and its exclusions are working state for one release, and a release that is already cached comes back
+  // without a loading skeleton — so A2 unpicked on one release must not leave A2 unpicked on the next one, which is
+  // a silent one-track download.
   const downloadPicks = vi.fn(() => null);
   const next: ReleaseView = {
     ...overrideView,
@@ -355,7 +355,9 @@ it("keeps one release's exclusions out of the release opened next", async () => 
   expect(within(pane).getByText("1 best · 20 MB")).toBeTruthy();
 
   await router.push("/release/8");
-  const other = await screen.findByRole("complementary", { name: "Sources" });
+  await screen.findByRole("heading", { name: "Another Release" });
+  expect(screen.queryByRole("complementary", { name: "Sources" })).toBeNull();
+  const other = await openSources();
   expect(within(other).getByText("2 best · 40 MB")).toBeTruthy();
   expect(
     cell(other, "A2 Corporeal, from vinyl-keeper: FLAC 16/44, verified").classList.contains("chosen"),
