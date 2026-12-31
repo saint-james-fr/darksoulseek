@@ -5,17 +5,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::release::list::{AsciiUpper, Decade, Letter, ListQuery, SortKey};
 use crate::settings::{Preferences, Settings};
-use domain::{ReleaseStatus, Scope};
+use domain::Scope;
 
 /// The filter the auto stages work within. Every field is what the library list already understands, so the page can
 /// offer the same controls and `auto_query` can build the same query.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AutoScope {
-    /// Kept for old saved JSON only. Pipeline status is owned by the stage switches (`Stage::acts_on`); a status
-    /// filter here starved Transfer after Search (and the reverse). Cleared on read/normalize; never reaches the query.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub status: Option<StatusName>,
     /// The single-value fields are what settings written before multi-select stored. They are read once and folded
     /// into `genres`/`styles`, then never written again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,33 +34,6 @@ pub struct AutoScope {
     pub text: Option<String>,
 }
 
-/// A status as the filter stores it, so a filter saved by one version still reads in the next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StatusName {
-    NoTracks,
-    NothingWanted,
-    Complete,
-    Transferring,
-    CandidatesFound,
-    Hunting,
-    NotHunted,
-}
-
-impl StatusName {
-    const fn of(status: ReleaseStatus) -> Self {
-        match status {
-            ReleaseStatus::NoTracks => Self::NoTracks,
-            ReleaseStatus::NothingWanted => Self::NothingWanted,
-            ReleaseStatus::Complete => Self::Complete,
-            ReleaseStatus::Transferring => Self::Transferring,
-            ReleaseStatus::CandidatesFound => Self::CandidatesFound,
-            ReleaseStatus::Hunting => Self::Hunting,
-            ReleaseStatus::NotHunted => Self::NotHunted,
-        }
-    }
-}
-
 impl AutoScope {
     /// Fold the old single-value settings into the multi-value ones, so one scope shape reaches the query.
     #[must_use]
@@ -77,8 +46,6 @@ impl AutoScope {
         }
         self.genre = None;
         self.style = None;
-        // Drop legacy status: stages already gate NotHunted / CandidatesFound.
-        self.status = None;
         self.genres.retain(|value| !value.trim().is_empty());
         self.styles.retain(|value| !value.trim().is_empty());
         self
@@ -139,12 +106,6 @@ pub fn scope_changes(scope: &AutoScope) -> Vec<(&'static str, Option<String>)> {
     vec![("preferences.auto_scope", value)]
 }
 
-/// The status name for a filter, so the DTO layer does not keep its own copy of the mapping.
-#[must_use]
-pub const fn status_name(status: ReleaseStatus) -> StatusName {
-    StatusName::of(status)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,7 +128,6 @@ mod tests {
     #[test]
     fn every_library_axis_reaches_the_query() {
         let scope = AutoScope {
-            status: Some(StatusName::NotHunted),
             genres: vec!["Electronic".to_owned(), "Jazz".to_owned()],
             styles: vec!["House".to_owned()],
             decade: Some(1990),
@@ -191,46 +151,34 @@ mod tests {
         assert_eq!(query.text.as_deref(), Some("tender"));
     }
 
+    /// Older versions could save a pipeline status here, which starved one stage or the other.
     #[test]
-    fn every_saved_status_is_dropped_from_the_query() {
-        let prefs = Preferences::default();
-        let statuses = [
-            None,
-            Some(StatusName::NoTracks),
-            Some(StatusName::NothingWanted),
-            Some(StatusName::Complete),
-            Some(StatusName::Transferring),
-            Some(StatusName::CandidatesFound),
-            Some(StatusName::Hunting),
-            Some(StatusName::NotHunted),
-        ];
-        for status in statuses {
-            let query = AutoScope {
-                status,
-                genres: vec!["Electronic".to_owned()],
-                ..Default::default()
-            }
-            .query(&prefs);
-            assert_eq!(
-                query.status, None,
-                "saved status {status:?} must not filter the auto pass"
-            );
-            assert_eq!(query.genres, ["Electronic"]);
-        }
-    }
+    fn a_status_saved_by_an_older_version_is_ignored() {
+        let conn = crate::store::open_in_memory().unwrap();
+        let settings = |json: &str| {
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('preferences.auto_scope', ?1)",
+                [json],
+            )
+            .unwrap();
+            crate::settings::current_settings(&conn).unwrap()
+        };
 
-    #[test]
-    fn normalizing_clears_legacy_status_so_resave_drops_it() {
-        let scope = AutoScope {
-            status: Some(StatusName::NotHunted),
-            ..Default::default()
-        }
-        .normalized();
-        assert!(scope.status.is_none());
-        assert_eq!(scope, AutoScope::default());
-        assert!(
-            scope_changes(&scope)[0].1.is_none(),
-            "a status-only legacy scope becomes no filter"
+        let status_only = read_scope(&settings(r#"{"status":"not_hunted"}"#));
+        assert_eq!(status_only, AutoScope::default());
+
+        let with_genre = read_scope(&settings(r#"{"status":"complete","genre":"Jazz"}"#));
+        assert_eq!(
+            with_genre.genres,
+            ["Jazz"],
+            "the rest of the row still counts"
+        );
+        let saved = scope_changes(&with_genre).remove(0).1;
+        assert_eq!(
+            saved.as_deref(),
+            Some(
+                r#"{"genres":["Jazz"],"decade":null,"unknownDecade":false,"letter":null,"text":null}"#
+            )
         );
     }
 }

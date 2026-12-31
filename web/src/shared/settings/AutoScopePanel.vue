@@ -23,7 +23,6 @@ const letterOptions: SelectOption<string>[] = [
 const facets = useQuery(railCountsQuery);
 
 const empty = (): AutoScopeDto => ({
-  status: null,
   genres: [],
   styles: [],
   decade: null,
@@ -37,7 +36,7 @@ const empty = (): AutoScopeDto => ({
 const draft = ref<AutoScopeDto>(empty());
 
 const copy = (value: AutoScopeDto | null): AutoScopeDto =>
-  value === null ? empty() : { ...value, status: null, genres: [...value.genres], styles: [...value.styles] };
+  value === null ? empty() : { ...value, genres: [...value.genres], styles: [...value.styles] };
 
 watch(
   () => scope,
@@ -70,7 +69,6 @@ function queueSave() {
     if (dirty.value) {
       save.mutate({
         ...draft.value,
-        status: null,
         genres: [...draft.value.genres],
         styles: [...draft.value.styles],
       });
@@ -95,7 +93,6 @@ onBeforeUnmount(() => {
   if (dirty.value) {
     save.mutate({
       ...draft.value,
-      status: null,
       genres: [...draft.value.genres],
       styles: [...draft.value.styles],
     });
