@@ -25,7 +25,7 @@ const keepFor = async (file: SharedFile, kept: SharedTrackDto) => {
   const list = others.map((track) => `${nameOf(track)} (${track.artist} - ${track.album})`).join("\n");
   if (
     !(await confirmAction(
-      `Keep this file for ${nameOf(kept)}?\n\nThese become missing again:\n${list}\n\nThe file is not deleted.`,
+      `Keep this file for ${nameOf(kept)}?\n\nThese become missing again:\n${list}\n\nThe file is not deleted; it gets the tags of ${nameOf(kept)}.`,
     ))
   ) {
     return;
@@ -34,9 +34,8 @@ const keepFor = async (file: SharedFile, kept: SharedTrackDto) => {
   notify.dismiss(key);
   keeping.value = kept;
   try {
-    for (const track of others) {
-      await commands.clearStaleFiled(track.release, track.position);
-    }
+    const ref = ({ release, position }: SharedTrackDto) => ({ release, position });
+    await commands.keepSharedFile(ref(kept), others.map(ref));
     props.page.completeShared(file);
     if (props.file?.key === file.key) {
       emit("close");

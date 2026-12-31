@@ -4,13 +4,15 @@
 //! makes such a pairing true: tag the file from the release's Discogs data, then file it through the release state.
 //! Nothing is moved — the file is already in the release's folder — and the release handler remains the only writer.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use domain::{Input, Position, Release, ReleaseId, Track, TrackOutcome, TransferState};
 
 use crate::App;
 use crate::jobs::Origin;
-use crate::library::identity::{holds, path_key, same_file, strip_root};
+use crate::library::identity::{holds, holds_knowing, path_key, same_file, strip_root};
 use crate::library::{
     FileTagWriter, LibraryFs, StdLibraryFs, TagWriter, library_track_file_name, patch_for_track,
     path_log, read_audio, unique_file_name,
@@ -44,7 +46,7 @@ pub enum LocalFileError {
     #[error("track {0} is not filed")]
     NotFiled(Position),
     #[error(
-        "a track uses this file; if two tracks share it, choose the one that keeps it in Library > Maintenance > Duplicates"
+        "a track uses this file; if two tracks share it, scan again, then choose the one that keeps it in Library > Maintenance > Duplicates"
     )]
     Referenced,
     #[error("the library folder at {} is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it first", .0.display())]
@@ -171,8 +173,7 @@ impl App {
 }
 
 impl App {
-    /// Clears a filed track whose path is missing or unusable, or is another track's file too, so the track is missing
-    /// again. A track that is gone or
+    /// Clears a filed track whose path is missing or unusable, so the track is missing again. A track that is gone or
     /// not filed any more points at nothing, which is what was asked for.
     ///
     /// The finding comes from an earlier scan, so the file is looked at once more: a drive that was away then may be
@@ -182,12 +183,46 @@ impl App {
         release: ReleaseId,
         position: Position,
     ) -> Result<(), LocalFileError> {
+        self.clear_filing(release, position, None).await
+    }
+
+    /// Gives a file that several tracks are filed on to the one the user chose: the `others` become missing again, and
+    /// the file gets the tags of the track that keeps it. The file itself stays.
+    pub async fn keep_shared_file(
+        &self,
+        release: ReleaseId,
+        position: Position,
+        others: Vec<(ReleaseId, Position)>,
+    ) -> Result<(), LocalFileError> {
+        let row = self
+            .read(move |conn| load_release(conn, release))
+            .await?
+            .ok_or(LocalFileError::UnknownRelease(release))?;
+        let kept = filed_at(&row, &position)?.ok_or(LocalFileError::NotFiled(position.clone()))?;
+        if !kept.is_file() {
+            return Err(LocalFileError::NoFile(kept.display().to_string()));
+        }
+        for (of, at) in others {
+            if (of, &at) != (release, &position) {
+                self.clear_filing(of, at, Some(&kept)).await?;
+            }
+        }
+        self.write_track_tags(release, position).await
+    }
+
+    /// `kept_by_another` is the file a chosen track keeps: only a filing on that very file is cleared. Without it, only
+    /// a filing whose file is gone or cannot be read.
+    async fn clear_filing(
+        &self,
+        release: ReleaseId,
+        position: Position,
+        kept_by_another: Option<&Path>,
+    ) -> Result<(), LocalFileError> {
         let _files = self.file_locks().hold(release).await;
-        let (row, folders, filed) = self
+        let (row, folders) = self
             .read(move |conn| {
                 let row = load_release(conn, release)?;
-                let folders = read_settings(conn)?.folders;
-                Ok::<_, StoreError>((row, folders, filed_rows(conn)?))
+                Ok::<_, StoreError>((row, read_settings(conn)?.folders))
             })
             .await?;
         let Some(TrackOutcome::Filed { path, .. }) = row
@@ -198,11 +233,14 @@ impl App {
             return Ok(());
         };
         let path = PathBuf::from(path);
-        // A file another track is filed on stays with that one: this is how the user says whose it is.
-        let shared = used_by_another(&filed, &[(release, position.clone())], &path);
-        if !shared && read_audio(&path).is_some() {
+        let refused = match kept_by_another {
+            Some(kept) if !same_file(kept, &path) => Some("the tracks no longer share this file"),
+            None if read_audio(&path).is_some() => Some("the file is there and can be read"),
+            _ => None,
+        };
+        if let Some(why) = refused {
             return Err(LocalFileError::NotAllowed(format!(
-                "the file is there and can be read; scan again: {}",
+                "{why}; scan again: {}",
                 path.display()
             )));
         }
@@ -218,11 +256,12 @@ impl App {
     }
 
     /// Renames a filed track's file to the title the store holds, points the store at the new name, and logs the move
-    /// for the apps that hold the old path.
+    /// for the apps that hold the old path. `links` are the ones of [`Self::filed_links`].
     pub async fn rename_filed_track(
         &self,
         release: ReleaseId,
         position: Position,
+        links: &FiledLinks,
         log: &Path,
     ) -> Result<Renamed, LocalFileError> {
         let _files = self.file_locks().hold(release).await;
@@ -237,19 +276,26 @@ impl App {
         let track = row
             .track(&position)
             .ok_or_else(|| LocalFileError::UnknownTrack(position.clone()))?;
-        if !from.is_file() {
-            return Err(LocalFileError::NoFile(from.display().to_string()));
-        }
-        // Another row on the same file would be left pointing at a name that is gone.
-        if used_by_another(&filed, &[(release, position.clone())], &from) {
-            return Err(LocalFileError::Referenced);
-        }
         let others: Vec<PathBuf> = filed
             .into_iter()
             .filter(|(of, at, _)| (*of, at) != (release, &position))
             .map(|(_, _, path)| path)
             .collect();
-        let Some(to) = free_name(&from, &track.title, &others) else {
+        let (now, title, links) = (from.clone(), track.title.clone(), links.clone());
+        // The disk is asked about many names, so not on the async threads.
+        let to = tokio::task::spawn_blocking(move || {
+            if !now.is_file() {
+                return Err(LocalFileError::NoFile(now.display().to_string()));
+            }
+            // Another row on the same file would be left pointing at a name that is gone.
+            if links.held_among(&others, &now) {
+                return Err(LocalFileError::Referenced);
+            }
+            Ok(free_name(&now, &title, &others, &links))
+        })
+        .await
+        .map_err(|error| LocalFileError::Blocking(error.to_string()))??;
+        let Some(to) = to else {
             return Ok(Renamed {
                 path: from,
                 log_error: None,
@@ -354,6 +400,32 @@ fn is_still_paired(release: &Release, track: &Track, path: &Path) -> bool {
         .any(|found| found.position == track.position.0)
 }
 
+/// Which filed paths are links. Asking the disk about each one takes a while on a network share, so a run of renames
+/// asks once.
+#[derive(Debug, Clone)]
+pub struct FiledLinks(Arc<HashSet<PathBuf>>);
+
+impl FiledLinks {
+    fn held_among(&self, paths: &[PathBuf], wanted: &Path) -> bool {
+        let paths = paths.iter().map(PathBuf::as_path);
+        holds_knowing(paths, wanted, |path| self.0.contains(path))
+    }
+}
+
+impl App {
+    pub async fn filed_links(&self) -> Result<FiledLinks, LocalFileError> {
+        let filed = self.read(filed_rows).await?;
+        let links = tokio::task::spawn_blocking(move || {
+            let paths = filed.into_iter().map(|(_, _, path)| path);
+            paths.filter(|path| path.is_symlink()).collect()
+        });
+        let links = links
+            .await
+            .map_err(|error| LocalFileError::Blocking(error.to_string()))?;
+        Ok(FiledLinks(Arc::new(links)))
+    }
+}
+
 /// Where [`App::rename_filed_track`] left the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Renamed {
@@ -364,13 +436,13 @@ pub struct Renamed {
 
 /// The name `title` gives the file at `from`, with a number when another file or another track has it. `None` when the
 /// file already has that name: the encoding of an accent is not a difference anyone can see.
-fn free_name(from: &Path, title: &str, others: &[PathBuf]) -> Option<PathBuf> {
+fn free_name(from: &Path, title: &str, others: &[PathBuf], links: &FiledLinks) -> Option<PathBuf> {
     let folder = from.parent()?;
     let current = from.file_name()?.to_string_lossy();
     let wanted = library_track_file_name(title, &current);
     let to = unique_file_name(folder, &wanted, |candidate| {
         path_key(candidate) != path_key(from) && has_another(candidate, from)
-            || holds(others.iter().map(PathBuf::as_path), candidate)
+            || links.held_among(others, candidate)
     });
     (path_key(&to) != path_key(from)).then_some(to)
 }

@@ -15,7 +15,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use domain::{
-    Catalog, FileId, Position, Release, ReleaseBuilder, ReleaseId, TrackOutcome, TransferId,
+    Catalog, FileId, PeerName, Position, Release, ReleaseBuilder, ReleaseId, TrackOutcome,
+    Transfer, TransferId, TransferState,
 };
 use dss_core::library::{
     FileTagWriter, LibraryError, LibraryFs, StdLibraryFs, file_into_library_for_transfer,
@@ -295,6 +296,40 @@ fn a_filing_the_library_refused_is_finished_by_the_next_run() {
 
     let filed = shelf.file("A1", "intro.flac").expect("filed");
     assert_eq!(secs(&filed), Some(5));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_same_file_name_of_another_peer_is_another_download() {
+    let mut shelf = Shelf::new(&[("A1", "Intro")]);
+    let from = |peer: &str| Transfer {
+        id: TransferId("1:A1".into()),
+        track: Position("A1".into()),
+        peer: PeerName(peer.into()),
+        remote_path: "intro.flac".into(),
+        state: TransferState::Completed,
+    };
+    shelf.release.transfers = vec![from("first")];
+    shelf.land("intro.flac", 5);
+    shelf.file_into_a_locked_album("A1", "intro.flac");
+
+    shelf.release.transfers = vec![from("second")];
+    shelf.land("intro.flac", 9);
+    let filed = shelf.file("A1", "intro.flac").expect("filed");
+
+    assert_eq!(secs(&filed), Some(9));
+}
+
+/// A version before 2.6 moved the download to a name of its own in the incomplete folder.
+#[test]
+fn a_download_an_older_version_set_aside_is_filed() {
+    let shelf = Shelf::new(&[("A1", "Intro")]);
+    song(&shelf.folders.incomplete.join("1_A1-intro.flac"), 5);
+
+    let filed = shelf.file("A1", "intro.flac").expect("filed");
+
+    assert_eq!(secs(&filed), Some(5));
+    assert_eq!(shelf.waiting(), 0);
 }
 
 /// Where there are no hard links a move reserves its new name with an empty file, and the app can die right there.

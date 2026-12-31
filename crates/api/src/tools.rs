@@ -234,6 +234,25 @@ pub async fn clear_stale_filed(
         .map_err(|error| local_error(&error))
 }
 
+/// Gives a file that several tracks use to one of them.
+pub async fn keep_shared_file(
+    app: &App,
+    kept: AppliedTrackDto,
+    others: Vec<AppliedTrackDto>,
+) -> Result<(), CommandError> {
+    let track = |track: AppliedTrackDto| {
+        (
+            ReleaseId(i64::from(track.release)),
+            Position(track.position),
+        )
+    };
+    let (release, position) = track(kept);
+    let others = others.into_iter().map(track).collect();
+    app.keep_shared_file(release, position, others)
+        .await
+        .map_err(|error| local_error(&error))
+}
+
 /// Links an orphan album folder to a Discogs release, sets its shelf, and files audio already on disk.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -314,10 +333,14 @@ pub async fn rename_tracks<D, S, C>(
 ) -> Result<BatchResultDto, CommandError> {
     let mut result = BatchResultDto::default();
     let log = rename_log_path(&app.paths);
+    let links = app
+        .filed_links()
+        .await
+        .map_err(|error| local_error(&error))?;
     for row in rows {
         let release = ReleaseId(i64::from(row.release));
         match app
-            .rename_filed_track(release, Position(row.position.clone()), &log)
+            .rename_filed_track(release, Position(row.position.clone()), &links, &log)
             .await
         {
             Ok(renamed) => {

@@ -213,7 +213,7 @@ fn scan_on_disk(
     let mut complete = true;
 
     for (position, path) in filed {
-        if started.elapsed() > budget {
+        if started.elapsed() >= budget {
             complete = false;
             break;
         }

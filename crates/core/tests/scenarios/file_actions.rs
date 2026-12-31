@@ -8,6 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use domain::{FileId, Input, Position, ReleaseId, TrackOutcome};
 use dss_core::jobs::Origin;
@@ -616,12 +617,13 @@ fn tags_are_written_into_a_filed_file_only() {
 
 impl Shelf {
     fn rename(&self, position: &str) -> Result<PathBuf, LocalFileError> {
+        let app = self.world.app();
         self.world
-            .block_on(
-                self.world
-                    .app()
-                    .rename_filed_track(self.release, at(position), &self.log),
-            )
+            .block_on(async {
+                let links = app.filed_links().await?;
+                app.rename_filed_track(self.release, at(position), &links, &self.log)
+                    .await
+            })
             .map(|renamed| {
                 assert_eq!(renamed.log_error, None);
                 renamed.path
@@ -671,6 +673,7 @@ fn a_rename_cut_short_leaves_the_store_on_a_file_that_is_there() {
     // The app dies as soon as the new name is on the disk.
     shelf.world.block_on(async {
         let app = shelf.world.app();
+        let links = app.filed_links().await.expect("the links");
         let on_disk = async {
             while !new.exists() {
                 tokio::task::yield_now().await;
@@ -679,12 +682,108 @@ fn a_rename_cut_short_leaves_the_store_on_a_file_that_is_there() {
         tokio::select! {
             biased;
             () = on_disk => {}
-            _ = app.rename_filed_track(shelf.release, at("A1"), &shelf.log) => {}
+            _ = app.rename_filed_track(shelf.release, at("A1"), &links, &shelf.log) => {}
         }
     });
 
     let filed = shelf.filed_at("A1").expect("still filed");
     assert!(filed.is_file(), "the store points at {}", filed.display());
+}
+
+#[test]
+fn a_rename_the_store_refuses_puts_the_file_back() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+    let old = shelf.filed("A1", "01 wrong.flac", 5);
+    let new = shelf.album.join("Paper Girl.flac");
+    // The track lets go of its file once the new name is on the disk. The rename can still win that race; then again.
+    for _ in 0..50 {
+        let renamed = shelf.world.block_on(async {
+            let app = shelf.world.app();
+            let links = app.filed_links().await.expect("the links");
+            let let_go = async {
+                while !new.exists() {
+                    tokio::task::yield_now().await;
+                }
+                let input = Input::ClearStaleFile { position: at("A1") };
+                app.handle(shelf.release, input, Origin::User).await
+            };
+            let rename = app.rename_filed_track(shelf.release, at("A1"), &links, &shelf.log);
+            let (cleared, renamed) = tokio::join!(biased; let_go, rename);
+            cleared.expect("a filed track");
+            renamed
+        });
+        let Err(error) = renamed else {
+            fs::rename(&new, &old).expect("back");
+            file_on(&mut shelf.world, shelf.release, "A1", &old);
+            continue;
+        };
+        assert!(matches!(error, LocalFileError::Refused(_)), "{error}");
+        assert_eq!(shelf.names(), ["01 wrong.flac"]);
+        return;
+    }
+    unreachable!("the rename won every time");
+}
+
+#[test]
+fn every_step_on_a_file_waits_for_its_album_folder() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl"), ("A2", "Tears"), ("B1", "Outro")]);
+    shelf.filed("A1", "01 wrong.flac", 5);
+    let kept = shelf.filed("A2", "Tears.flac", 5);
+    let copy = shelf.on_disk("Tears.mp3", 5);
+    let extra = shelf.on_disk("Extra.flac", 5);
+    let outro = shelf.on_disk("B1 Outro.flac", 5);
+    let candidate = CopyCandidate {
+        path: copy,
+        kept,
+        why: CopyReason::LossyCopy,
+    };
+    let app = shelf.world.app();
+    let (release, log) = (shelf.release, &shelf.log);
+
+    shelf.world.block_on(async {
+        let links = app.filed_links().await.expect("the links");
+        waits(&shelf, async {
+            app.rename_filed_track(release, at("A1"), &links, log)
+                .await
+                .map(drop)
+        })
+        .await;
+        waits(&shelf, app.file_local_file(release, at("B1"), outro)).await;
+        waits(&shelf, app.delete_untracked(extra, log)).await;
+        waits(&shelf, async {
+            app.delete_listed_copy(&candidate, log).await.map(drop)
+        })
+        .await;
+    });
+    assert_eq!(
+        shelf.names(),
+        ["B1 Outro.flac", "Paper Girl.flac", "Tears.flac"]
+    );
+}
+
+/// `step` does nothing while somebody holds the album folder, and all of it afterwards.
+async fn waits(shelf: &Shelf, step: impl Future<Output = Result<(), LocalFileError>>) {
+    let before = shelf.names();
+    let held = shelf
+        .world
+        .app()
+        .file_locks()
+        .hold_folder(&shelf.album)
+        .await;
+    let mut step = std::pin::pin!(step);
+    let started = std::time::Instant::now();
+    let a_while = async {
+        while started.elapsed() < Duration::from_millis(400) {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::select! {
+        early = &mut step => unreachable!("it did not wait: {early:?}"),
+        () = a_while => {}
+    }
+    assert_eq!(shelf.names(), before);
+    drop(held);
+    step.await.expect("done once the folder is free");
 }
 
 #[test]
@@ -846,9 +945,7 @@ fn a_scan_removes_what_a_killed_rewrite_left_in_the_library() {
     // The files carry the computer's time, whatever the world's clock says: far enough for both.
     scan(&shelf);
     assert!(shelf.album.join(&leftover).exists(), "it may be in use");
-    shelf
-        .world
-        .advance(std::time::Duration::from_hours(24 * 365 * 100));
+    shelf.world.advance(Duration::from_hours(24 * 365 * 100));
     scan(&shelf);
 
     assert_eq!(shelf.names(), ["Paper Girl.flac"]);

@@ -169,6 +169,11 @@ export const commands = {
 	renameTracks: (rows: BatchRowDto[], options?: InvokeOptions) => __TAURI_INVOKE<BatchResultDto>("rename_tracks", { rows }, options),
 	/**  Clears a filed track whose library path is gone or unusable. */
 	clearStaleFiled: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_stale_filed", { release, position }, options),
+	/**
+	 *  Gives a file that several tracks use to `kept`: the `others` become missing again, and the file gets the tags of
+	 *  `kept`.
+	 */
+	keepSharedFile: (kept: AppliedTrackDto, others: AppliedTrackDto[], options?: InvokeOptions) => __TAURI_INVOKE<null>("keep_shared_file", { kept, others }, options),
 	/**  Maps an orphan folder to a Discogs release and files its audio. */
 	adoptOrphanFolder: (folder: string, discogsRelease: number, scope: ScopeDto, options?: InvokeOptions) => __TAURI_INVOKE<AdoptOrphanFolderDto>("adopt_orphan_folder", { folder, discogsRelease, scope }, options),
 	/**  Drops one duplicate copy after the user picked which path to keep. */
@@ -1379,6 +1384,7 @@ export type MockCommandHandlers = {
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     clearStaleFiled: (args: { release: number; position: string }) => null | Promise<null>,
+    keepSharedFile: (args: { kept: AppliedTrackDto; others: AppliedTrackDto[] }) => null | Promise<null>,
     adoptOrphanFolder: (args: { folder: string; discogsRelease: number; scope: ScopeDto }) => AdoptOrphanFolderDto | Promise<AdoptOrphanFolderDto>,
     dropDuplicateCopy: (args: { release: number; keeperPath: string; dropPath: string }) => null | Promise<null>,
     writeTrackTags: (args: { release: number; position: string }) => null | Promise<null>,
@@ -1489,6 +1495,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "refresh_tracklist": return mockCommandHandler(mockHandlers.refreshTracklist, "refresh_tracklist", args);
             case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
             case "clear_stale_filed": return mockCommandHandler(mockHandlers.clearStaleFiled, "clear_stale_filed", args);
+            case "keep_shared_file": return mockCommandHandler(mockHandlers.keepSharedFile, "keep_shared_file", args);
             case "adopt_orphan_folder": return mockCommandHandler(mockHandlers.adoptOrphanFolder, "adopt_orphan_folder", args);
             case "drop_duplicate_copy": return mockCommandHandler(mockHandlers.dropDuplicateCopy, "drop_duplicate_copy", args);
             case "write_track_tags": return mockCommandHandler(mockHandlers.writeTrackTags, "write_track_tags", args);

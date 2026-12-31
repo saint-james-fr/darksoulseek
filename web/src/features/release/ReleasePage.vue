@@ -466,7 +466,8 @@ const confirmDeleteFiledTrack = async (track: TrackRow) => {
     : "";
   const confirmed = await confirmAction(
     `Permanently delete “${track.title}” from the library?\n\n${path}\n\n` +
-      `The file is deleted from disk and noted in the deletion log; there is no undo. The track stays on the release, missing.${hunting}`,
+      `The file is deleted from disk and noted in the deletion log; there is no undo. ` +
+      `If another track uses this file, it stays. The track stays on the release, missing.${hunting}`,
   );
   if (confirmed) {
     deleteFiledTrack.mutate(track.position);
@@ -491,7 +492,7 @@ const removeRow = useMutation({
 });
 
 const confirmRemoveRow = async (track: TrackRow) => {
-  const file = track.filedPath ? `\n\nIts file is deleted and logged:\n${track.filedPath}` : "";
+  const file = track.filedPath ? `\n\nIts file is deleted and logged, unless another track uses it:\n${track.filedPath}` : "";
   const confirmed = await confirmAction(
     `Remove “${track.title}” from this release?${file}\n\n` +
       "The tracklist will no longer list it. A Discogs tracklist refresh can add it back if Discogs lists it.",
@@ -508,7 +509,10 @@ const deleteFiles = useMutation({
   onSuccess: async (deleted) => {
     notify.success(`Deleted ${deleted.toLocaleString()} ${deleted === 1 ? "file" : "files"}`, {
       key: FILES_CHANGED,
-      description: `${deleted === 1 ? "Its path is" : "Their paths are"} in the deletion log.`,
+      description:
+        deleted === 0
+          ? "They were already gone, or another release uses them."
+          : `${deleted === 1 ? "Its path is" : "Their paths are"} in the deletion log.`,
     });
     await refetchAfterFiles();
   },
@@ -537,7 +541,7 @@ const confirmDeleteFiles = async () => {
   const confirmed = await confirmAction(
     `Permanently delete ${String(filed)} ${filed === 1 ? "file" : "files"} of “${current.release.artist} — ${current.release.title}”?\n\n` +
       `Folder: ${folder}\n\nThe files are deleted from disk and noted in the deletion log; there is no undo. ` +
-      `The tracks stay on the release, missing.${hunting}`,
+      `A file that another release uses stays. The tracks stay on the release, missing.${hunting}`,
   );
   if (confirmed) {
     deleteFiles.mutate();

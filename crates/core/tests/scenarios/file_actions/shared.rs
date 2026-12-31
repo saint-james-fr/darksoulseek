@@ -81,18 +81,99 @@ fn a_shared_file_is_neither_renamed_nor_tagged_until_one_track_has_it() {
     assert_eq!(fs::read(&path).expect("read"), before);
 
     // The user says that it is B1.
-    shelf
-        .world
-        .block_on(shelf.world.app().clear_stale_filed(shelf.release, at("A1")))
-        .expect("the file stays with the other track");
+    shelf.keep("B1", &["A1"]).expect("one track, one title");
     assert_eq!(shelf.filed_at("A1"), None);
-    tag(&shelf, "B1").expect("one track, one title");
+    assert_eq!(title_in(&path).as_deref(), Some("Outro"));
     shelf.rename("B1").expect("and one name");
     assert_eq!(shelf.filed_at("B1"), Some(shelf.album.join("Outro.flac")));
-    let again = shelf
-        .world
-        .block_on(shelf.world.app().clear_stale_filed(shelf.release, at("B1")));
-    assert!(matches!(again, Err(LocalFileError::NotAllowed(_))));
+}
+
+fn title_in(path: &Path) -> Option<String> {
+    let tags = dss_core::library::report::tag_snapshot(path).expect("readable");
+    tags.title
+}
+
+impl Shelf {
+    fn keep(&self, position: &str, others: &[&str]) -> Result<(), LocalFileError> {
+        let others = others.iter().map(|other| (self.release, at(other)));
+        self.world.block_on(self.world.app().keep_shared_file(
+            self.release,
+            at(position),
+            others.collect(),
+        ))
+    }
+}
+
+#[test]
+fn an_old_report_does_not_choose_the_track_of_a_shared_file() {
+    // The scan ran while the drive was away and called both tracks broken.
+    let mut shelf = Shelf::new(&[("A1", "Untitled"), ("B1", "Untitled")]);
+    let path = filed_on_one(&mut shelf, &["A1", "B1"], "Untitled.flac");
+
+    for position in ["A1", "B1"] {
+        let cleared = shelf.world.block_on(
+            shelf
+                .world
+                .app()
+                .clear_stale_filed(shelf.release, at(position)),
+        );
+        assert!(matches!(cleared, Err(LocalFileError::NotAllowed(_))));
+        assert_eq!(shelf.filed_at(position), Some(path.clone()));
+    }
+}
+
+#[test]
+fn a_shared_file_is_kept_only_while_it_is_shared() {
+    let mut shelf = Shelf::new(&[("A1", "Intro"), ("B1", "Outro"), ("C1", "Coda")]);
+    let path = filed_on_one(&mut shelf, &["A1", "B1"], "Intro.flac");
+    let own = shelf.filed("C1", "Coda.flac", 5);
+
+    let refused = shelf.keep("A1", &["C1"]);
+    assert!(matches!(refused, Err(LocalFileError::NotAllowed(_))));
+    assert_eq!(shelf.filed_at("C1"), Some(own), "it has a file of its own");
+
+    // The page sends what it lists; the chosen track is never one of the others.
+    shelf.keep("A1", &["A1", "B1"]).expect("kept");
+    assert_eq!(
+        (shelf.filed_at("A1"), shelf.filed_at("B1")),
+        (Some(path.clone()), None)
+    );
+    shelf.keep("A1", &["B1"]).expect("a second click");
+
+    fs::remove_file(&path).expect("gone");
+    let refused = shelf.keep("A1", &["B1"]);
+    assert!(matches!(refused, Err(LocalFileError::NoFile(_))));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_filed_link_shares_the_file_it_opens() {
+    for (keeps, gives_up) in [("A1", "B1"), ("B1", "A1")] {
+        let mut shelf = Shelf::new(&[("A1", "Intro"), ("B1", "Outro")]);
+        let song = shelf.filed("A1", "Intro.flac", 5);
+        let link = shelf.album.join("Outro.flac");
+        std::os::unix::fs::symlink(&song, &link).expect("the link");
+        file_on(&mut shelf.world, shelf.release, "B1", &link);
+        let before = fs::read(&song).expect("read");
+
+        assert_eq!(shelf.scan().shared.len(), 1);
+        for position in ["A1", "B1"] {
+            let tagged = shelf.world.block_on(
+                shelf
+                    .world
+                    .app()
+                    .write_track_tags(shelf.release, at(position)),
+            );
+            assert!(matches!(tagged, Err(LocalFileError::Referenced)));
+            let renamed = shelf.rename(position);
+            assert!(matches!(renamed, Err(LocalFileError::Referenced)));
+        }
+        assert_eq!(fs::read(&song).expect("read"), before);
+
+        shelf.keep(keeps, &[gives_up]).expect("either can keep it");
+        assert_eq!(shelf.filed_at(gives_up), None);
+        assert!(song.is_file() && shelf.scan().shared.is_empty());
+    }
 }
 
 #[test]

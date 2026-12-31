@@ -280,7 +280,7 @@ pub struct MaintenanceProgress {
 }
 
 /// A track of the report, by its place in the catalog.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppliedTrackDto {
     pub release: u32,

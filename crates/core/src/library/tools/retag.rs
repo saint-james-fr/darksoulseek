@@ -77,7 +77,7 @@ fn retag_one(tagger: &dyn TagWriter, locks: &FileLocks, track: &FiledTrack) -> O
     // One file has one title: writing this track's would take the other track's away.
     if track.shared {
         return Outcome::Failed(format!(
-            "not tagged, several tracks use this file; choose the one that keeps it under Duplicates: {}",
+            "not tagged, several tracks use this file; scan again, then choose the one that keeps it under Duplicates: {}",
             track.path.display()
         ));
     }
