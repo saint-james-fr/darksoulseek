@@ -254,3 +254,20 @@ fn a_cancel_that_waits_for_the_engine_survives_the_removal_of_its_release() {
         assert_eq!(w.job_count("queued"), 0, "{stopped_by}");
     }
 }
+
+/// slskd turned the cancel down for good: nothing tries it again, so the entry goes with its release.
+#[test]
+fn a_cancel_that_failed_for_good_goes_with_its_release() {
+    let (mut w, id) = hunted();
+    slow_downloads(&w);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_jobs_only();
+    w.user().cancel_transfers(id).unwrap();
+    w.slskd().fail_next(SlskdError::Refused("no".into()));
+    w.run_jobs_only();
+    assert_eq!(w.job_count("failed"), 1, "arranged");
+
+    w.user().remove(id).unwrap();
+
+    assert_eq!(w.job_count("failed"), 0);
+}

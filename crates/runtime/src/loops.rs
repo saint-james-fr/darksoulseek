@@ -232,5 +232,7 @@ mod tests {
         });
 
         assert!(still_to_do > 0, "the click waited for {RELEASES} timelines");
+        let after_quitting = w.block_on(left());
+        assert!(after_quitting > 0, "quitting waited for the rest of them");
     }
 }

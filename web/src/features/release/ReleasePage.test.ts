@@ -474,6 +474,7 @@ it("keeps a failed track's reason on the release after the Jobs list is cleared"
 });
 
 it("names a finished download the library cannot take, and forgets it once it is filed", async () => {
+  let activeTransfers: ReleaseView["activeTransfers"] = [];
   let waiting: ReleaseView["waiting"] = [
     {
       track: "A2",
@@ -483,7 +484,12 @@ it("names a finished download the library cannot take, and forgets it once it is
   ];
   mockApp({
     getSettings: () => onboarded,
-    getRelease: () => ({ ...view, release: { ...view.release, status: "transferring" }, waiting }),
+    getRelease: () => ({
+      ...view,
+      release: { ...view.release, status: "transferring" },
+      waiting,
+      activeTransfers,
+    }),
   });
   const { queryClient } = await renderApp("/release/7");
 
@@ -493,6 +499,20 @@ it("names a finished download the library cannot take, and forgets it once it is
   expect(screen.getByText("The library folder is empty. Put any file in it first.")).toBeTruthy();
   expect(screen.queryByText("Downloading")).toBeNull();
 
+  // Another track is on its way: that is what the release is doing.
+  activeTransfers = [
+    {
+      position: "A1",
+      peer: "vinyl-keeper",
+      state: { kind: "requested" },
+      bytesPerSecond: null,
+      expectedSize: null,
+    },
+  ];
+  await queryClient.invalidateQueries();
+  expect(await screen.findByText("Downloading")).toBeTruthy();
+
+  activeTransfers = [];
   waiting = [];
   await queryClient.invalidateQueries();
   await waitFor(() => {
