@@ -113,7 +113,7 @@ mod tests {
         0xbbf5_b2d3_53f0_9545, // 0023
         0x6921_62cf_083c_fe2f, // 0024
         0xd6d2_e256_fd9d_00a9, // 0025
-        0xc11d_9551_8acf_566e, // 0026
+        0x26c0_63e4_ad10_2702, // 0026
     ];
 
     #[test]
@@ -232,6 +232,29 @@ mod tests {
         assert_eq!(
             column(&conn, "SELECT \"table\" FROM pragma_foreign_key_check"),
             Vec::<String>::new()
+        );
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "`store::open_in_memory` migrates to the latest version, and this needs an older one"
+    )]
+    #[test]
+    fn a_filing_job_queued_by_an_older_version_stops_waiting_for_soulseek() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        apply(&mut conn, &MIGRATIONS[..25]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO jobs (kind, payload, origin, priority, slot_group, state, run_after, max_attempts) VALUES
+                 ('file_track', '{}', 'user', 0, 'transfer', 'queued', 0, 5),
+                 ('request_transfers', '{}', 'user', 0, 'transfer', 'queued', 0, 5)",
+        )
+        .unwrap();
+
+        migrate(&mut conn).unwrap();
+
+        assert_eq!(
+            column(&conn, "SELECT kind || ' ' || slot_group FROM jobs"),
+            ["file_track file", "request_transfers transfer"]
         );
     }
 

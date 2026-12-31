@@ -220,3 +220,61 @@ fn single_track_sources_do_not_stand_in_for_a_lost_full_source() {
         "only a release search can bring back a whole folder"
     );
 }
+
+/// slskd ended the request itself. The track was already waiting for a search: the retry replaces that wait.
+#[test]
+fn a_request_the_engine_ended_leaves_one_wait() {
+    let mut release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1"])
+        .hunting(Timestamp(1))
+        .source("alice", &["1"])
+        .transfer("1:1", "1", "alice", TransferState::Requested)
+        .build()
+        .unwrap();
+    release.tracks[0].hunt = Some(crate::TrackHunt {
+        misses: 3,
+        next_try_at: Timestamp(5_000),
+    });
+    let failed = TransferState::Failed(FailureReason::EngineUnreachable);
+
+    let after = decide(
+        &release,
+        Input::TransferObserved {
+            transfer: "1:1".into(),
+            state: failed.clone(),
+        },
+        &ctx(),
+    )
+    .unwrap()
+    .release;
+
+    assert_eq!(after.check_invariants(), Ok(()));
+    assert_eq!(after.transfers[0].state, failed, "the verdict is kept");
+    assert!(after.tracks[0].retry.is_some());
+    assert_eq!(after.tracks[0].hunt, None);
+}
+
+/// A row an older version left behind for a track that was unticked during its download.
+#[test]
+fn a_request_the_engine_ended_for_an_unticked_track_leaves_nothing() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1", "2"])
+        .unwanted("1")
+        .transfer("1:1", "1", "alice", TransferState::Requested)
+        .build()
+        .unwrap();
+
+    let after = decide(
+        &release,
+        Input::TransferObserved {
+            transfer: "1:1".into(),
+            state: TransferState::Failed(FailureReason::EngineUnreachable),
+        },
+        &ctx(),
+    )
+    .unwrap()
+    .release;
+
+    assert_eq!(after.transfers, []);
+    assert_eq!(after.tracks[0].retry, None);
+}

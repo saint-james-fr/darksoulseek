@@ -92,18 +92,36 @@ impl JobError {
 
     /// The message and every cause below it, for `jobs.last_error`.
     pub(crate) fn describe(&self) -> String {
-        let mut text = self.to_string();
-        let mut cause = match self {
-            Self::Retry { source, .. } => source.source(),
-            Self::Permanent(cause) => cause.source(),
-        };
-        while let Some(inner) = cause {
-            text.push_str(": ");
-            text.push_str(&inner.to_string());
-            cause = inner.source();
+        match self {
+            Self::Retry { after, source, .. } => {
+                format!("retry in {after:?}: {}", with_causes(&**source))
+            }
+            Self::Permanent(cause) => with_causes(&**cause),
         }
-        text
     }
+
+    /// What the run waits for when it gave its attempt back, for `jobs.waits_for`.
+    pub(crate) fn waits_for(&self) -> Option<String> {
+        match self {
+            Self::Retry {
+                source,
+                refund_attempt: true,
+                ..
+            } => Some(with_causes(&**source)),
+            Self::Retry { .. } | Self::Permanent(_) => None,
+        }
+    }
+}
+
+fn with_causes(error: &(dyn Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(inner) = cause {
+        text.push_str(": ");
+        text.push_str(&inner.to_string());
+        cause = inner.source();
+    }
+    text
 }
 
 impl crate::App {

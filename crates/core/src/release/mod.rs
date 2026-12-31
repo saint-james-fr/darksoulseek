@@ -21,8 +21,8 @@ pub use list::{
 };
 pub(crate) use needs_you::update as needs_you_update;
 pub use needs_you::{
-    NeedsYouCounts, NeedsYouEntry, Snapshot as NeedsYouSnapshot, counts as needs_you_counts,
-    needs_you, snapshot as needs_you_snapshot,
+    NeedsYouCounts, NeedsYouEntry, Snapshot as NeedsYouSnapshot, WaitingFile,
+    counts as needs_you_counts, needs_you, snapshot as needs_you_snapshot,
 };
 pub use palette::{Hit, palette};
 #[cfg(any(debug_assertions, feature = "testing"))]

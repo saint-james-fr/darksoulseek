@@ -654,3 +654,38 @@ proptest! {
         prop_assert!(!batched.contains_key(&ReleaseId(404)));
     }
 }
+
+/// Another pressing plays the two songs the other way round, while both download.
+#[test]
+fn downloads_that_change_places_are_saved_with_who_asked_for_them() {
+    let mut conn = open_in_memory().unwrap();
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1", "2", "3"])
+        .transfer("1:1", "1", "bob", TransferState::InProgress { bytes: 1 })
+        .transfer("1:2", "2", "bob", TransferState::Requested)
+        .transfer("1:3", "3", "bob", TransferState::Requested)
+        .build()
+        .unwrap();
+    save_new(&mut conn, &release);
+    conn.execute("UPDATE transfers SET origin = 'user'", [])
+        .unwrap();
+    let mut after = release.clone();
+    after.transfers[0].track = "2".into();
+    after.transfers[1].track = "1".into();
+    after.tracks[2].position = "A1".into();
+    after.transfers[2].track = "A1".into();
+
+    let tx = conn.transaction().unwrap();
+    save_release(&tx, Some(&release), &after).unwrap();
+    tx.commit().unwrap();
+
+    assert_eq!(load_release(&conn, ReleaseId(1)).unwrap(), Some(after));
+    let kept: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM transfers WHERE origin = 'user'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 3);
+}

@@ -25,6 +25,7 @@ import UiTextField from "@/shared/ui/UiTextField.vue";
 import { densityVars, useDensity } from "@/shared/ui/density";
 import { useBulkAction } from "@/shared/ui/use-bulk-action";
 import { useSelection } from "@/shared/ui/use-selection";
+import { waitingReasons } from "@/shared/waiting-files";
 
 import type { LaneRow } from "./lane-text";
 import { defaultLane, isLaneName, lanes, type LaneName, rowsForLane, trackLine } from "./lane-text";
@@ -94,6 +95,11 @@ const shown = computed(() => {
   }
   return [...matches].sort((left, right) => compareReleaseRows(left, right, choice.sort, choice.direction));
 });
+
+/** What the waiting files wait for, said once above the rows that share it. */
+const reasons = computed(() =>
+  current.value === "waiting_to_file" ? waitingReasons(shown.value.flatMap((row) => row.waiting)) : [],
+);
 
 /** Only a library with nothing in it at all is "nothing needs you"; an empty lane says what empty means here. */
 const libraryIsEmpty = computed(() => view.value !== undefined && view.value.rows.length === 0);
@@ -274,6 +280,7 @@ const rowGrid = computed(() =>
         :indeterminate="selection.some.value"
         @update:model-value="selection.toggleAll"
       />
+      <p v-for="reason in reasons" :key="reason" class="m-0 text-callout">{{ reason }}</p>
       <ul
         v-if="shown.length > 0"
         class="lane-rows m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0"

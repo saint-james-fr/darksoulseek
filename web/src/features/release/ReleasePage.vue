@@ -36,6 +36,7 @@ import ReleaseMetrics from "./ReleaseMetrics.vue";
 import { useReleaseArtwork } from "./use-release-artwork";
 import ReleaseSourcesPane from "./ReleaseSourcesPane.vue";
 import ReleaseTracklist from "./ReleaseTracklist.vue";
+import ReleaseWaiting from "./ReleaseWaiting.vue";
 import type { SourceScope } from "./source-scope";
 import { menuActionKeys, repickMenuLabel, type MenuActionKey } from "./release-menu";
 import { libraryCounts, missingWithSources, sourcesTeaser } from "./library-metrics";
@@ -228,6 +229,10 @@ const pageState = computed(() => {
     (current.release.status === "candidates_found" || current.release.status === "not_hunted")
   ) {
     return { label: "Hunting", tone: "info" as const };
+  }
+  // Nothing downloads any more: the finished files wait for the library.
+  if (current.waiting.length > 0 && current.activeTransfers.length === 0) {
+    return { label: "Waiting to be filed", tone: "warn" as const };
   }
   return releaseState(current.release);
 });
@@ -774,6 +779,8 @@ const applyMetadata = useMutation({
           >Undo</UiButton
         >
       </p>
+
+      <ReleaseWaiting v-if="view.waiting.length > 0" :files="view.waiting" />
 
       <ReleaseMetrics
         :filed="library.filed"

@@ -142,7 +142,7 @@ fn waits_for_retry(track: &Track, now: Timestamp) -> bool {
 
 /// The file arrived and could not be put in the library. A second copy would fail the same way, so only the user may
 /// ask for one.
-fn cannot_file(release: &Release, position: &Position) -> bool {
+pub(crate) fn cannot_file(release: &Release, position: &Position) -> bool {
     release.transfers.iter().any(|transfer| {
         transfer.track == *position
             && transfer.state == TransferState::Failed(FailureReason::LibraryWrite)
@@ -488,18 +488,21 @@ pub(crate) fn transfer_observed(
     let mut history = Vec::new();
     let mut peer_signals = Vec::new();
 
+    if matches!(state, TransferState::Failed(reason) if reason != FailureReason::LibraryWrite)
+        && release.track(&position).is_none_or(|track| !track.wanted)
+    {
+        // The user said no meanwhile: nobody else is asked, and the peer is not to blame.
+        next.transfers.remove(index);
+        history.push(History::TransferFailed { position, peer });
+        return Ok(Decision {
+            history,
+            ..Decision::unchanged(&next)
+        });
+    }
+
     if let TransferState::Failed(reason) = &state
         && reason.should_failover()
     {
-        if release.track(&position).is_none_or(|track| !track.wanted) {
-            // The user said no meanwhile: nobody else is asked, and the peer is not to blame.
-            next.transfers.remove(index);
-            history.push(History::TransferFailed { position, peer });
-            return Ok(Decision {
-                history,
-                ..Decision::unchanged(&next)
-            });
-        }
         if marks_source_rejected(*reason) {
             reject_peer(&mut next, &peer, ctx.now);
         }
@@ -544,20 +547,10 @@ pub(crate) fn transfer_observed(
                 remote_path: held_path,
                 state: state.clone(),
             });
-            if let Some(track) = next
-                .tracks
-                .iter_mut()
-                .find(|track| track.position == position)
-            {
-                let retry = crate::retry::TrackRetry::after_failure(track.retry, ctx.now);
-                track.retry = Some(retry);
-                // The ladder owns the track's next try now (one wait per track).
-                track.hunt = None;
-                if retry.exhausted() {
-                    history.push(History::RetriesExhausted {
-                        position: position.clone(),
-                    });
-                }
+            if wait_for_retry(&mut next, &position, ctx.now) {
+                history.push(History::RetriesExhausted {
+                    position: position.clone(),
+                });
             }
             // A mix of single-track sources cannot complete the release, and the ladder's track searches only add
             // more single files. With no full-folder source left, ask the network for a release again: that is what
@@ -589,15 +582,8 @@ pub(crate) fn transfer_observed(
     if matches!(
         state,
         TransferState::Failed(FailureReason::EngineUnreachable)
-    ) && let Some(track) = next
-        .tracks
-        .iter_mut()
-        .find(|track| track.position == position)
-    {
-        track.retry = Some(crate::retry::TrackRetry::after_failure(
-            track.retry,
-            ctx.now,
-        ));
+    ) {
+        wait_for_retry(&mut next, &position, ctx.now);
     }
     if matches!(state, TransferState::Completed) {
         let recorded = next.transfers[index].remote_path.clone();
@@ -632,6 +618,22 @@ pub(crate) fn transfer_observed(
         peer_signals,
         history,
     })
+}
+
+/// A download failed and nobody else is asked for it now: the retry ladder owns the track's next try, and the hunt loop
+/// lets go of it (one wait per track). Returns whether the ladder is spent.
+fn wait_for_retry(release: &mut Release, position: &Position, now: Timestamp) -> bool {
+    let Some(track) = release
+        .tracks
+        .iter_mut()
+        .find(|track| track.position == *position)
+    else {
+        return false;
+    };
+    let retry = crate::retry::TrackRetry::after_failure(track.retry, now);
+    track.retry = Some(retry);
+    track.hunt = None;
+    retry.exhausted()
 }
 
 /// Takes the active transfers `which` picks off the release, and returns the job that stops them at slskd. The rows go
