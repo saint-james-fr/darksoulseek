@@ -225,3 +225,32 @@ fn a_late_cancel_leaves_a_download_asked_for_again_running() {
         "the retried cancel stopped the new download: {last:?}"
     );
 }
+
+/// The engine is away, so the cancel waits. Removing the release drops its other queued work, never this.
+#[test]
+fn a_cancel_that_waits_for_the_engine_survives_the_removal_of_its_release() {
+    for stopped_by in ["cancel", "skip", "untick"] {
+        let (mut w, id) = hunted();
+        slow_downloads(&w);
+        w.user().download_tracks(id, &["1"]).unwrap();
+        w.run_jobs_only();
+        w.engine_down();
+        match stopped_by {
+            "cancel" => w.user().cancel_transfers(id).map(drop).unwrap(),
+            "skip" => w.user().skip(id).map(drop).unwrap(),
+            _ => w.user().untick(id, "1").map(drop).unwrap(),
+        }
+
+        w.user().remove(id).unwrap();
+        w.run_jobs_only();
+        w.engine_up();
+        w.run_jobs_only();
+
+        assert!(
+            asked(&w).contains(&"cancel transfer 1:1".to_owned()),
+            "{stopped_by}: slskd still downloads: {:?}",
+            asked(&w)
+        );
+        assert_eq!(w.job_count("queued"), 0, "{stopped_by}");
+    }
+}
