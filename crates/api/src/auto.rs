@@ -9,7 +9,7 @@ use dss_core::settings::current_settings as read_settings;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{Api, CommandError};
+use crate::CommandError;
 
 /// Why automation is not starting anything, as the page names it.
 #[derive(Debug, Clone, Copy, Serialize, Type)]
@@ -96,20 +96,16 @@ async fn view(app: &App) -> Result<AutoView, CommandError> {
 }
 
 /// The stages, the window, what blocks them, and what a pass would do.
-pub async fn get_auto<D, S, C>(api: &Api<D, S, C>) -> Result<AutoView, CommandError> {
-    view(&api.app).await
+pub async fn get_auto(app: &App) -> Result<AutoView, CommandError> {
+    view(app).await
 }
 
 /// Saves the automation window (S11). Applies at the next claim, without a restart.
-pub async fn save_schedule<D, S, C>(
-    api: &Api<D, S, C>,
-    schedule: ScheduleDto,
-) -> Result<AutoView, CommandError> {
-    api.app
-        .save_schedule(schedule.into_schedule()?)
+pub async fn save_schedule(app: &App, schedule: ScheduleDto) -> Result<AutoView, CommandError> {
+    app.save_schedule(schedule.into_schedule()?)
         .await
         .map_err(|error| CommandError::Internal {
             message: error.to_string(),
         })?;
-    view(&api.app).await
+    view(app).await
 }

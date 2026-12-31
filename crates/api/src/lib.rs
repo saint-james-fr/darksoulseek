@@ -1,8 +1,8 @@
 //! The command surface without a transport: the functions the Tauri IPC and the daemon's HTTP routes both call. A
-//! wrapper and a route stay a few lines over the same function.
+//! wrapper and a route stay a few lines over the same function, so the two transports cannot drift.
 //!
-//! Every body is written against [`Api`] and returns the DTOs the webview receives, so the two transports cannot
-//! drift: a Tauri wrapper and an axum route are both a few lines over the same function.
+//! A command takes [`App`] when the store is all it needs, and [`Api`] when it reaches outside: Discogs, slskd, the
+//! inbound port or the data folder.
 
 pub mod auto;
 pub mod diagnostics;

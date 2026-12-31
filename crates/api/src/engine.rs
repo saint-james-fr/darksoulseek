@@ -3,6 +3,7 @@
 
 use crate::settings::{SettingsDto, settings_dto};
 use crate::{Api, CommandError};
+use dss_core::App;
 use dss_core::engine::{Connect, EngineState, LISTEN_PORT, PortCheck, Severity};
 use serde::Serialize;
 use specta::Type;
@@ -35,21 +36,20 @@ pub struct PortCheckDto {
 }
 
 /// The line the shell shows for Soulseek; `engine_changed` notices say when to ask again.
-pub fn get_engine_status<D, S, C>(api: &Api<D, S, C>) -> EngineStatusDto {
-    engine_status_dto(&api.app.engine_state())
+pub fn get_engine_status(app: &App) -> EngineStatusDto {
+    engine_status_dto(&app.engine_state())
 }
 
 /// `confirmSwap` after the user agreed to sign the current account out; a blank password keeps the stored one
 /// for the same account.
-pub async fn save_soulseek_account<D, S, C>(
-    api: &Api<D, S, C>,
+pub async fn save_soulseek_account(
+    app: &App,
     username: String,
     password: String,
     confirm_swap: bool,
 ) -> Result<SettingsDto, CommandError> {
     Ok(settings_dto(
-        api.app
-            .save_soulseek_account(&username, &password, confirm_swap)
+        app.save_soulseek_account(&username, &password, confirm_swap)
             .await?,
     ))
 }

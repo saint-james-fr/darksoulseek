@@ -1,6 +1,7 @@
 //! The library list.
 
 use domain::{ReleaseStatus, Scope, TrackProgress};
+use dss_core::App;
 use dss_core::release::{
     self, AsciiUpper, Decade, Facets, Letter, ListPage, ListQuery, ReleaseSummary, SearchActivity,
     SortKey,
@@ -8,7 +9,7 @@ use dss_core::release::{
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{Api, CommandError, ipc_id};
+use crate::{CommandError, ipc_id};
 
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -150,13 +151,9 @@ pub struct Count<T> {
 }
 
 /// One page of the library list.
-pub async fn list_releases<D, S, C>(
-    api: &Api<D, S, C>,
-    request: ListRequest,
-) -> Result<LibraryPage, CommandError> {
+pub async fn list_releases(app: &App, request: ListRequest) -> Result<LibraryPage, CommandError> {
     let query = list_query(request)?;
-    let page = api
-        .app
+    let page = app
         .read(move |conn| release::list_releases(conn, &query))
         .await?;
     library_page(page)

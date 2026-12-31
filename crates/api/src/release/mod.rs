@@ -1,6 +1,7 @@
 //! The release page: catalog entry, tracklist, ranked candidates; hunting one release or a selection.
 
 use domain::{Input, Position, ReleaseId, Taking};
+use dss_core::App;
 use dss_core::jobs::Origin;
 use dss_core::release;
 use serde::{Deserialize, Serialize};
@@ -8,7 +9,7 @@ use specta::Type;
 
 use super::library::{ReleaseRow, release_row};
 use super::settings::QualityTierDto;
-use crate::{Api, CommandError};
+use crate::CommandError;
 
 mod mappers;
 use mappers::{
@@ -285,9 +286,7 @@ pub struct ActiveTransferLineDto {
 }
 
 /// Every in-flight transfer in one command — the Transfers page's list without N× `get_release`.
-pub async fn list_active_transfers<D, S, C>(
-    app: &Api<D, S, C>,
-) -> Result<Vec<ActiveTransferLineDto>, CommandError> {
+pub async fn list_active_transfers(app: &App) -> Result<Vec<ActiveTransferLineDto>, CommandError> {
     let lines = app
         .read(|conn| {
             release::list_active_transfer_lines(conn).map(|lines| {
@@ -316,10 +315,7 @@ pub async fn list_active_transfers<D, S, C>(
     clippy::cast_precision_loss,
     reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
 )]
-pub async fn get_release<D, S, C>(
-    app: &Api<D, S, C>,
-    release_id: u32,
-) -> Result<Option<ReleaseView>, CommandError> {
+pub async fn get_release(app: &App, release_id: u32) -> Result<Option<ReleaseView>, CommandError> {
     let id = ReleaseId(i64::from(release_id));
     // The speeds come from the same read as the release, so the page's numbers and its rows cannot disagree.
     let Some((detail, active_transfers)) = app
@@ -397,41 +393,32 @@ pub async fn get_release<D, S, C>(
 
 /// Starts hunting: the release search is queued, and its state arrives as notices. A release whose tracks are all
 /// unticked has nothing to search for; Hunt means the user wants it, so those tracks are wanted first.
-pub async fn hunt_release<D, S, C>(
-    app: &Api<D, S, C>,
-    release_id: u32,
-) -> Result<(), CommandError> {
+pub async fn hunt_release(app: &App, release_id: u32) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app.hunt_or_want(id).await?)
 }
 
 /// Back to not hunted: queued searches are withdrawn, candidates already found stay.
-pub async fn stop_hunt<D, S, C>(app: &Api<D, S, C>, release_id: u32) -> Result<(), CommandError> {
+pub async fn stop_hunt(app: &App, release_id: u32) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app.handle(id, Input::StopHunt, Origin::User).await?)
 }
 
 /// Never hunt this release: every track is unwanted, and Auto ignores it until Unskip.
-pub async fn skip_release<D, S, C>(
-    app: &Api<D, S, C>,
-    release_id: u32,
-) -> Result<(), CommandError> {
+pub async fn skip_release(app: &App, release_id: u32) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app.handle(id, Input::SkipRelease, Origin::User).await?)
 }
 
 /// "Let's hunt": clear the skip, want every track, and start a hunt.
-pub async fn unskip_release<D, S, C>(
-    app: &Api<D, S, C>,
-    release_id: u32,
-) -> Result<(), CommandError> {
+pub async fn unskip_release(app: &App, release_id: u32) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app.handle(id, Input::UnskipRelease, Origin::User).await?)
 }
 
 /// Take back a Skip made just now, with the ticks and the hunt as the page showed them before it.
-pub async fn undo_skip<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn undo_skip(
+    app: &App,
     release_id: u32,
     wanted: Vec<String>,
     hunting: bool,
@@ -448,10 +435,7 @@ pub async fn undo_skip<D, S, C>(
 }
 
 /// Forget the release: remove it and everything the app stores about it. Files already filed stay on disk.
-pub async fn remove_release<D, S, C>(
-    app: &Api<D, S, C>,
-    release_id: u32,
-) -> Result<(), CommandError> {
+pub async fn remove_release(app: &App, release_id: u32) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app.remove_release(id).await?)
 }
@@ -477,8 +461,8 @@ impl From<dss_core::library::cover::CoverOutcome> for CoverArtOutcomeDto {
 }
 
 /// Embed the Discogs cover in filed library files, replacing peer artwork when present.
-pub async fn apply_discogs_cover_art<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn apply_discogs_cover_art(
+    app: &App,
     release_id: u32,
 ) -> Result<CoverArtOutcomeDto, CommandError> {
     let id = ReleaseId(i64::from(release_id));
@@ -549,8 +533,8 @@ pub struct ScanReleaseArtworkDto {
 }
 
 /// Thumbnails of cover art already on disk (embedded tags and folder `cover.jpg`).
-pub async fn scan_release_artwork<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn scan_release_artwork(
+    app: &App,
     release_id: u32,
 ) -> Result<ScanReleaseArtworkDto, CommandError> {
     use base64::Engine;
@@ -593,8 +577,8 @@ pub async fn scan_release_artwork<D, S, C>(
 }
 
 /// Apply one scanned on-disk variant to every filed audio file in the release folder.
-pub async fn apply_on_disk_artwork_variant<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn apply_on_disk_artwork_variant(
+    app: &App,
     release_id: u32,
     fingerprint: String,
 ) -> Result<CoverArtOutcomeDto, CommandError> {
@@ -621,10 +605,7 @@ pub async fn apply_on_disk_artwork_variant<D, S, C>(
 }
 
 /// Queue every wanted, missing track from the best ranked source.
-pub async fn download_best<D, S, C>(
-    app: &Api<D, S, C>,
-    release_id: u32,
-) -> Result<(), CommandError> {
+pub async fn download_best(app: &App, release_id: u32) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app
         .handle(id, Input::DownloadBest(Taking::Verified), Origin::User)
@@ -632,8 +613,8 @@ pub async fn download_best<D, S, C>(
 }
 
 /// Queue downloads for these positions from the best source.
-pub async fn download_tracks<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn download_tracks(
+    app: &App,
     release_id: u32,
     positions: Vec<String>,
 ) -> Result<(), CommandError> {
@@ -653,8 +634,8 @@ pub async fn download_tracks<D, S, C>(
 }
 
 /// The page's Download: the exact files it showed. `whole_release` records that the user asked for the album.
-pub async fn download_picks<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn download_picks(
+    app: &App,
     release_id: u32,
     picks: Vec<PickDto>,
     whole_release: bool,
@@ -674,8 +655,8 @@ pub async fn download_picks<D, S, C>(
 
 /// "Search now" on one missing track: its search runs whatever wait it had (P8). A user click, so it also
 /// bypasses the automation window.
-pub async fn search_track_now<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn search_track_now(
+    app: &App,
     release_id: u32,
     position: String,
 ) -> Result<(), CommandError> {
@@ -692,8 +673,8 @@ pub async fn search_track_now<D, S, C>(
 }
 
 /// Want or untick one track. Wanting clears a full-release skip; unticking the last wanted track skips the release.
-pub async fn set_track_wanted<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn set_track_wanted(
+    app: &App,
     release_id: u32,
     position: String,
     wanted: bool,
@@ -712,11 +693,7 @@ pub async fn set_track_wanted<D, S, C>(
 }
 
 /// Want one unticked track and hunt for it: start a release hunt, or force that track's search if already hunting.
-pub async fn hunt_track<D, S, C>(
-    app: &Api<D, S, C>,
-    release_id: u32,
-    position: String,
-) -> Result<(), CommandError> {
+pub async fn hunt_track(app: &App, release_id: u32, position: String) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app
         .hunt_track(id, Position::from(position.as_str()))
@@ -739,10 +716,7 @@ pub struct HandlingRow {
 }
 
 /// Cancel the release's running downloads (story 6.2): the tracks go back to missing, and slskd stops them.
-pub async fn cancel_transfers<D, S, C>(
-    app: &Api<D, S, C>,
-    release_id: u32,
-) -> Result<(), CommandError> {
+pub async fn cancel_transfers(app: &App, release_id: u32) -> Result<(), CommandError> {
     Ok(app
         .handle(
             ReleaseId(i64::from(release_id)),
@@ -753,8 +727,8 @@ pub async fn cancel_transfers<D, S, C>(
 }
 
 /// Cancel one track's running download, leaving the release's other transfers alone.
-pub async fn cancel_transfer<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn cancel_transfer(
+    app: &App,
     release_id: u32,
     position: String,
 ) -> Result<(), CommandError> {
@@ -775,7 +749,7 @@ pub async fn cancel_transfer<D, S, C>(
     clippy::cast_precision_loss,
     reason = "milliseconds since 1970 stay exact in an f64 until the year 287 396"
 )]
-pub async fn get_handling<D, S, C>(app: &Api<D, S, C>) -> Result<Vec<HandlingRow>, CommandError> {
+pub async fn get_handling(app: &App) -> Result<Vec<HandlingRow>, CommandError> {
     let rows = app.handling().await?;
     Ok(rows
         .into_iter()
@@ -792,10 +766,7 @@ pub async fn get_handling<D, S, C>(app: &Api<D, S, C>) -> Result<Vec<HandlingRow
 }
 
 /// "Try now" on one release: the best source is queued again, whatever wait its tracks were on (10.1).
-pub async fn retry_release<D, S, C>(
-    app: &Api<D, S, C>,
-    release_id: u32,
-) -> Result<(), CommandError> {
+pub async fn retry_release(app: &App, release_id: u32) -> Result<(), CommandError> {
     Ok(app.retry_release(ReleaseId(i64::from(release_id))).await?)
 }
 
@@ -803,10 +774,7 @@ pub async fn retry_release<D, S, C>(
 ///
 /// A selected set is not a filter: the user picked rows, so the same command must work when the filter has changed or
 /// the rows are scattered across pages. Each id is decided on its own state, so one already hunted is skipped.
-pub async fn hunt_selected<D, S, C>(
-    app: &Api<D, S, C>,
-    release_ids: Vec<u32>,
-) -> Result<u32, CommandError> {
+pub async fn hunt_selected(app: &App, release_ids: Vec<u32>) -> Result<u32, CommandError> {
     let ids = release_ids
         .into_iter()
         .map(|id| ReleaseId(i64::from(id)))
