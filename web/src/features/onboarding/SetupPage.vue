@@ -10,6 +10,7 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
@@ -102,14 +103,11 @@ const done = () => {
         Today's app left a database here: the import supplies the folders, the accounts and the collection, so setup
         is one button. The forms would only ask again for what the import just wrote.
       -->
-      <section v-if="legacy.data.value?.found" class="section" aria-labelledby="bring-over-title">
-        <header class="section-head">
-          <h2 id="bring-over-title">Bring your library over</h2>
-          <p class="section-note">
-            Copies the releases, folders, accounts and settings of the darksoulseek already on this computer.
-            The old one is only read, and importing again adds only what is new.
-          </p>
-        </header>
+      <UiSection
+        v-if="legacy.data.value?.found"
+        title="Bring your library over"
+        note="Copies the releases, folders, accounts and settings of the darksoulseek already on this computer. The old one is only read, and importing again adds only what is new."
+      >
         <UiSettingsGroup>
           <UiSettingsRow
             label="Found on this computer"
@@ -156,7 +154,7 @@ const done = () => {
             <UiButton variant="primary" :busy="finish.isPending.value" @click="done">Finish setup</UiButton>
           </div>
         </template>
-      </section>
+      </UiSection>
       <!-- Nothing to import, or not everything came over: ask for the folders and accounts by hand. -->
       <template v-if="!legacy.data.value?.found || byHand">
         <FoldersSection :saved="settings.data.value.folders" :engine="settings.data.value.engine.kind" />
@@ -170,14 +168,14 @@ const done = () => {
             <PreferencesSection :preferences="settings.data.value.preferences" />
           </UiFaqItem>
         </UiSettingsGroup>
-        <section class="section" aria-labelledby="finish-title">
-          <header class="section-head">
-            <h2 id="finish-title">Finish</h2>
-            <p v-if="missing.length > 0" class="section-note">Still needed: {{ missingText }}.</p>
-            <p v-else class="section-note">
-              Finishing starts a full sync of your Discogs collection and wantlist.
-            </p>
-          </header>
+        <UiSection
+          title="Finish"
+          :note="
+            missing.length > 0
+              ? `Still needed: ${missingText}.`
+              : 'Finishing starts a full sync of your Discogs collection and wantlist.'
+          "
+        >
           <p v-if="finish.message()" role="alert">{{ finish.message() }}</p>
           <div class="actions">
             <UiButton
@@ -189,7 +187,7 @@ const done = () => {
               Finish setup
             </UiButton>
           </div>
-        </section>
+        </UiSection>
       </template>
     </template>
   </main>
@@ -207,17 +205,6 @@ const done = () => {
   min-height: 100dvh;
 }
 
-.section {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-note,
 .result {
   max-width: 60ch;
   margin: 0;

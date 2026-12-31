@@ -10,8 +10,6 @@ import UiIcon from "@/shared/ui/UiIcon.vue";
 import UiMenuButton from "@/shared/ui/UiMenuButton.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 
-import type { PrimaryAction } from "./release-action";
-
 type HeroAction = {
   key: string;
   label: string;
@@ -24,7 +22,7 @@ const props = defineProps<{
   view: ReleaseView;
   state: { label: string; tone: PillTone };
   meta: readonly string[];
-  primary: PrimaryAction;
+  primary: ReleaseView["primary"];
   primaryIcon: IconName;
   primaryBusy: boolean;
   menu: readonly HeroAction[];

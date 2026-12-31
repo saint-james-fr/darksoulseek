@@ -78,7 +78,7 @@ export const listLink = (name: ListName): RouteLocationRaw => {
 export const lastListLink = (): RouteLocationRaw =>
   state.value.last === null ? { name: "library" } : listLink(state.value.last);
 
-/** Tests only: forget everything recorded in this window. */
+/** Tests only: forget everything recorded in this window. @internal */
 export const resetListMemory = () => {
   state.value = empty();
   if (typeof localStorage !== "undefined") {

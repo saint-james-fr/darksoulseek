@@ -42,7 +42,10 @@ const fresh = (): ManualState => ({
 
 export const manualState = reactive<ManualState>(fresh());
 
-/** Back to a page nobody has searched on. Tests use it; the app only ever starts in this state. */
-export const resetManualState = () => {
-  Object.assign(manualState, fresh());
+/**
+ * Back to a page nobody has searched on, with these words in its fields. A search still running is ignored when it
+ * lands. The fields object stays the same one: the page holds on to it.
+ */
+export const resetManualState = (fields: ManualFields = emptyFields()) => {
+  Object.assign(manualState, fresh(), { fields: Object.assign(manualState.fields, fields) });
 };

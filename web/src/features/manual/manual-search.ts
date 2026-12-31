@@ -1,6 +1,5 @@
 import type { LocationQuery } from "vue-router";
 
-import { discogsMatchLine } from "@/shared/discogs-match-line";
 import type { CatalogDto, SourceCheckDto, SuggestionDto } from "@/shared/ipc";
 
 /**
@@ -54,9 +53,6 @@ export const deepLinkFromQuery = (query: LocationQuery): ManualDeepLink | null =
   };
   return canSearch(fields) ? { fields, run: one(query.run) === "1" } : null;
 };
-
-/** The same line for a search hit, which carries the format too. */
-export const matchLine = discogsMatchLine;
 
 /** "2005 · Warp · WAP 123": what Discogs knows that the typed words do not. Empty parts are skipped. */
 export const catalogLine = (catalog: CatalogDto): string =>

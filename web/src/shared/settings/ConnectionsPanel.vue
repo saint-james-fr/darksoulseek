@@ -11,6 +11,7 @@ import { commands, type ConnectionDto } from "@/shared/ipc";
 import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
@@ -107,17 +108,14 @@ const refresh = useMutation({
 </script>
 
 <template>
-  <section v-if="view" class="section" aria-labelledby="connections-title">
-    <header class="section-head">
-      <h2 id="connections-title">Connections</h2>
-      <p class="section-note">
-        Live health of the Soulseek engine, your inbound port, and the three music folders.
-      </p>
-    </header>
-
+  <UiSection
+    v-if="view"
+    title="Connections"
+    note="Live health of the Soulseek engine, your inbound port, and the three music folders."
+  >
     <UiSettingsGroup>
       <div class="table-wrap">
-        <table class="connections" aria-labelledby="connections-title">
+        <table class="connections" aria-label="Connections">
           <tbody>
             <tr v-for="row in view" :key="row.name">
               <th scope="row">{{ row.name }}</th>
@@ -147,36 +145,10 @@ const refresh = useMutation({
         </UiButton>
       </UiSettingsRow>
     </UiSettingsGroup>
-  </section>
+  </UiSection>
 </template>
 
 <style scoped>
-.section {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
 .table-wrap {
   padding: var(--space-xs) var(--space-xl);
 }

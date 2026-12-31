@@ -9,6 +9,7 @@ import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
@@ -69,19 +70,11 @@ const repair = useMutation({
 </script>
 
 <template>
-  <section
-    class="section diagnostics"
-    aria-labelledby="diagnostics-title"
+  <UiSection
+    title="Diagnostics"
+    note="Inspect live background activity, verify app health checks, and export a diagnostics bundle for bug reports."
     :aria-busy="diagnostics.isPending.value"
   >
-    <header class="section-head">
-      <h2 id="diagnostics-title">Diagnostics</h2>
-      <p class="section-note">
-        Inspect live background activity, verify app health checks, and export a diagnostics bundle for bug
-        reports.
-      </p>
-    </header>
-
     <UiSettingsGroup>
       <UiSettingsRow label="App version" description="The build this process is running.">
         <code class="version">{{ build ?? "…" }}</code>
@@ -149,37 +142,10 @@ const repair = useMutation({
     </UiSettingsGroup>
 
     <LiveActivity />
-  </section>
+  </UiSection>
 </template>
 
 <style scoped>
-.diagnostics {
-  display: grid;
-  gap: var(--space-lg);
-  align-content: start;
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
 .version {
   padding: var(--space-2xs) var(--space-sm);
   border: var(--border-hairline) solid var(--color-hairline);
