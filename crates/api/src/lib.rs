@@ -14,6 +14,7 @@ pub mod library_maintenance;
 pub mod maintenance;
 pub mod manual;
 pub mod needs_you;
+pub mod notice;
 pub mod palette;
 pub mod release;
 pub mod report;
@@ -82,7 +83,7 @@ impl From<StoreError> for CommandError {
 }
 
 /// A release id as the wire carries it. Fails only past 2^32 releases, which is a store too large to be real.
-pub fn ipc_id(id: domain::ReleaseId) -> Result<u32, CommandError> {
+pub(crate) fn ipc_id(id: domain::ReleaseId) -> Result<u32, CommandError> {
     u32::try_from(id.0).map_err(|_| CommandError::Internal {
         message: format!("release id {} does not fit the IPC id type", id.0),
     })

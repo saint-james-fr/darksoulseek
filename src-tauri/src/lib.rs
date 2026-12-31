@@ -21,13 +21,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
+use dss_api::notice::Notice;
 use dss_core::clock::{Clock, SystemClock};
 use dss_core::store::Readers;
 use dss_core::{App, Executor, Notice as CoreNotice};
 use dss_runtime::Paths;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager, RunEvent};
-use tauri_specta::Event as _;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -257,54 +257,11 @@ struct WebviewSink {
 
 impl dss_runtime::Sink for WebviewSink {
     fn notice(&self, notice: CoreNotice) {
-        let notice = match notice {
-            // The webview refetches the release either way; its search activity is part of the row.
-            CoreNotice::ReleaseChanged {
-                release,
-                library_disk,
-            } => match ipc::ipc_id(release) {
-                Ok(release_id) => ipc::Notice::ReleaseChanged {
-                    release: release_id,
-                    library_disk,
-                },
-                Err(failure) => {
-                    error!(
-                        ?failure,
-                        "a release id does not fit the IPC id; refreshing everything"
-                    );
-                    ipc::Notice::InvalidateAll
-                }
-            },
-            CoreNotice::JobsChanged(id) => match ipc::ipc_id(id) {
-                Ok(release) => ipc::Notice::ReleaseChanged {
-                    release,
-                    library_disk: false,
-                },
-                Err(failure) => {
-                    error!(
-                        ?failure,
-                        "a release id does not fit the IPC id; refreshing everything"
-                    );
-                    ipc::Notice::InvalidateAll
-                }
-            },
-            CoreNotice::EngineChanged => ipc::Notice::EngineChanged,
-            CoreNotice::RankingChanged => ipc::Notice::RankingChanged,
-            CoreNotice::SettingsChanged => ipc::Notice::SettingsChanged,
-        };
-        self.emit(&notice);
+        ipc::emit(&self.handle, Notice::from(notice));
     }
 
     fn lost(&self) {
-        self.emit(&ipc::Notice::InvalidateAll);
-    }
-}
-
-impl WebviewSink {
-    fn emit(&self, notice: &ipc::Notice) {
-        if let Err(failure) = notice.emit(&self.handle) {
-            warn!(%failure, "could not send a notice to the webview");
-        }
+        ipc::emit(&self.handle, Notice::InvalidateAll);
     }
 }
 

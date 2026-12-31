@@ -26,6 +26,7 @@ use dss_api::legacy::LegacyStatusDto;
 use dss_api::library::ListRequest;
 use dss_api::maintenance::AppInfoDto;
 use dss_api::manual::LookupDto;
+use dss_api::notice::Notice;
 use dss_api::release::PickDto;
 use dss_api::settings::{AutoScopeDto, FoldersDto, PreferencesDto};
 use dss_api::tools::BatchRowDto;
@@ -581,11 +582,8 @@ fn camel(snake: &str) -> String {
 /// so a late mid-session reset still lands.
 async fn events(State(ctx): State<Ctx>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let live = BroadcastStream::new(ctx.events.subscribe()).map(|received| {
-        let streamed =
-            received.unwrap_or_else(|_| events::Streamed::notice(events::invalidate_all()));
-        Ok(Event::default()
-            .event(streamed.name)
-            .data(streamed.data.to_string()))
+        let streamed = received.unwrap_or_else(|_| events::Streamed::new(&Notice::InvalidateAll));
+        Ok(Event::default().event(streamed.name).data(streamed.data))
     });
     Sse::new(live).keep_alive(KeepAlive::default())
 }
@@ -692,14 +690,7 @@ async fn lookup(
         take(&body, "discogs_release")?,
         |progress| {
             // The page filters by request id, so a second client's search never lands in this one's list.
-            if let Ok(data) = serde_json::to_value(progress) {
-                events
-                    .send(events::Streamed {
-                        name: "lookup-progress",
-                        data,
-                    })
-                    .ok();
-            }
+            events.send(events::Streamed::new(&progress)).ok();
         },
     )
     .await?;
@@ -715,14 +706,7 @@ async fn library_maintenance(
     let events = ctx.events.clone();
     let out =
         dss_api::tools::library_maintenance(&ctx.api, take(&body, "release")?, move |progress| {
-            if let Ok(data) = serde_json::to_value(progress) {
-                events
-                    .send(events::Streamed {
-                        name: "maintenance-progress",
-                        data,
-                    })
-                    .ok();
-            }
+            events.send(events::Streamed::new(&progress)).ok();
         })
         .await?;
     Ok(Json(out))
@@ -740,14 +724,7 @@ async fn apply_library_maintenance(
         take(&body, "json_path")?,
         take(&body, "options")?,
         move |progress| {
-            if let Ok(data) = serde_json::to_value(progress) {
-                events
-                    .send(events::Streamed {
-                        name: "maintenance-progress",
-                        data,
-                    })
-                    .ok();
-            }
+            events.send(events::Streamed::new(&progress)).ok();
         },
     )
     .await?;

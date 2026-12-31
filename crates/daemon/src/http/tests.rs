@@ -270,8 +270,9 @@ async fn an_apply_finishes_its_records_after_the_browser_hangs_up() {
     })
     .await;
     eventually("the page hears the end", || {
-        std::iter::from_fn(|| events.try_recv().ok())
-            .any(|event| event.name == "maintenance-progress" && event.data["status"] == "done")
+        std::iter::from_fn(|| events.try_recv().ok()).any(|event| {
+            event.name == "maintenance-progress" && event.data.contains(r#""status":"done""#)
+        })
     })
     .await;
     let tagged = with_connection(&daemon.ctx.api.app, |conn| {

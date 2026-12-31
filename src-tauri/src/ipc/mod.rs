@@ -1,10 +1,15 @@
 //! The webview's contract: commands, their DTOs and the notice event. `just bindings` turns this module into
 //! `web/src/shared/ipc/bindings.ts`; `just check` fails when the two differ.
 
-use serde::{Deserialize, Serialize};
-use specta::Type;
-use tauri::Wry;
-use tauri_specta::{Builder, Event, collect_commands, collect_events};
+use dss_api::manual::LookupProgress;
+use dss_api::notice::{Event, Notice};
+use dss_api::tools::MaintenanceProgress;
+use serde::Serialize;
+use specta::datatype::DataType;
+use specta::{Type, Types};
+use tauri::{AppHandle, Wry};
+use tauri_specta::{Builder, Event as _, collect_commands, collect_events};
+use tracing::warn;
 
 mod auto;
 mod diagnostics;
@@ -20,28 +25,26 @@ mod report;
 mod settings;
 mod tools;
 
-/// What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost.
-#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Notice {
-    ReleaseChanged {
-        release: u32,
-        /// Filed paths or album folder changed; on-disk artwork may differ.
-        #[serde(default)]
-        library_disk: bool,
-    },
-    /// Ask `get_engine_status` again.
-    EngineChanged,
-    /// The floor or the tier order changed: every release page's candidates rank differently.
-    RankingChanged,
-    /// The stored settings changed: every page that shows them rereads.
-    SettingsChanged,
-    /// The menu asked for a page (story 2.3). The window is already open — the menu cannot reach a hidden one — so
-    /// this only moves the router, which is the one thing a menu item can meaningfully ask for.
-    ShowPage {
-        page: String,
-    },
-    InvalidateAll,
+/// An event of `dss-api` on Tauri's bridge: that crate knows nothing of Tauri, and this one cannot implement a Tauri
+/// trait on its types.
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct Emitted<E>(E);
+
+impl<E: Event> Type for Emitted<E> {
+    fn definition(types: &mut Types) -> DataType {
+        E::definition(types)
+    }
+}
+
+impl<E: Event> tauri_specta::Event for Emitted<E> {
+    const NAME: &'static str = E::NAME;
+}
+
+/// Sends one event to the webview. A failure is logged: nobody is waiting for the answer.
+pub(crate) fn emit<E: Event>(handle: &AppHandle, event: E) {
+    if let Err(failure) = Emitted(event).emit(handle) {
+        warn!(%failure, event = E::NAME, "could not send an event to the webview");
+    }
 }
 
 pub use dss_api::CommandError;
@@ -140,12 +143,10 @@ pub fn builder() -> Builder<Wry> {
             legacy::import_legacy,
         ])
         .events(collect_events![
-            Notice,
-            manual::LookupProgress,
-            tools::MaintenanceProgress
+            Emitted<Notice>,
+            Emitted<LookupProgress>,
+            Emitted<MaintenanceProgress>
         ])
         .disable_serde_phases()
         .mocks()
 }
-
-pub use dss_api::ipc_id;

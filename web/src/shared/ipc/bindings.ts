@@ -835,12 +835,17 @@ export type MaintenanceDto = {
 	canceled: boolean,
 };
 
-/**  Scan or bulk-apply ticks for the Maintenance determinate progress bar. */
+/**  Live Maintenance progress (scan or bulk apply) for a determinate bar that survives leaving the page. */
 export type MaintenanceProgress = {
+	/**  `scan` or `apply`. */
 	op: string,
+	/**  Phase within the op (`tags`, `retag`, `delete`, `clear_stale`, …). */
 	phase: string,
+	/**  Units finished across the whole op. */
 	done: number,
+	/**  Units planned for this op. */
 	total: number,
+	/**  `running`, `done`, or `canceled`. */
 	status: string,
 };
 
@@ -886,7 +891,7 @@ export type NeedsYouView = {
 	badge: number,
 };
 
-/**  What the UI hears. `InvalidateAll` when the bridge fell behind and some notices were lost. */
+/**  What changed in the app. `InvalidateAll` when a client fell behind and some notices were lost. */
 export type Notice = { kind: "release_changed"; release: number; 
 /**  Filed paths or album folder changed; on-disk artwork may differ. */
 library_disk?: boolean } | 

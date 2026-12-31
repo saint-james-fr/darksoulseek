@@ -2,39 +2,12 @@
 
 use dss_api::tools::MaintenanceApplyOptions;
 use dss_api::tools::{
-    BatchResultDto, BatchRowDto, EnrichReportDto, MaintenanceDto,
-    MaintenanceProgress as ProgressPayload, TracklistCheckDto,
+    BatchResultDto, BatchRowDto, EnrichReportDto, MaintenanceDto, TracklistCheckDto,
 };
-use serde::Serialize;
-use specta::Type;
 use tauri::{AppHandle, State};
-use tauri_specta::Event as _;
 
-use super::CommandError;
+use super::{CommandError, emit};
 use crate::ipc::Api;
-
-/// Scan or bulk-apply ticks for the Maintenance determinate progress bar.
-#[derive(Debug, Clone, Serialize, Type, tauri_specta::Event)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct MaintenanceProgress {
-    pub op: String,
-    pub phase: String,
-    pub done: u32,
-    pub total: u32,
-    pub status: String,
-}
-
-impl From<ProgressPayload> for MaintenanceProgress {
-    fn from(progress: ProgressPayload) -> Self {
-        Self {
-            op: progress.op,
-            phase: progress.phase,
-            done: progress.done,
-            total: progress.total,
-            status: progress.status,
-        }
-    }
-}
 
 /// One maintenance scan: health findings and bulk plan, one saved report.
 #[tauri::command(rename_all = "camelCase")]
@@ -45,10 +18,7 @@ pub(super) async fn library_maintenance(
     release: Option<u32>,
 ) -> Result<MaintenanceDto, CommandError> {
     dss_api::tools::library_maintenance(&api, release, move |progress| {
-        let event = MaintenanceProgress::from(progress);
-        if let Err(failure) = event.emit(&handle) {
-            tracing::warn!(%failure, "could not send maintenance scan progress to the webview");
-        }
+        emit(&handle, progress);
     })
     .await
 }
@@ -73,10 +43,7 @@ pub(super) async fn apply_library_maintenance(
     options: MaintenanceApplyOptions,
 ) -> Result<EnrichReportDto, CommandError> {
     dss_api::tools::apply_library_maintenance(&api, json_path, options, move |progress| {
-        let event = MaintenanceProgress::from(progress);
-        if let Err(failure) = event.emit(&handle) {
-            tracing::warn!(%failure, "could not send maintenance apply progress to the webview");
-        }
+        emit(&handle, progress);
     })
     .await
 }
