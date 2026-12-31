@@ -4,10 +4,14 @@ use super::{ctx, release_with_source};
 use crate::input::Input;
 use crate::peer::PeerFilters;
 use crate::release::TransferState;
-use crate::search::RankRules;
+use crate::search::{RankRules, rank_sources};
 use crate::source::{FoundBy, Source, SourceFile};
 use crate::values::{PeerName, Position, Timestamp, TransferId};
-use crate::{LeftOutReason, MixPick, Release, decide, plan_gaps};
+use crate::{GapPlan, LeftOutReason, MixPick, Release, decide, plan_ranked};
+
+pub(super) fn plan_gaps(release: &Release, rules: RankRules, peers: &PeerFilters) -> GapPlan {
+    plan_ranked(release, &rank_sources(release, rules, peers), rules, peers)
+}
 
 /// A complete MP3 320 copy of every track, for the tests where the FLAC folder is only partial.
 fn add_complete_mp3_source(release: &mut Release) {

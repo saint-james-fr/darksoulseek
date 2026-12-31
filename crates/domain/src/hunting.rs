@@ -3,12 +3,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::decision::{Context, Decision, History, JobPayload, Rejected};
-use crate::input::{FinishedSearch, SearchTarget};
+use crate::acquire::download_best;
+use crate::decision::{Context, Decision, History, JobPayload, Rejected, Withdraw};
+use crate::input::{FinishedSearch, SearchTarget, Taking};
 use crate::release::{HuntState, Release, TrackHunt};
+use crate::retry::TrackRetry;
 use crate::search::{holds_a_track, is_suspect, rank_sources};
 use crate::source::{FoundBy, LastSearch, QueryMemory, ShareKey, Source, share_key};
-use crate::values::{PeerName, Position, Timestamp};
+use crate::values::{PeerName, Position};
 
 /// Release-search sources kept, one per peer; and track-search sources kept per track.
 pub const MAX_SOURCES: usize = 20;
@@ -17,16 +19,16 @@ const LENGTH_TOLERANCE_SECS: u32 = 5;
 /// …or this close, in percent, for a long track.
 const LENGTH_TOLERANCE_PERCENT: u32 = 3;
 
-/// Every search job that can be queued for the release, to withdraw when the hunt ends.
-pub(crate) fn search_jobs(release: &Release) -> Vec<JobPayload> {
-    std::iter::once(JobPayload::ReleaseSearch {
-        release: release.id,
-    })
-    .chain(release.tracks.iter().map(|track| JobPayload::TrackSearch {
-        release: release.id,
-        track: track.position.clone(),
-    }))
-    .collect()
+/// Every search that can be queued for the release, to withdraw when the hunt ends.
+pub(crate) fn all_searches(release: &Release) -> Vec<Withdraw> {
+    std::iter::once(Withdraw::ReleaseSearch(release.id))
+        .chain(
+            release
+                .tracks
+                .iter()
+                .map(|track| Withdraw::TrackSearch(release.id, track.position.clone())),
+        )
+        .collect()
 }
 
 pub(crate) fn stop_hunt(release: &Release, ctx: &Context) -> Decision {
@@ -40,7 +42,7 @@ pub(crate) fn stop_hunt(release: &Release, ctx: &Context) -> Decision {
         release: next,
         jobs: Vec::new(),
 
-        withdraw: search_jobs(release),
+        withdraw: all_searches(release),
         peer_signals: Vec::new(),
         history: vec![History::HuntStopped],
     }
@@ -170,6 +172,7 @@ pub(crate) fn search_finished(
         }
     }
 
+    let mut exhausted = None;
     let (track, mut jobs) = match &finished.target {
         SearchTarget::Release => {
             next.last_search = Some(LastSearch {
@@ -201,14 +204,21 @@ pub(crate) fn search_finished(
                 if held {
                     track.hunt = None;
                     track.retry = None;
-                } else if track.retry.is_none() {
-                    // No download failure behind this search: it is P8 hunting, which waits on its own ladder.
+                } else if track.retry.is_none_or(|retry| retry.exhausted()) {
+                    // The hunt loop (P8) owns the next try: no download failure is behind this search, or the last
+                    // automatic retry found nothing. The latter also searches the release again, above the floor, so
+                    // a stale peer list is replaced (10.4).
+                    if track.retry.take().is_some() {
+                        exhausted = Some(position.clone());
+                    }
                     track.hunt = Some(TrackHunt::after_miss(track.hunt, ctx.now));
                 }
-                // A retry's next wait was already set when the queue dispatched it (`enqueue_due_retries`), so
-                // touching it here would count the same attempt twice.
+                // A retry still on its ladder keeps its wait: `search_due` moved it when this search was queued.
             }
-            (Some(position.clone()), Vec::new())
+            let jobs = exhausted.iter().map(|_| JobPayload::ReleaseSearch {
+                release: release.id,
+            });
+            (Some(position.clone()), jobs.collect())
         }
     };
     let mut history = vec![History::Searched {
@@ -217,6 +227,7 @@ pub(crate) fn search_finished(
         found: found_count,
         hidden,
     }];
+    history.extend(exhausted.map(|position| History::RetriesExhausted { position }));
     let mut withdraw = Vec::new();
     let mut peer_signals = Vec::new();
     // The user already asked for this release to download, and its source failed. A release search is often the
@@ -226,7 +237,7 @@ pub(crate) fn search_finished(
     if matches!(&finished.target, SearchTarget::Release)
         && next.download_requested_at.is_some()
         && found_count > 0
-        && let Ok(download) = crate::acquire::download_best_automatic(&next, ctx)
+        && let Ok(download) = download_best(&next, ctx, Taking::Automatic)
     {
         history.extend(download.history);
         jobs.extend(download.jobs);
@@ -335,51 +346,66 @@ fn covered_positions(release: &Release, ctx: &Context) -> HashSet<Position> {
         .collect()
 }
 
-/// The user asked for one track's search now: it skips whatever wait it had (P8's "Search now"), at user
-/// priority, which also bypasses the schedule window.
+/// The user asked for one track's search now, at user priority, which also bypasses the schedule window (P8's
+/// "Search now"). The wait it had stands until the search reports.
 pub(crate) fn search_track_now(
     release: &Release,
     position: &Position,
 ) -> Result<Decision, Rejected> {
-    if !release.is_hunting() {
-        return Err(Rejected::NothingToHunt);
-    }
-    let Some(track) = release.track(position) else {
-        return Err(Rejected::UnknownTrack(position.clone()));
-    };
-    if !track.wanted || track.outcome.is_filed() {
-        return Err(Rejected::TrackNotWanted(position.clone()));
-    }
-
-    let mut next = release.clone();
-    for track in &mut next.tracks {
-        if &track.position == position {
-            track.hunt = Some(TrackHunt {
-                misses: track.hunt.map_or(0, |hunt| hunt.misses),
-                next_try_at: Timestamp(i64::MIN),
-            });
-        }
-    }
+    check_searchable(release, position)?;
     Ok(Decision {
-        release: next,
         jobs: vec![JobPayload::TrackSearch {
             release: release.id,
             track: position.clone(),
         }],
-        withdraw: Vec::new(),
-        peer_signals: Vec::new(),
         history: vec![History::SearchForced {
             position: position.clone(),
         }],
+        ..Decision::unchanged(release)
     })
 }
 
-/// A track's automatic retries are spent: the release is searched again once, so a stale peer list is replaced
-/// (10.4). The track's hunt loop then carries on from there, above the floor only.
-pub(crate) fn retries_exhausted(
+/// A track's wait ended: its search is queued and the wait moves on, whatever becomes of that search. On the retry
+/// ladder this spends one automatic try. On the hunt loop it is not a miss yet: `search_finished` counts those.
+pub(crate) fn search_due(
     release: &Release,
     position: &Position,
+    ctx: &Context,
 ) -> Result<Decision, Rejected> {
+    check_searchable(release, position)?;
+    let mut next = release.clone();
+    let mut due = false;
+    for track in next
+        .tracks
+        .iter_mut()
+        .filter(|track| &track.position == position)
+    {
+        if let Some(retry) = track.retry {
+            if retry.next_try_at.is_some_and(|at| at <= ctx.now) {
+                track.retry = Some(TrackRetry::after_failure(Some(retry), ctx.now));
+                due = true;
+            }
+        } else if let Some(hunt) = &mut track.hunt
+            && hunt.next_try_at <= ctx.now
+        {
+            hunt.next_try_at = TrackHunt::after_miss(Some(*hunt), ctx.now).next_try_at;
+            due = true;
+        }
+    }
+    if !due {
+        return Ok(Decision::unchanged(release));
+    }
+    Ok(Decision {
+        jobs: vec![JobPayload::TrackSearch {
+            release: release.id,
+            track: position.clone(),
+        }],
+        ..Decision::unchanged(&next)
+    })
+}
+
+/// Only a hunted release's wanted, missing track is searched.
+fn check_searchable(release: &Release, position: &Position) -> Result<(), Rejected> {
     if !release.is_hunting() {
         return Err(Rejected::NothingToHunt);
     }
@@ -389,28 +415,11 @@ pub(crate) fn retries_exhausted(
     if !track.wanted || track.outcome.is_filed() {
         return Err(Rejected::TrackNotWanted(position.clone()));
     }
-    let mut next = release.clone();
-    for track in &mut next.tracks {
-        if &track.position == position {
-            // The budget is spent: clear it, so only a user retry starts the ladder again.
-            track.retry = None;
-        }
-    }
-    Ok(Decision {
-        release: next,
-        jobs: vec![JobPayload::ReleaseSearch {
-            release: release.id,
-        }],
-        withdraw: Vec::new(),
-        peer_signals: Vec::new(),
-        history: vec![History::RetriesExhausted {
-            position: position.clone(),
-        }],
-    })
+    Ok(())
 }
 
-/// Right after a release search, every wanted missing track no source holds is searched now, and gets a wait for
-/// the next try if it was not already in the loop (P8). A track a source holds is not searched.
+/// Right after a release search, every wanted missing track no source holds is searched now; a miss is what puts it
+/// in the hunt loop (P8). A track a source holds is not searched.
 fn uncovered_track_searches(release: &Release, ctx: &Context) -> Vec<JobPayload> {
     let ranked = rank_sources(release, ctx.ranking, &ctx.peers);
     release

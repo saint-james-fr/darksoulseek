@@ -109,7 +109,6 @@ const track = (position: string, title: string, overrides: Partial<TrackRow> = {
   nextSearchAt: null,
   retryAttempts: null,
   nextRetryAt: null,
-  planAvailability: null,
   ...overrides,
 });
 

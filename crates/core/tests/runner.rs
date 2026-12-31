@@ -317,6 +317,83 @@ async fn a_job_stopped_at_shutdown_goes_back_to_the_queue_with_its_attempt() {
     assert_eq!(job_states(&app).await, [("queued".into(), 0, None)]);
 }
 
+/// A run that outlives its lease is still running, not abandoned: the loop pushes the lease forward meanwhile.
+#[tokio::test]
+async fn a_long_run_keeps_its_lease_and_is_not_started_twice() {
+    let (app, clock) = app();
+    add(&app, search(1)).await;
+    let (started, mut runs) = mpsc::unbounded_channel();
+    let runner = app.runner(Arc::new(Hangs { started }), config());
+    let cancel_token = CancellationToken::new();
+    let loop_task = {
+        let cancel_token = cancel_token.clone();
+        tokio::spawn(async move { runner.run(cancel_token).await })
+    };
+    assert_eq!(timeout(GUARD, runs.recv()).await.unwrap(), Some(search(1)));
+
+    // The runner asks for more work right after it starts a job: let that claim read the clock before it moves.
+    lease_until(&app).await;
+
+    for _ in 0..4 {
+        clock.advance(LEASE / 2);
+        wait_for_lease(&app, clock.now().plus(LEASE)).await;
+    }
+
+    assert_eq!(job_states(&app).await, [("running".into(), 1, None)]);
+    cancel_token.cancel();
+    timeout(GUARD, loop_task).await.unwrap().unwrap().unwrap();
+}
+
+/// The machine slept through the lease and slskd comes back as it wakes. The runner renews before it looks for work,
+/// or it would take its own run for an abandoned one.
+#[tokio::test]
+async fn a_run_that_slept_through_its_lease_is_not_started_twice() {
+    // Which of the two wake-ups the loop sees first is random, so a single try could pass by luck.
+    for _ in 0..16 {
+        let (app, clock) = app();
+        add(&app, search(1)).await;
+        let (started, mut runs) = mpsc::unbounded_channel();
+        let runner = app.runner(Arc::new(Hangs { started }), config());
+        let cancel_token = CancellationToken::new();
+        let loop_task = {
+            let cancel_token = cancel_token.clone();
+            tokio::spawn(async move { runner.run(cancel_token).await })
+        };
+        assert_eq!(timeout(GUARD, runs.recv()).await.unwrap(), Some(search(1)));
+        lease_until(&app).await;
+
+        clock.advance(LEASE * 10);
+        app.set_engine_state(EngineState::Starting);
+        app.set_engine_state(EngineState::Ready);
+        wait_for_lease(&app, clock.now().plus(LEASE)).await;
+
+        assert_eq!(job_states(&app).await, [("running".into(), 1, None)]);
+        cancel_token.cancel();
+        timeout(GUARD, loop_task).await.unwrap().unwrap().unwrap();
+    }
+}
+
+async fn wait_for_lease(app: &App, until: Timestamp) {
+    timeout(GUARD, async {
+        while lease_until(app).await != Some(until) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the lease moves with the clock");
+}
+
+async fn lease_until(app: &App) -> Option<Timestamp> {
+    with_connection(app, |conn| {
+        conn.query_row("SELECT lease_until FROM jobs", [], |row| {
+            row.get::<_, Option<i64>>(0)
+        })
+    })
+    .await
+    .unwrap()
+    .map(Timestamp)
+}
+
 #[derive(Debug)]
 struct Reporting {
     started: mpsc::UnboundedSender<JobPayload>,

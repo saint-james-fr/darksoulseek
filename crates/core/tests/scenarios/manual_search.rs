@@ -2,7 +2,7 @@
 //! "Other" release that the auto stages never touch.
 
 use domain::{DiscogsId, ReleaseStatus, Scope};
-use dss_testkit::{World, release_tracks};
+use dss_testkit::{FakePeer, HealthyAuto, World, release_tracks};
 
 fn not_the_collection() -> dss_testkit::DiscogsRelease {
     release_tracks(
@@ -65,7 +65,7 @@ fn a_manual_release_is_never_fed_by_the_auto_stages() {
         })
         .unwrap();
 
-    let pass = w.auto_pass(&dss_core::auto_hunt::HealthyAuto);
+    let pass = w.auto_pass(&HealthyAuto);
 
     assert!(
         !pass.releases.contains(&id),
@@ -131,6 +131,40 @@ fn repicking_another_pressing_replaces_the_catalog_and_keeps_filed_tracks() {
         "a manual release stays manual"
     );
     assert_eq!(w.list().len(), 1, "still one row");
+}
+
+/// A vinyl pressing names its sides: `1`, `2` become `A1`, `A2`. Same recordings, so nothing filed is forgotten, and
+/// what is unticked stays unticked.
+#[test]
+fn repicking_a_pressing_with_other_positions_keeps_the_filed_files() {
+    let mut w = World::new();
+    known_to_discogs(&mut w);
+    w.discogs().add(&release_tracks(
+        2002,
+        "Broadcast - Work and Non Work (vinyl)",
+        &[("A1", "Accidentals"), ("A2", "The Book Lovers")],
+    ));
+    w.slskd().add_peer(FakePeer::new("peer").sharing_album(
+        "Broadcast - Work and Non Work",
+        &["Accidentals", "The Book Lovers"],
+        "flac",
+    ));
+    let id = w.keep_manual_release(DiscogsId(2001));
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+    w.user().untick(id, "2").unwrap();
+    assert_eq!(w.view(id).summary.rollup.filed, 1, "arranged");
+    let file = w.view(id).tracks[0].outcome.clone();
+
+    w.repick_manual_release(id, DiscogsId(2002)).unwrap();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 1, "the file is still known");
+    assert_eq!(view.tracks[0].position, "A1".into());
+    assert_eq!(view.tracks[0].outcome, file);
+    assert!(!view.tracks[1].wanted, "the untick is the user's");
 }
 
 #[test]

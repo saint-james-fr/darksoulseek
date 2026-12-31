@@ -1,6 +1,7 @@
 //! The durable job runtime: one table, one claim query, one runner. Job kinds' behavior lives with the
 //! capability that owns them; this module only schedules.
 
+mod due;
 pub(crate) mod failures;
 mod kinds;
 pub(crate) mod queue;
