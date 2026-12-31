@@ -491,7 +491,7 @@ docker run -d --name "$container" \
     -v "$data/slskd:/app" \
     -v "$downloads:/downloads" \
     -v "$incomplete:/incomplete" \
-    slskd/slskd:latest >/dev/null
+    "slskd/slskd:$(sed -n 's/^version="\(.*\)"$/\1/p' "$repo/scripts/fetch-slskd.sh")" >/dev/null
 
 say "waiting for slskd"
 for _ in $(seq 1 60); do

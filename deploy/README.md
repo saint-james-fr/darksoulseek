@@ -132,6 +132,9 @@ rather than corrupting it, so going back takes both steps, in this order:
 1. Restore `/data/backups/pre-migration-v<n>-<seconds>` as above, with the image you have now, but do not start it.
 2. Set `image:` (or `SOULSEEK_IMAGE`) to the previous version, then `docker compose up -d`.
 
+Copies of `compose.yml` made before slskd ran as uid 1000 leave root-owned files behind. When you take the new copy, stop
+slskd and run the `chown` of [First run](#first-run) once more, or slskd cannot write its own folder.
+
 ## Logs
 
 `docker logs darksoulseek` is the live stream; the daemon also keeps `/data/darksoulseek.2026-12-01.log` (daily
