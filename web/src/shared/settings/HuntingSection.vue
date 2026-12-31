@@ -5,23 +5,16 @@
  */
 import { computed } from "vue";
 
-import { commands, type PreferencesDto } from "@/shared/ipc";
+import type { PreferencesDto } from "@/shared/ipc";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiSwitch from "@/shared/ui/UiSwitch.vue";
 
-import { useSettingsMutation } from "./settings-mutation";
+import { usePreferencesMutation } from "./settings-mutation";
 
 const { preferences } = defineProps<{ preferences: PreferencesDto }>();
 
-const save = useSettingsMutation(
-  (patch: Partial<PreferencesDto>, cached) =>
-    commands.savePreferences({ ...(cached?.preferences ?? preferences), ...patch }),
-  {
-    optimistic: (settings, patch) => ({ ...settings, preferences: { ...settings.preferences, ...patch } }),
-    toast: { failed: "Could not save the preference" },
-  },
-);
+const save = usePreferencesMutation();
 
 const autoTransfer = computed({
   get: () => preferences.autoTransfer,

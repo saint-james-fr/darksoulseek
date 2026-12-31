@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 
 import { settingsQuery } from "@/app/queries";
-import { errorMessage, type SettingsDto } from "@/shared/ipc";
+import { commands, errorMessage, type PreferencesDto, type SettingsDto } from "@/shared/ipc";
 import { notify } from "@/shared/notify";
 
 const settingsMutationKey = ["settings"] as const;
@@ -65,3 +65,20 @@ export const useSettingsMutation = <Input>(
     message: () => (mutation.error.value ? errorMessage(mutation.error.value) : undefined),
   };
 };
+
+/**
+ * Saves the preferences that changed. The command takes all of them, so the rest come from the cached settings when
+ * its turn comes: two quick changes both land, instead of the second putting the first one back.
+ */
+export const usePreferencesMutation = ({ failed = "Could not save the preference", saved = () => {} } = {}) =>
+  useSettingsMutation(
+    (patch: Partial<PreferencesDto>, cached) =>
+      cached === undefined
+        ? Promise.reject(new Error("settings are not loaded yet"))
+        : commands.savePreferences({ ...cached.preferences, ...patch }),
+    {
+      optimistic: (settings, patch) => ({ ...settings, preferences: { ...settings.preferences, ...patch } }),
+      toast: { failed },
+      saved,
+    },
+  );
