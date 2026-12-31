@@ -175,6 +175,15 @@ them. Set **Settings → Folders → Shared folder**: peers can then browse and 
 subfolders included. Clear the field to stop. With your own slskd, or on a server, sharing is set in slskd
 (`SLSKD_SHARED_DIR`); the compose files take [one line in `.env`](deploy/README.md#sharing-with-soulseek).
 
+## darksoulseek or Nicotine+?
+
+[Nicotine+](https://nicotine-plus.org/) is a full Soulseek client. You search, browse people's folders, share your own,
+join chat rooms and send messages. It runs on Linux, the BSDs, macOS and Windows. If you want to be on Soulseek, use it.
+
+darksoulseek does a narrower job. It starts from your Discogs collection, checks what people offer against each
+tracklist, downloads what is missing and files it. It has no chat and no folder browsing, and it shares only the
+folder you choose (nothing by default).
+
 ## Soulseek, copyright and safety
 
 Soulseek itself is legal, but most of what people share on it is copyrighted music. Downloading or sharing that
