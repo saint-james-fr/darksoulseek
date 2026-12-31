@@ -41,34 +41,21 @@ fn track(release: i64, file: i64, path: &str, title: &str) -> FiledTrack {
 
 #[test]
 fn two_files_for_one_track_are_a_duplicate() {
+    let dir = tempfile::tempdir().unwrap();
+    let ours = dir.path().join("Broadcast - Tender Buttons");
+    let theirs = dir.path().join("Broadcast - Haha Sound");
+    let filed =
+        |release, file, path: &Path, title| track(release, file, path.to_str().unwrap(), title);
+    // The same song, filed twice: a re-download that landed beside the first copy.
+    let first = audio(&ours, "01 Paper Girl.flac", 9);
+    let second = audio(&ours, "Paper Girl (2).flac", 9);
     let tracks = vec![
-        // The same song, filed twice: a re-download that landed beside the first copy.
-        track(
-            1,
-            1,
-            "/lib/Broadcast - Tender Buttons/01 Paper Girl.flac",
-            "Paper Girl",
-        ),
-        track(
-            1,
-            2,
-            "/lib/Broadcast - Tender Buttons/Paper Girl (2).flac",
-            "Paper Girl",
-        ),
+        filed(1, 1, &first, "Paper Girl"),
+        filed(1, 2, &second, "Paper Girl"),
         // A different track: not a duplicate however similar the folder.
-        track(
-            1,
-            3,
-            "/lib/Broadcast - Tender Buttons/02 Microscopic.flac",
-            "Microscopic",
-        ),
+        filed(1, 3, &audio(&ours, "02 Microscopic.flac", 9), "Microscopic"),
         // The same title on another release is another release's business.
-        track(
-            2,
-            4,
-            "/lib/Broadcast - Haha Sound/01 Paper Girl.flac",
-            "Paper Girl",
-        ),
+        filed(2, 4, &audio(&theirs, "01 Paper Girl.flac", 9), "Paper Girl"),
     ];
 
     let found = duplicates(&tracks);
@@ -80,13 +67,57 @@ fn two_files_for_one_track_are_a_duplicate() {
         found[0]
             .copies
             .iter()
-            .map(|copy| copy.path.as_path())
+            .map(|copy| copy.path.clone())
             .collect::<Vec<_>>(),
-        [
-            Path::new("/lib/Broadcast - Tender Buttons/01 Paper Girl.flac"),
-            Path::new("/lib/Broadcast - Tender Buttons/Paper Girl (2).flac"),
-        ]
+        [first, second]
     );
+}
+
+/// "Drop other copies" acts on these groups, so two tracks in one group is a lost song.
+#[test]
+fn tracks_that_share_a_name_are_not_copies_of_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    for (first, second, secs) in [
+        // A number in the title, whatever the lengths say.
+        (
+            ("Etude 1.flac", "Etude 1"),
+            ("Etude 2.flac", "Etude 2"),
+            (9, 9),
+        ),
+        (
+            ("Etude.flac", "Etude"),
+            ("Etude (2).flac", "Etude (2)"),
+            (9, 9),
+        ),
+        // One title twice on the record, as two recordings.
+        (
+            ("Untitled.flac", "Untitled"),
+            ("Untitled (2).flac", "Untitled"),
+            (9, 14),
+        ),
+    ] {
+        let tracks = [
+            track(
+                1,
+                1,
+                audio(dir.path(), first.0, secs.0).to_str().unwrap(),
+                first.1,
+            ),
+            track(
+                1,
+                2,
+                audio(dir.path(), second.0, secs.1).to_str().unwrap(),
+                second.1,
+            ),
+        ];
+        assert_eq!(duplicates(&tracks), [], "{first:?} / {second:?}");
+    }
+    // A length nobody can read proves nothing either.
+    let gone = [
+        track(1, 1, "/nowhere/Paper Girl.flac", "Paper Girl"),
+        track(1, 2, "/nowhere/Paper Girl (2).flac", "Paper Girl"),
+    ];
+    assert_eq!(duplicates(&gone), []);
 }
 
 #[test]

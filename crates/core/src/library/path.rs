@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use domain::ReleaseId;
 
+use super::identity::{file_fold_key, fold_key};
+
 const MAX_SEGMENT_LEN: usize = 200;
 const CLASH_ID_MAX: usize = 180;
 
@@ -66,7 +68,13 @@ pub fn pick_album_folder<S: BuildHasher>(
     }
     let base = safe_path_segment(&format!("{artist} - {title}"));
     let plain = library_dir.join(&base);
-    if !claimed_by_others.contains(&plain) {
+    // Two spellings that a case-insensitive or an accent-folding volume would open as one folder clash too.
+    let key = fold_key(&base);
+    let claimed = claimed_by_others.contains(&plain)
+        || claimed_by_others.iter().any(|path| {
+            file_fold_key(path) == key && path.parent().is_some_and(|parent| parent == library_dir)
+        });
+    if !claimed {
         return plain;
     }
     let suffix = release_id.0.to_string();

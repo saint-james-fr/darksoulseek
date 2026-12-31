@@ -6,7 +6,6 @@ use domain::{History, JobPayload, ReleaseStatus};
 use dss_testkit::{DiscogsRelease, FakePeer, World, release_tracks};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
-// Distinct titles so `library_stem` does not treat every file as the same track ("Track 1" → "track").
 const TRACKS: [&str; 3] = ["Paper Girl", "Microscopic", "Arc Of A Journey"];
 
 fn tender_buttons() -> DiscogsRelease {

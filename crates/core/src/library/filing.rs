@@ -11,7 +11,7 @@ use crate::settings::Folders;
 use super::fs::{LibraryError, LibraryFs, base_name, staging_path};
 use super::path::{library_track_file_name, pick_album_folder};
 use super::tags::{TagWriter, patch_for_track};
-use super::target::target_for_track;
+use super::target::{Shelf, extension_of};
 
 /// A track shorter than this has too little audio for its header to mean much.
 const MIN_CHECKED_SECS: u64 = 30;
@@ -19,7 +19,8 @@ const MIN_CHECKED_SECS: u64 = 30;
 /// rips of the same track vary slightly, and only a clear mismatch is evidence of the wrong file.
 const LENGTH_TOLERANCE_PERCENT: u64 = 25;
 
-/// Moves the completed download into staging and says which file name actually landed.
+/// Moves the completed download into staging and says which file name actually landed. A run that got further last
+/// time left it under [`READY`], already whole and checked.
 ///
 /// The payload's remote path is what the app asked for, not necessarily what slskd stored: a failover reuses the
 /// transfer id, so the completion can belong to a different source and a different file name. The transfer's own
@@ -34,6 +35,19 @@ fn stage_download(
     transfer: &TransferId,
     remote_path: &str,
 ) -> Result<(PathBuf, String), LibraryError> {
+    let ready = ready_prefix(transfer);
+    let waiting = library
+        .file_names_in(&folders.incomplete)
+        .unwrap_or_default()
+        .into_iter()
+        .find_map(|name| {
+            let landed = name.strip_prefix(&ready)?.to_owned();
+            let path = folders.incomplete.join(&name);
+            (library.file_len(&path)? > 0).then_some((path, landed))
+        });
+    if let Some(waiting) = waiting {
+        return Ok(waiting);
+    }
     let expected = base_name(remote_path).to_owned();
     let assumed = staging_path(folders.incomplete.as_path(), transfer, remote_path);
     if is_whole(library, release, transfer, &assumed, &expected) {
@@ -66,6 +80,14 @@ fn stage_download(
         return Ok((staging, expected));
     }
     Err(LibraryError::DownloadMissing)
+}
+
+/// Marks a staged download that is whole and passed its checks. From here its tags are written, so its size no longer
+/// says whether it is whole.
+const READY: &str = "ready";
+
+fn ready_prefix(transfer: &TransferId) -> String {
+    format!("{READY}-{}-", transfer.0.replace(':', "_"))
 }
 
 /// Whether the file holds every byte the peer announced: slskd aborts a transfer whose size differs from the one asked
@@ -126,64 +148,67 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
         own,
         claimed_by_others,
     );
-    library.create_dir_all(&album).map_err(LibraryError::Io)?;
+    library.create_dir_all(&album)?;
 
     let patch = patch_for_track(artist, title, &release.catalog, &position.0, &track.title);
+    let shelf = Shelf::new(library, &album, release, track, claimed_by_others);
 
-    // A retry after the file was already filed must not go looking for a download that is no longer there.
-    // An empty file is the trace of a filing that went wrong, never a filed track.
-    let is_filed = |path: &Path| library.file_len(path).is_some_and(|len| len > 0);
-    let expected_name = library_track_file_name(&track.title, remote_path);
-    let expected_target = target_for_track(
-        album.as_path(),
-        &expected_name,
-        base_name(remote_path),
-        Some(artist),
-        adding_second_source,
-        |folder| library.file_names_in(folder).unwrap_or_default(),
-        is_filed,
-    );
-    if is_filed(&expected_target) {
-        tagger
-            .apply(&expected_target, &patch)
-            .map_err(LibraryError::Io)?;
-        return Ok(expected_target);
-    }
-
-    let (staging, landed) = stage_download(library, folders, release, transfer, remote_path)?;
+    let (staging, landed) = match stage_download(library, folders, release, transfer, remote_path) {
+        Ok(staged) => staged,
+        // The job may run again after the file was filed and before the store learned of it: then the track's own file
+        // is on the shelf and there is no download any more.
+        Err(LibraryError::DownloadMissing) => {
+            let asked_for = release
+                .transfers
+                .iter()
+                .filter(|known| known.id == *transfer)
+                .map(|known| known.remote_path.as_str())
+                .chain([remote_path])
+                .map(extension_of)
+                .collect::<Vec<_>>();
+            let own = shelf
+                .own_file(&asked_for, None)
+                .ok_or(LibraryError::DownloadMissing)?;
+            tagger.apply(&own, &patch)?;
+            return Ok(own);
+        }
+        Err(other) => return Err(other),
+    };
     // Row S2, the download half: before the file joins the library, the bytes that arrived are checked against the
     // length they claim. At search time the peer's own duration was the only evidence; now there is a real file.
     // A file that contradicts itself is refused here rather than filed and flagged, because a bad file in the
-    // library is worse than a track that has to be fetched again.
+    // library is worse than a track that has to be fetched again. It is also removed: the next source's file would
+    // wait behind it.
     if contradicts_itself(&staging, track.duration) {
+        library.remove_file(&staging)?;
         return Err(LibraryError::SizeCheckFailed);
     }
 
+    if !adding_second_source
+        && let Some(own) = shelf.own_file(&[extension_of(&landed)], Some(&staging))
+        && tagger.apply(&own, &patch).is_ok()
+    {
+        library.remove_file(&staging)?;
+        return Ok(own);
+    }
+
+    // The tags are written before the file joins the library, so the library only ever holds finished files.
+    let ready = folders
+        .incomplete
+        .join(format!("{}{landed}", ready_prefix(transfer)));
+    if ready != staging {
+        library.rename(&staging, &ready)?;
+    }
+    if let Err(error) = tagger.apply(&ready, &patch) {
+        if error.kind() == std::io::ErrorKind::InvalidData {
+            library.remove_file(&ready)?;
+        }
+        return Err(LibraryError::Io(error));
+    }
     // The library name follows the file that actually landed, so a failover's mp3 is not filed with the FLAC
     // extension the old request recorded.
-    let file_name = library_track_file_name(&track.title, &landed);
-    let already = album.join(&file_name);
-    let target = if !adding_second_source && is_filed(&already) {
-        library.remove_file(&staging).map_err(LibraryError::Io)?;
-        already
-    } else {
-        let target = target_for_track(
-            album.as_path(),
-            &file_name,
-            base_name(&landed),
-            Some(artist),
-            adding_second_source,
-            |folder| library.file_names_in(folder).unwrap_or_default(),
-            is_filed,
-        );
-        library
-            .rename(&staging, &target)
-            .map_err(LibraryError::Io)?;
-        target
-    };
-
-    tagger.apply(&target, &patch).map_err(LibraryError::Io)?;
-
+    let target = shelf.free_path(&library_track_file_name(&track.title, &landed));
+    library.rename(&ready, &target)?;
     Ok(target)
 }
 
@@ -192,7 +217,7 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
 /// Deliberately narrow: only a *clear* contradiction counts, because refusing a good download is worse than accepting a
 /// doubtful one. A file with no readable header is unchecked, and a track whose Discogs duration is absent has nothing to
 /// compare against.
-fn contradicts_itself(staging: &Path, expected: Option<std::time::Duration>) -> bool {
+pub(super) fn contradicts_itself(staging: &Path, expected: Option<std::time::Duration>) -> bool {
     let Some(expected) = expected.filter(|expected| expected.as_secs() >= MIN_CHECKED_SECS) else {
         return false;
     };
