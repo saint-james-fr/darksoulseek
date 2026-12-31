@@ -108,9 +108,10 @@ it("scans, then renames a name and writes a tag", async () => {
   expect(libraryMaintenance).toHaveBeenCalledTimes(1);
 
   await openLane(/Duplicates/);
-  const copies = await screen.findByRole("list", { name: /Duplicate copies/ });
-  expect(within(copies).getByText("Paper Girl")).toBeTruthy();
-  expect(copies.textContent).toContain("2 copies");
+  expect(await screen.findByRole("heading", { name: "Duplicate copies" })).toBeTruthy();
+  // The row, not the <ul>: tests stub TransitionGroup, which renders the tag only in the browser.
+  const group = (await screen.findByRole("button", { name: "Review copies" })).closest("li");
+  expect(group?.textContent).toContain("Paper Girl2 copies");
 });
 
 it("scoped route scans on mount and does not full-hub hydrate", async () => {

@@ -1,37 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, onMounted, ref, watch, type Ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import { libraryReportsQuery, settingsQuery } from "@/app/queries";
+import { failureToast } from "@/shared/failure-toast";
 import {
   commands,
   confirmAction,
-  errorMessage,
   type AppliedTrackDto,
-  type DuplicateCopyDto,
   type HealthDto,
   type HealthRowDto,
   type MaintenanceAppliedDto,
-  type MaintenanceApplyOptions,
   type MaintenanceDto,
-  type MatchDto,
   type ReportFileDto,
-  type ScopeDto,
 } from "@/shared/ipc";
-import { failureToast } from "@/shared/failure-toast";
 import { notify } from "@/shared/notify";
-import {
-  maintenanceOp,
-  maintenanceOpDetail,
-  maintenanceOpLabel,
-  maintenanceOpRunning,
-  markMaintenanceOpRunning,
-  resetMaintenanceOp,
-} from "./maintenance-op-store";
 import type { SummaryCell } from "@/shared/ui/summary-cell";
 import { useSelection } from "@/shared/ui/use-selection";
+
 import {
-  maintenanceClassLabel,
-  maintenanceClassTone,
   maintenanceRowIsName,
   maintenanceRowIsTag,
   pathFileName,
@@ -46,20 +33,14 @@ import {
   type MaintenanceTabItem,
 } from "./maintenance-lanes";
 import {
-  canApplyMaintenanceSelection,
-  MAINTENANCE_APPLY_TOAST,
-  maintenanceApplyLabel,
-  reportMaintenanceApply,
-} from "./maintenance-page-apply";
-import { maintenanceFilesLabel } from "./maintenance-page-batch";
+  maintenanceOp,
+  maintenanceOpDetail,
+  maintenanceOpLabel,
+  markMaintenanceOpRunning,
+  resetMaintenanceOp,
+  stopMaintenanceOp,
+} from "./maintenance-op-store";
 import { openLibraryPathLog, openMaintenanceReportFile } from "./maintenance-page-open";
-import {
-  createOrphanInspector,
-  withOrphanDiscogs,
-  withOrphanScope,
-  withOrphanTitle,
-  type OrphanInspectorState,
-} from "./maintenance-page-orphans";
 import { releaseFromRoute } from "./maintenance-page-route";
 import {
   deleteUntrackedFiles,
@@ -74,15 +55,9 @@ import { selectableKeysForLane } from "./maintenance-page-selection";
 import { useMaintenanceRowCommands } from "./maintenance-row-commands";
 import { createMaintenanceRows } from "./maintenance-row-progress";
 import { adjustSummaryForSettled, buildMaintenanceSummaryCells } from "./maintenance-page-summary";
-import {
-  ROW_SETTLE_MS,
-  auditRowKey,
-  missingRowKey,
-  orphanRowKey,
-  untrackedRowKey,
-  type DupeGroup,
-} from "./maintenance-row-settle";
+import { auditRowKey } from "./maintenance-row-settle";
 import { maintenanceSession } from "./maintenance-session";
+import { useMaintenanceApply } from "./use-maintenance-apply";
 
 export const useMaintenancePage = () => {
   const route = useRoute();
@@ -119,15 +94,9 @@ export const useMaintenancePage = () => {
     return data.health;
   });
 
-  const reports = useQuery({
-    queryKey: ["library-reports"] as const,
-    queryFn: () => commands.listLibraryReports(),
-  });
+  const reports = useQuery(libraryReportsQuery);
 
-  const settings = useQuery({
-    queryKey: ["settings"] as const,
-    queryFn: () => commands.getSettings(),
-  });
+  const settings = useQuery(settingsQuery);
 
   const libraryRoot = computed(() => settings.data.value?.folders?.library);
 
@@ -221,31 +190,18 @@ export const useMaintenancePage = () => {
     untracked,
     duplicateGroups,
     orphanFolders,
-    droppedCopies,
     isRowSettling,
     completeAuditRow,
     completeMissingRow,
     completeUntrackedRow,
+    completeCopy,
     completeDupeGroup,
     completeOrphan,
     reset: resetRows,
   } = createMaintenanceRows(view, session.rows);
 
-  const dupeKeepers = ref<Record<string, string>>({});
-  const missingByPath = computed(() => {
-    const map = new Map<string, { release: number; position: string; path: string; title: string }>();
-    for (const row of view.value?.missingOnDisk ?? []) {
-      map.set(row.path, row);
-    }
-    return map;
-  });
-  const missingForPath = (path: string) => missingByPath.value.get(path);
-  /** Only a copy the group still holds can be the one that stays. */
-  const dupeKeeper = (group: DupeGroup) =>
-    group.copyPaths.find((copy) => copy.path === dupeKeepers.value[group.key])?.path;
-  const pickDupeKeeper = (group: DupeGroup, copy: DuplicateCopyDto) => {
-    dupeKeepers.value = { ...dupeKeepers.value, [group.key]: copy.path };
-  };
+  /** The missing tracks the scan found this file for. */
+  const missingAt = (path: string) => (view.value?.missingOnDisk ?? []).filter((row) => row.path === path);
 
   const summary = computed(() => {
     const base = view.value?.summary;
@@ -340,46 +296,6 @@ export const useMaintenancePage = () => {
     completeMissingRow,
     completeUntrackedRow,
   });
-  const droppingDupes = ref(false);
-  const dropOtherDuplicateCopies = async (group: DupeGroup) => {
-    const keeper = dupeKeeper(group);
-    if (keeper === undefined) {
-      return;
-    }
-    const drops = group.copyPaths.filter((copy) => copy.path !== keeper);
-    if (drops.length === 0) {
-      return;
-    }
-    const preview = drops.map((copy) => displayPath(copy.path)).join("\n");
-    if (
-      !(await confirmAction(
-        `Drop ${maintenanceFilesLabel(drops.length)} and keep one?\n\nKeep: ${displayPath(keeper)}\n\n${preview}`,
-      ))
-    ) {
-      return;
-    }
-    const key = `maintenance-dupes:${group.key}`;
-    notify.dismiss(key);
-    droppingDupes.value = true;
-    try {
-      for (const copy of drops) {
-        await commands.dropDuplicateCopy(group.release, keeper, copy.path);
-        droppedCopies.value = [...droppedCopies.value, copy.path];
-      }
-      completeDupeGroup(group);
-      if (dupeInspectorKey.value === group.key) {
-        closeDupeInspector();
-      }
-      notify.success(`Dropped ${String(drops.length)} ${drops.length === 1 ? "copy" : "copies"}`, {
-        key,
-        description: `Kept ${displayPath(keeper)}`,
-      });
-    } catch (failure) {
-      notify.failure(`Could not drop every other copy of ${group.title}`, failure, { key });
-    } finally {
-      droppingDupes.value = false;
-    }
-  };
   /** The row whose own button is at work. A position alone names a track of every release. */
   const isRowBusy = (row: HealthRowDto) =>
     [rename, tag, clearStale].some(
@@ -387,7 +303,6 @@ export const useMaintenancePage = () => {
         isPending.value && variables.value !== undefined && auditRowKey(variables.value) === auditRowKey(row),
     );
   const nameCount = computed(() => rows.value.filter((row) => maintenanceRowIsName(row)).length);
-  const rescuedCount = computed(() => missingOnDisk.value.length);
   const filingPath = computed(() => (fileIt.isPending.value ? fileIt.variables.value?.path : undefined));
 
   const runState = session.run;
@@ -425,6 +340,19 @@ export const useMaintenancePage = () => {
     mutationFn: (release: number) => commands.checkTracklist(release),
     ...tracklistRefusal("check"),
   });
+  /** What the last check said, on the row it was asked for. */
+  const checkOf = (release: number) => {
+    const found = check.data.value;
+    if (found === undefined || check.variables.value !== release) {
+      return undefined;
+    }
+    const differences = [
+      found.positionsMatch ? null : "positions differ",
+      found.titlesMatch ? null : "titles differ",
+    ].filter((part) => part !== null);
+    const counts = `Store ${String(found.stored)} · Discogs ${String(found.discogs)}`;
+    return { text: [counts, ...differences].join(" · "), differs: differences.length > 0 };
+  };
   const refreshTracklist = useMutation({
     mutationFn: (release: number) => commands.refreshTracklist(release),
     ...tracklistRefusal("refresh"),
@@ -436,20 +364,6 @@ export const useMaintenancePage = () => {
       refresh();
     },
   });
-
-  const requestStop = async (stopping: Ref<boolean>, what: "scan" | "apply") => {
-    const key = `maintenance-stop-${what}`;
-    notify.dismiss(key);
-    stopping.value = true;
-    try {
-      await commands.cancelCleanup();
-    } catch (error) {
-      stopping.value = false;
-      notify.failure(what === "scan" ? "Could not stop the scan" : "Could not stop the apply", error, {
-        key,
-      });
-    }
-  };
 
   const scanStopping = ref(false);
   watch(
@@ -465,34 +379,10 @@ export const useMaintenancePage = () => {
   );
 
   const stopScan = () => {
-    void requestStop(scanStopping, "scan");
+    void stopMaintenanceOp("scan", scanStopping);
   };
 
-  const applyRetag = ref(true);
-  const applyDelete = ref(true);
-  const applyClearStale = ref(false);
-  const setApplyRetag = (value: boolean) => {
-    applyRetag.value = value;
-  };
-  const setApplyDelete = (value: boolean) => {
-    applyDelete.value = value;
-  };
-  const setApplyClearStale = (value: boolean) => {
-    applyClearStale.value = value;
-  };
-  const applyStopping = ref(false);
-  const applySettled = ref(false);
-
-  const applyProgress = computed(() =>
-    maintenanceOp.current?.op === "apply" ? maintenanceOp.current : null,
-  );
   const scanProgress = computed(() => (maintenanceOp.current?.op === "scan" ? maintenanceOp.current : null));
-  const applyProgressLabel = computed(() =>
-    applyProgress.value !== null ? maintenanceOpLabel.value : "Applying bulk plan",
-  );
-  const applyProgressDetail = computed(() =>
-    applyProgress.value !== null ? maintenanceOpDetail.value : undefined,
-  );
   const scanProgressLabel = computed(() =>
     scanProgress.value !== null
       ? maintenanceOpLabel.value
@@ -524,199 +414,16 @@ export const useMaintenancePage = () => {
     }
   };
 
-  const apply = useMutation({
-    onMutate: () => {
-      notify.dismiss(MAINTENANCE_APPLY_TOAST);
-    },
-    mutationFn: ({ jsonPath, options }: { jsonPath: string; options: MaintenanceApplyOptions }) => {
-      markMaintenanceOpRunning("apply");
-      return commands.applyLibraryMaintenance(jsonPath, options);
-    },
-    onSuccess: (did, { jsonPath }) => {
-      // A scan that ended meanwhile brought its own list.
-      if (scanResult.value?.jsonPath === jsonPath) {
-        settleApplied(did);
-      }
-      applySettled.value = true;
-      reportMaintenanceApply(did, wayBack());
-      window.setTimeout(() => {
-        applySettled.value = false;
-      }, ROW_SETTLE_MS);
-    },
-    onError: (error) => {
-      notify.failure("Could not apply the bulk plan", error, {
-        key: MAINTENANCE_APPLY_TOAST,
-        action: wayBack(),
-      });
-    },
-    onSettled: () => {
-      applyStopping.value = false;
-      if (maintenanceOp.current?.op === "apply" && maintenanceOp.current.status === "running") {
-        resetMaintenanceOp();
-      }
-    },
+  const plan = useMaintenanceApply({
+    scanResult,
+    staleClears: bulkStaleClears,
+    settle: settleApplied,
+    wayBack,
   });
 
-  const applyInFlight = computed(
-    () => apply.isPending.value || (maintenanceOpRunning.value && applyProgress.value !== null),
-  );
-
-  const stopApply = () => {
-    void requestStop(applyStopping, "apply");
-  };
-
-  const applyBulk = async () => {
-    const jsonPath = scanResult.value?.jsonPath;
-    const tagChanges = scanResult.value?.tagChanges ?? 0;
-    const deletions = scanResult.value?.deletions ?? 0;
-    const staleClears = bulkStaleClears.value;
-    if (jsonPath === undefined) {
-      return;
-    }
-    const willTag = applyRetag.value && tagChanges > 0;
-    const willDelete = applyDelete.value && deletions > 0;
-    const willClear = applyClearStale.value && staleClears > 0;
-    if (!willTag && !willDelete && !willClear) {
-      return;
-    }
-    const parts = [
-      willTag ? `retag up to ${String(tagChanges)} files` : null,
-      willDelete ? `delete ${String(deletions)} listed copies` : null,
-      willClear ? `clear ${String(staleClears)} broken references` : null,
-    ].filter((part) => part !== null);
-    // Read before asking: the page stays live behind the dialog.
-    const options: MaintenanceApplyOptions = {
-      retag: applyRetag.value,
-      deleteCopies: applyDelete.value,
-      clearStaleRefs: applyClearStale.value,
-    };
-    const confirmed = await confirmAction(
-      `Apply: ${parts.join(" and ")}?\n\nOnly paths from the saved report are touched.`,
-    );
-    if (confirmed) {
-      apply.mutate({ jsonPath, options });
-    }
-  };
-
-  const canApplySelected = computed(() =>
-    canApplyMaintenanceSelection({
-      tagChanges: scanResult.value?.tagChanges ?? 0,
-      deletions: scanResult.value?.deletions ?? 0,
-      staleClears: bulkStaleClears.value,
-      applyRetag: applyRetag.value,
-      applyDelete: applyDelete.value,
-      applyClearStale: applyClearStale.value,
-    }),
-  );
-
-  const applyLabel = computed(() =>
-    maintenanceApplyLabel({
-      tagChanges: scanResult.value?.tagChanges ?? 0,
-      deletions: scanResult.value?.deletions ?? 0,
-      staleClears: bulkStaleClears.value,
-      applyRetag: applyRetag.value,
-      applyDelete: applyDelete.value,
-      applyClearStale: applyClearStale.value,
-    }),
-  );
-
-  const orphanInspector = ref<OrphanInspectorState | null>(null);
-
-  const openOrphanInspector = (folder: string, paths: string[]) => {
-    orphanInspector.value = createOrphanInspector(folder, paths);
-  };
-  const closeOrphanInspector = () => {
-    orphanInspector.value = null;
-  };
-  const setOrphanScope = (scope: ScopeDto) => {
-    if (orphanInspector.value === null) {
-      return;
-    }
-    orphanInspector.value = withOrphanScope(orphanInspector.value, scope);
-  };
-  const setOrphanTitle = (title: string) => {
-    if (orphanInspector.value === null) {
-      return;
-    }
-    orphanInspector.value = withOrphanTitle(orphanInspector.value, title);
-  };
-  const selectOrphanDiscogs = (match: MatchDto) => {
-    if (orphanInspector.value === null) {
-      return;
-    }
-    orphanInspector.value = withOrphanDiscogs(orphanInspector.value, match);
-  };
-
-  const adoptOrphan = useMutation({
-    mutationFn: (args: { folder: string; discogsRelease: number; scope: ScopeDto }) =>
-      commands.adoptOrphanFolder(args.folder, args.discogsRelease, args.scope),
-    ...failureToast((args: { folder: string; discogsRelease: number; scope: ScopeDto }) => ({
-      key: `maintenance-adopt:${args.folder}`,
-      title: `Could not adopt ${pathFileName(args.folder)}`,
-    })),
-    onSuccess: (result, args) => {
-      notify.success("Folder adopted", { key: "maintenance-adopt", description: pathFileName(args.folder) });
-      completeOrphan(args.folder);
-      closeOrphanInspector();
-      void router.push({ name: "release", params: { id: String(result.release) } });
-    },
-  });
-
-  const dupeInspectorKey = ref<string>();
-  /** Read from the list, so the pane shows the copies still there and closes with the group it is about. */
-  const dupeInspector = computed(
-    () => duplicateGroups.value.find((group) => group.key === dupeInspectorKey.value) ?? null,
-  );
-  const extraInspector = ref<{ release: number; folder: string; paths: string[] } | null>(null);
-  const extraSelection = ref<ReadonlySet<string>>(new Set());
-
-  const openDupeInspector = (group: DupeGroup) => {
-    dupeInspectorKey.value = group.key;
-    const [first] = group.copyPaths;
-    if (dupeKeeper(group) === undefined && first !== undefined) {
-      pickDupeKeeper(group, first);
-    }
-  };
-  const closeDupeInspector = () => {
-    dupeInspectorKey.value = undefined;
-  };
-
-  const openExtraInspector = (release: number, folder: string, paths: string[]) => {
-    extraInspector.value = { release, folder, paths };
-    extraSelection.value = new Set();
-  };
-  const closeExtraInspector = () => {
-    extraInspector.value = null;
-    extraSelection.value = new Set();
-  };
-
-  const setExtraSelected = (path: string, selected: boolean) => {
-    const next = new Set(extraSelection.value);
-    if (selected) {
-      next.add(path);
-    } else {
-      next.delete(path);
-    }
-    extraSelection.value = next;
-  };
-
-  const deleteExtraSelection = async () => {
-    const inspected = extraInspector.value;
-    const paths = [...extraSelection.value];
-    if (paths.length === 0) {
-      return;
-    }
-    const preview = paths.map((path) => pathInLibrary(path, libraryRoot.value)).join("\n");
-    if (
-      await confirmAction(
-        `Delete ${maintenanceFilesLabel(paths.length)} from the library?\n\n${preview}\n\nThis cannot be undone.`,
-      )
-    ) {
-      deleteUntrackedFiles({ paths, state: runState, completeUntrackedRow });
-      if (extraInspector.value === inspected) {
-        closeExtraInspector();
-      }
-    }
+  /** Deletes files no track points at, once the user confirmed which. */
+  const deleteFiles = (paths: readonly string[]) => {
+    deleteUntrackedFiles({ paths, state: runState, completeUntrackedRow });
   };
 
   const displayPath = (path: string) => pathInLibrary(path, libraryRoot.value);
@@ -787,27 +494,13 @@ export const useMaintenancePage = () => {
     });
   };
 
-  const resetLaneEphemeral = () => {
+  const reset = () => {
     resetRows();
-    dupeKeepers.value = {};
     scanStopping.value = false;
-    applyStopping.value = false;
-    applySettled.value = false;
-    applyRetag.value = true;
-    applyDelete.value = true;
-    applyClearStale.value = false;
-    droppingDupes.value = false;
-    orphanInspector.value = null;
-    dupeInspectorKey.value = undefined;
-    extraInspector.value = null;
-    extraSelection.value = new Set();
-    rename.reset();
-    tag.reset();
-    clearStale.reset();
-    fileIt.reset();
-    remove.reset();
-    apply.reset();
-    adoptOrphan.reset();
+    plan.reset();
+    for (const command of [rename, tag, clearStale, fileIt, remove]) {
+      command.reset();
+    }
   };
 
   // What was fixed belongs to one scan. A run goes on across a new one: what it changes is changed for both.
@@ -818,7 +511,7 @@ export const useMaintenancePage = () => {
     (scan) => {
       if (scan !== undefined && scan !== session.scan) {
         session.scan = scan;
-        resetLaneEphemeral();
+        reset();
       }
     },
     { immediate: true },
@@ -826,106 +519,59 @@ export const useMaintenancePage = () => {
 
   return {
     maintenance,
-    reports,
     scope,
     view,
     scanResult,
-    maintenanceReports,
     refresh,
     scanAll,
+    scanProgress,
+    scanProgressLabel,
+    scanProgressDetail,
+    scanStopping,
+    stopScan,
     summaryCells,
     fixedSinceScan,
     resolvedLane,
     tabItems,
-    laneCounts,
     rows,
     brokenRows,
     missingOnDisk,
     untracked,
+    duplicateGroups,
+    orphanFolders,
+    nameCount,
+    missingAt,
+    isRowSettling,
+    isRowBusy,
+    completeCopy,
+    completeDupeGroup,
+    completeOrphan,
     progress: runState.progress,
     running: runState.running,
-    scanStopping,
-    stopScan,
+    stop,
+    startRename,
+    startFileAll,
     rename,
     tag,
     clearStale,
-    duplicateGroups,
-    dupeKeeper,
-    pickDupeKeeper,
-    dropOtherDuplicateCopies,
-    missingForPath,
     fileIt,
-    remove,
     filingPath,
-    nameCount,
-    rescuedCount,
-    startRename,
-    startFileAll,
-    stop,
-    check,
-    refreshTracklist,
-    apply,
-    applyBulk,
-    applyRetag,
-    applyDelete,
-    applyClearStale,
-    bulkStaleClears,
-    setApplyRetag,
-    setApplyDelete,
-    setApplyClearStale,
-    applyStopping,
-    stopApply,
-    applyLabel,
-    applySettled,
-    applyProgress,
-    applyProgressLabel,
-    applyProgressDetail,
-    applyInFlight,
-    scanProgress,
-    scanProgressLabel,
-    scanProgressDetail,
-    canApplySelected,
-    isRowSettling,
-    isRowBusy,
-    auditRowKey,
-    missingRowKey,
-    untrackedRowKey,
-    orphanRowKey,
-    droppingDupes,
-    openMaintenanceReport,
-    displayPath,
-    libraryRoot,
-    dupeInspector,
-    extraInspector,
-    extraSelection,
-    openDupeInspector,
-    closeDupeInspector,
-    openExtraInspector,
-    closeExtraInspector,
-    setExtraSelected,
-    deleteExtraSelection,
-    orphanFolders,
-    orphanInspector,
-    openOrphanInspector,
-    closeOrphanInspector,
-    setOrphanScope,
-    setOrphanTitle,
-    selectOrphanDiscogs,
-    adoptOrphan,
+    remove,
     confirmDelete,
-    selection,
-    thumbUrlFor,
+    deleteFiles,
+    check,
+    checkOf,
+    refreshTracklist,
+    plan,
+    openMaintenanceReport,
     openPathLog,
+    displayPath,
+    thumbUrlFor,
+    selection,
     runSelectedNames,
     runSelectedBroken,
     runSelectedMissing,
     runSelectedUntracked,
-    errorMessage,
-    files: maintenanceFilesLabel,
-    classLabel: maintenanceClassLabel,
-    classTone: maintenanceClassTone,
-    isName: maintenanceRowIsName,
-    isTag: maintenanceRowIsTag,
   };
 };
 

@@ -9,6 +9,8 @@ export const missingRowKey = (path: string): string => `missing:${path}`;
 
 export const untrackedRowKey = (path: string): string => `untracked:${path}`;
 
+export const extraRowKey = (folder: string): string => `extra:${folder}`;
+
 export const orphanRowKey = (folder: string): string => `orphan:${folder}`;
 
 /** A group on screen: the copies still there, under the key the scan gave it. */

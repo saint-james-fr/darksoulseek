@@ -420,8 +420,9 @@ it("shows only the row it works on as busy, whatever positions other releases ha
 it("says that the last group of copies is done before it goes", async () => {
   await scanned({ dropDuplicateCopy: () => null });
   await openLane(/Duplicates/);
-  await userEvent.click(await screen.findByRole("button", { name: "Review copies" }));
-  const group = screen.getByRole("list", { name: "Duplicate copies" });
+  const review = await screen.findByRole("button", { name: "Review copies" });
+  const group = review.closest("li") as HTMLElement;
+  await userEvent.click(review);
   const seen: string[] = [];
   new MutationObserver(() => {
     seen.push(group.innerHTML);

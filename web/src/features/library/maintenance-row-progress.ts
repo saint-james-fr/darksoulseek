@@ -69,6 +69,10 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>, 
     });
   };
 
+  const completeCopy = (path: string) => {
+    droppedCopies.value = [...droppedCopies.value, path];
+  };
+
   const completeDupeGroup = (group: DupeGroup) => {
     settleRow(group.key, () => undefined);
   };
@@ -132,11 +136,11 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>, 
     untracked,
     duplicateGroups,
     orphanFolders,
-    droppedCopies,
     isRowSettling,
     completeAuditRow,
     completeMissingRow,
     completeUntrackedRow,
+    completeCopy,
     completeDupeGroup,
     completeOrphan,
     reset,
