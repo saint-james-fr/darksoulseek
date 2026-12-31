@@ -1,6 +1,7 @@
 //! Faults on this side of the network: a disk that is away or full, an engine that refuses the app. They wait or are
 //! reported, and never cost a peer its place.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use domain::{FailureReason, Lane, ReleaseId, TransferState};
@@ -67,6 +68,26 @@ fn a_finished_download_waits_for_a_library_that_is_away() {
 
     assert_eq!(w.view(id).summary.rollup.filed, 2);
     assert_eq!(downloads(&w), 2, "nothing is downloaded twice");
+}
+
+/// An unplugged drive can leave the folder it was mounted on. A file written there disappears once the drive is back.
+#[test]
+fn a_finished_download_is_not_filed_into_the_empty_folder_of_an_unplugged_drive() {
+    let (mut w, id) = hunted(&["alice"]);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+    assert_eq!(w.view(id).summary.rollup.filed, 1, "arranged");
+    w.set_library_plugged(false);
+
+    w.user().download_tracks(id, &["2"]).unwrap();
+    wait_five_minutes(&mut w);
+    assert_eq!(w.library_files(), Vec::<PathBuf>::new());
+    assert_eq!(w.job_count("failed"), 0, "waiting is not a failure");
+
+    w.set_library_plugged(true);
+    wait_five_minutes(&mut w);
+    assert_eq!(w.view(id).summary.rollup.filed, 2);
+    assert_eq!(w.library_files().len(), 2);
 }
 
 #[test]

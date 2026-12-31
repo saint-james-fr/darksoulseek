@@ -234,6 +234,12 @@ impl World {
         std::fs::rename(from, to).expect("the downloads folder moves");
     }
 
+    /// Unplugs the library's drive: the folder it was mounted on stays, empty. Or plugs it back in.
+    pub fn set_library_plugged(&self, plugged: bool) {
+        self.library
+            .set_plugged(self.folders().library.as_path(), plugged);
+    }
+
     /// Whoever watches slskd says it can't take searches (down, or logged out of Soulseek).
     pub fn engine_down(&mut self) {
         self.app.set_engine_state(EngineState::NotSignedIn {

@@ -10,6 +10,7 @@ use dss_core::library::{GB_BYTES, LibraryFs, VolumeBytes, VolumeSpace};
 #[derive(Debug)]
 pub struct FakeLibraryFs {
     files: Mutex<HashMap<PathBuf, Vec<u8>>>,
+    unplugged: Mutex<HashMap<PathBuf, Vec<u8>>>,
     space: Mutex<HashMap<PathBuf, VolumeBytes>>,
 }
 
@@ -23,6 +24,7 @@ impl FakeLibraryFs {
     pub fn new() -> Self {
         Self {
             files: Mutex::default(),
+            unplugged: Mutex::default(),
             space: Mutex::default(),
         }
     }
@@ -38,6 +40,20 @@ impl FakeLibraryFs {
                     total: 1_000 * GB_BYTES,
                 },
             );
+    }
+
+    /// Unplugs the drive mounted on `root`, which leaves an empty folder there, or plugs it back in.
+    pub fn set_plugged(&self, root: &Path, plugged: bool) {
+        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut away = self
+            .unplugged
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if plugged {
+            files.extend(away.drain());
+        } else {
+            away.extend(files.extract_if(|path, _| path.starts_with(root)));
+        }
     }
 
     /// A finished download of exactly `size` bytes: filing checks a file against the size its peer announced.
