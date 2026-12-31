@@ -1,4 +1,4 @@
-use domain::{JobPayload, ReleaseId};
+use domain::{JobPayload, Position, ReleaseId, TransferId, Withdraw};
 
 /// Scheduling facts about a job, fixed at enqueue time and stored on its row so the claim query needs no
 /// Rust callbacks.
@@ -76,6 +76,27 @@ pub(super) fn shown_on(payload: &JobPayload) -> Option<ReleaseId> {
     }
 }
 
+fn release_search_key(release: ReleaseId) -> String {
+    format!("release-search:{}", release.0)
+}
+
+fn track_search_key(release: ReleaseId, track: &Position) -> String {
+    format!("track-search:{}:{}", release.0, track.0)
+}
+
+fn file_track_key(transfer: &TransferId) -> String {
+    format!("file-track:{}", transfer.0)
+}
+
+/// The dedupe key of the job to take back, the same one `meta` gives it.
+pub(super) fn withdrawn_key(work: &Withdraw) -> String {
+    match work {
+        Withdraw::ReleaseSearch(release) => release_search_key(*release),
+        Withdraw::TrackSearch(release, track) => track_search_key(*release, track),
+        Withdraw::FileTrack(transfer) => file_track_key(transfer),
+    }
+}
+
 pub(super) fn meta(payload: &JobPayload) -> JobMeta {
     match payload {
         JobPayload::FetchRelease { release, .. } => JobMeta {
@@ -87,13 +108,13 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
         JobPayload::ReleaseSearch { release } => JobMeta {
             slot_group: SEARCH,
             serial_key: None,
-            dedupe_key: Some(format!("release-search:{}", release.0)),
+            dedupe_key: Some(release_search_key(*release)),
             max_attempts: 5,
         },
         JobPayload::TrackSearch { release, track } => JobMeta {
             slot_group: SEARCH,
             serial_key: None,
-            dedupe_key: Some(format!("track-search:{}:{}", release.0, track.0)),
+            dedupe_key: Some(track_search_key(*release, track)),
             max_attempts: 5,
         },
         JobPayload::CancelTransfers { release, .. } => JobMeta {
@@ -130,7 +151,7 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
             // One release's files are tagged one at a time (the same lock the cover pass takes), so a cover pass
             // that runs between two filings cannot race the tag writer.
             serial_key: Some(format!("release-files:{}", release.0)),
-            dedupe_key: Some(format!("file-track:{}", transfer.0)),
+            dedupe_key: Some(file_track_key(transfer)),
             max_attempts: 5,
         },
         // Separate keys: a full sync asked for while an incremental one is queued must not be swallowed by it.
@@ -176,14 +197,14 @@ mod tests {
             },
             JobPayload::RequestTransfers {
                 release: ReleaseId(1),
-                transfer: domain::TransferId("t1".into()),
+                transfer: TransferId("t1".into()),
                 peer: domain::PeerName("peer".into()),
                 remote_path: String::new(),
                 size: 0,
             },
             JobPayload::FileTrack {
                 release: ReleaseId(1),
-                transfer: domain::TransferId("t1".into()),
+                transfer: TransferId("t1".into()),
                 position: "1".into(),
                 remote_path: String::new(),
             },
@@ -205,7 +226,7 @@ mod tests {
     fn the_cover_pass_and_filing_share_one_release_lock() {
         let file = JobPayload::FileTrack {
             release: ReleaseId(7),
-            transfer: domain::TransferId("t1".into()),
+            transfer: TransferId("t1".into()),
             position: "1".into(),
             remote_path: String::new(),
         };

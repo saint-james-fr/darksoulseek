@@ -214,10 +214,10 @@ fn replacing_the_tracklist_stops_the_downloads_of_the_rows_it_drops() {
             transfers: vec!["1:1".into()],
         }]
     );
-    assert!(
-        matches!(d.withdraw.as_slice(), [JobPayload::FileTrack { transfer, .. }] if transfer.0 == "1:2"),
-        "a file for a row that is gone would have no owner: {:?}",
-        d.withdraw
+    assert_eq!(
+        d.withdraw,
+        [Withdraw::FileTrack("1:2".into())],
+        "a file for a row that is gone would have no owner"
     );
 }
 
@@ -241,9 +241,7 @@ fn a_finished_download_is_filed_at_its_new_position() {
         &now_ctx(),
     )
     .unwrap();
-    assert!(
-        matches!(d.withdraw.as_slice(), [JobPayload::FileTrack { transfer, .. }] if transfer.0 == "1:1")
-    );
+    assert_eq!(d.withdraw, [Withdraw::FileTrack("1:1".into())]);
     assert_eq!(
         d.jobs,
         [JobPayload::FileTrack {
@@ -258,7 +256,6 @@ fn a_finished_download_is_filed_at_its_new_position() {
         &d.release,
         Input::TrackFiled {
             transfer: "1:1".into(),
-            position: "1".into(),
             file: FileId(3),
             album_folder: "/library/Album".into(),
             path: "/library/Album/1.flac".into(),

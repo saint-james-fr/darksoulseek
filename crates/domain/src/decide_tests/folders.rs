@@ -254,10 +254,6 @@ fn deleting_a_file_withdraws_its_pending_file_job() {
     )
     .unwrap();
 
-    assert!(decision.withdraw.contains(&JobPayload::FileTrack {
-        release: ReleaseId(1),
-        transfer: "t1".into(),
-        position: "A1".into(),
-        remote_path: String::new(),
-    }));
+    assert_eq!(decision.withdraw, [Withdraw::FileTrack("t1".into())]);
+    assert_eq!(decision.release.transfers, []);
 }

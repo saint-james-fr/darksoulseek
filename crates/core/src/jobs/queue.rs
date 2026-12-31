@@ -9,10 +9,10 @@
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use domain::{JobPayload, ReleaseId, Timestamp};
+use domain::{JobPayload, ReleaseId, Timestamp, Withdraw};
 use rusqlite::{Connection, OptionalExtension, named_params};
 
-use super::kinds::{SLOT_GROUPS, meta};
+use super::kinds::{SLOT_GROUPS, meta, withdrawn_key};
 use super::{ClaimedJob, JobError, JobId, Origin};
 use crate::store::{StoreError, text_column};
 
@@ -104,15 +104,10 @@ pub(crate) fn pending_request_transfers(
 
 /// Removes a queued copy of the job. A running copy finishes; `decide` ignores a result nobody waits for any more.
 /// Returns whether a job was removed.
-pub(crate) fn withdraw(conn: &Connection, payload: &JobPayload) -> Result<bool, StoreError> {
-    let removed = match meta(payload).dedupe_key {
-        Some(key) => conn
-            .prepare_cached("DELETE FROM jobs WHERE dedupe_key = ?1 AND state = 'queued'")?
-            .execute([key])?,
-        None => conn
-            .prepare_cached("DELETE FROM jobs WHERE payload = ?1 AND state = 'queued'")?
-            .execute([serde_json::to_value(payload)?.to_string()])?,
-    };
+pub(crate) fn withdraw(conn: &Connection, work: &Withdraw) -> Result<bool, StoreError> {
+    let removed = conn
+        .prepare_cached("DELETE FROM jobs WHERE dedupe_key = ?1 AND state = 'queued'")?
+        .execute([withdrawn_key(work)])?;
     Ok(removed > 0)
 }
 

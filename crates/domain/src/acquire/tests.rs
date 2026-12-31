@@ -509,7 +509,6 @@ pub(crate) fn filing_marks_the_track() {
         &release,
         Input::TrackFiled {
             transfer: TransferId("1:1".into()),
-            position: Position("1".into()),
             file: FileId(42),
             album_folder: "/music/library/Artist - Album".into(),
             path: "/music/library/Artist - Album/Track 1.flac".into(),
@@ -605,7 +604,6 @@ pub(crate) fn a_partly_filed_album_still_asks_for_its_cover() {
         &release,
         Input::TrackFiled {
             transfer: TransferId("1:1".into()),
-            position: Position("1".into()),
             file: FileId(42),
             album_folder: "/music/library/Artist - Album".into(),
             path: "/music/library/Artist - Album/Track 1.flac".into(),
@@ -634,7 +632,6 @@ pub(crate) fn a_rename_only_changes_the_filed_path() {
         &release,
         Input::TrackFiled {
             transfer: TransferId("1:1".into()),
-            position: Position("1".into()),
             file: FileId(7),
             album_folder: "/music/library/Artist - Album".into(),
             path: "/music/library/Artist - Album/Old Name.flac".into(),
@@ -679,7 +676,6 @@ pub(crate) fn clearing_a_stale_filed_path_marks_the_track_missing() {
         &release,
         Input::TrackFiled {
             transfer: TransferId("1:1".into()),
-            position: Position("1".into()),
             file: FileId(7),
             album_folder: "/music/library/Artist - Album".into(),
             path: "/music/library/Artist - Album/Gone.flac".into(),
@@ -843,12 +839,9 @@ fn a_completed_transfer_files_from_the_path_it_recorded() {
     };
     assert_eq!(filed, &path, "the path recorded at request time is used");
     assert!(
-        decision.withdraw.contains(&JobPayload::FileTrack {
-            release: ReleaseId(1),
-            transfer: TransferId("1:1".into()),
-            position: Position("1".into()),
-            remote_path: String::new(),
-        }),
+        decision
+            .withdraw
+            .contains(&Withdraw::FileTrack("1:1".into())),
         "a filing job queued for an earlier source is replaced, not left to swallow this completion"
     );
 }

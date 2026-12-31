@@ -125,7 +125,6 @@ pub async fn run_file_track(
         release_id,
         Input::TrackFiled {
             transfer: transfer_id,
-            position,
             file,
             album_folder,
             path: library_path,

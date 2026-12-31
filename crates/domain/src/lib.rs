@@ -33,7 +33,7 @@ pub use auto_plan::{Action, Facts, Paused as AutoPaused, Plan, Scoped, Stage};
 pub use builder::{BuildError, ReleaseBuilder};
 pub use decide::decide;
 pub use decision::{
-    Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem, Rejected,
+    Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem, Rejected, Withdraw,
 };
 pub use hunting::MAX_SOURCES;
 pub use input::{

@@ -14,9 +14,11 @@ pub(super) fn skip_is_permanent_until_unskip() {
     assert!(skipped.release.skipped_at.is_some());
     assert!(!skipped.release.is_hunting());
     assert!(skipped.release.tracks.iter().all(|track| !track.wanted));
-    assert!(skipped.withdraw.contains(&JobPayload::ReleaseSearch {
-        release: ReleaseId(1),
-    }));
+    assert!(
+        skipped
+            .withdraw
+            .contains(&Withdraw::ReleaseSearch(ReleaseId(1)))
+    );
     assert_eq!(
         crate::Rollup::of(&skipped.release).status(),
         ReleaseStatus::NothingWanted
@@ -182,7 +184,6 @@ fn a_download_that_completed_before_the_untick_is_still_filed() {
         &unticked,
         Input::TrackFiled {
             transfer: "t1".into(),
-            position: "A1".into(),
             file: FileId(1),
             album_folder: "/library/Album".into(),
             path: "/library/Album/A1.flac".into(),

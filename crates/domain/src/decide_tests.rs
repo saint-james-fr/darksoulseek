@@ -190,7 +190,6 @@ fn every_input_variant_has_a_table_test() {
         },
         Input::TrackFiled {
             transfer: "1:1".into(),
-            position: "1".into(),
             file: FileId(1),
             album_folder: "/music/library/Artist - Album".into(),
             path: "/music/library/Artist - Album/Track 1.flac".into(),
@@ -253,10 +252,11 @@ fn removing_a_row_drops_it_and_its_queued_search() {
 
     assert_eq!(decision.release.tracks.len(), 1);
     assert_eq!(decision.release.tracks[0].position, Position("A1".into()));
-    assert!(decision.withdraw.contains(&JobPayload::TrackSearch {
-        release: ReleaseId(1),
-        track: "A2".into(),
-    }));
+    assert!(
+        decision
+            .withdraw
+            .contains(&Withdraw::TrackSearch(ReleaseId(1), "A2".into()))
+    );
     assert!(
         decision
             .release
@@ -710,7 +710,6 @@ fn each_filing_moves_last_filed_at_on_an_album_still_missing_tracks() {
         &release,
         Input::TrackFiled {
             transfer: TransferId("1:1".into()),
-            position: Position("1".into()),
             file: FileId(42),
             album_folder: "/music/library/Artist - Album".into(),
             path: "/music/library/Artist - Album/Track 1.flac".into(),
@@ -725,7 +724,6 @@ fn each_filing_moves_last_filed_at_on_an_album_still_missing_tracks() {
         &first.release,
         Input::TrackFiled {
             transfer: TransferId("1:2".into()),
-            position: Position("2".into()),
             file: FileId(43),
             album_folder: "/music/library/Artist - Album".into(),
             path: "/music/library/Artist - Album/Track 2.flac".into(),

@@ -82,7 +82,6 @@ pub enum Input {
     /// The library job finished; the track now holds `file`.
     TrackFiled {
         transfer: TransferId,
-        position: Position,
         file: FileId,
         album_folder: String,
         /// The library file itself, so the library tools can find it later.

@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::acquire::download_best;
-use crate::decision::{Context, Decision, History, JobPayload, Rejected};
+use crate::decision::{Context, Decision, History, JobPayload, Rejected, Withdraw};
 use crate::input::{FinishedSearch, SearchTarget, Taking};
 use crate::release::{HuntState, Release, TrackHunt};
 use crate::retry::TrackRetry;
@@ -19,16 +19,16 @@ const LENGTH_TOLERANCE_SECS: u32 = 5;
 /// …or this close, in percent, for a long track.
 const LENGTH_TOLERANCE_PERCENT: u32 = 3;
 
-/// Every search job that can be queued for the release, to withdraw when the hunt ends.
-pub(crate) fn search_jobs(release: &Release) -> Vec<JobPayload> {
-    std::iter::once(JobPayload::ReleaseSearch {
-        release: release.id,
-    })
-    .chain(release.tracks.iter().map(|track| JobPayload::TrackSearch {
-        release: release.id,
-        track: track.position.clone(),
-    }))
-    .collect()
+/// Every search that can be queued for the release, to withdraw when the hunt ends.
+pub(crate) fn all_searches(release: &Release) -> Vec<Withdraw> {
+    std::iter::once(Withdraw::ReleaseSearch(release.id))
+        .chain(
+            release
+                .tracks
+                .iter()
+                .map(|track| Withdraw::TrackSearch(release.id, track.position.clone())),
+        )
+        .collect()
 }
 
 pub(crate) fn stop_hunt(release: &Release, ctx: &Context) -> Decision {
@@ -42,7 +42,7 @@ pub(crate) fn stop_hunt(release: &Release, ctx: &Context) -> Decision {
         release: next,
         jobs: Vec::new(),
 
-        withdraw: search_jobs(release),
+        withdraw: all_searches(release),
         peer_signals: Vec::new(),
         history: vec![History::HuntStopped],
     }

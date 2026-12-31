@@ -392,7 +392,7 @@ pub(crate) fn stop_hunt_withdraws_queued_searches_and_keeps_sources() {
     assert_eq!(d.release.hunt_paused_at, Some(now_ctx().now));
     assert_eq!(d.release.sources, release.sources);
     assert_eq!(d.history, [History::HuntStopped]);
-    assert_eq!(d.withdraw, search_jobs(&release));
+    assert_eq!(d.withdraw, all_searches(&release));
     assert!(
         decide(&d.release, Input::StopHunt, &now_ctx())
             .unwrap()
@@ -735,7 +735,7 @@ fn a_hunt_that_ends_withdraws_its_searches() {
 
     let d = decide(&release, input, &now_ctx()).unwrap();
 
-    assert_eq!(d.withdraw, search_jobs(&release));
+    assert_eq!(d.withdraw, all_searches(&release));
 }
 
 #[test]

@@ -2,12 +2,13 @@ use std::collections::HashSet;
 
 use crate::acquire::{
     cancel_transfer, cancel_transfers, clear_stale_file, download_best, download_picks,
-    download_tracks, local_file_filed, stop_active, track_filed, track_repathed, transfer_observed,
+    download_tracks, drop_transfers, filed, stop_active, track_filed, track_repathed,
+    transfer_observed,
 };
-use crate::decision::{Context, Decision, History, JobPayload, Rejected};
-use crate::hunting::{search_due, search_finished, search_jobs, search_track_now, stop_hunt};
+use crate::decision::{Context, Decision, History, JobPayload, Rejected, Withdraw};
+use crate::hunting::{all_searches, search_due, search_finished, search_track_now, stop_hunt};
 use crate::input::{FetchedRelease, FetchedTrack, Input, ListedRelease, PickedFolder};
-use crate::release::{HuntState, Release, Scope, Track, TrackOutcome, Transfer, TransferState};
+use crate::release::{HuntState, Release, Scope, Track, TrackOutcome, TransferState};
 use crate::source::{FoundBy, Source};
 use crate::values::{DiscogsId, Position};
 
@@ -48,7 +49,6 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         }
         Input::TrackFiled {
             transfer,
-            position: _,
             file,
             album_folder,
             path,
@@ -58,7 +58,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
             file,
             album_folder,
             path,
-        } => local_file_filed(release, &position, file, &album_folder, &path, ctx.now),
+        } => filed(release, &position, file, &album_folder, &path, ctx.now),
         Input::TrackRepathed { position, path } => track_repathed(release, &position, &path),
         Input::ClearStaleFile { position } => clear_stale_file(release, &position),
         Input::RemoveTrack { position, file } => remove_track(release, &position, file),
@@ -86,7 +86,7 @@ impl Scope {
 fn end_hunt_when_nothing_is_missing(mut decision: Decision) -> Decision {
     if decision.release.is_hunting() && decision.release.wanted_missing().next().is_none() {
         decision.release.hunt = HuntState::NotHunted;
-        decision.withdraw.extend(search_jobs(&decision.release));
+        decision.withdraw.extend(all_searches(&decision.release));
         decision.history.push(History::HuntEnded);
     }
     decision
@@ -105,32 +105,16 @@ fn remove_track(release: &Release, position: &Position, file: bool) -> Result<De
     }
     let mut next = release.clone();
     next.tracks.retain(|track| &track.position != position);
+    // Only failed ones are left: they have no job.
     next.transfers
         .retain(|transfer| &transfer.track != position);
     next.sources.retain(
         |source| !matches!(&source.found_by, FoundBy::TrackSearch(found) if found == position),
     );
-    let mut withdraw = vec![JobPayload::TrackSearch {
-        release: release.id,
-        track: position.clone(),
-    }];
-    // A completed download whose file job has not run yet would otherwise fail against a row that is gone.
-    for transfer in release
-        .transfers
-        .iter()
-        .filter(|transfer| &transfer.track == position)
-    {
-        withdraw.push(JobPayload::FileTrack {
-            release: release.id,
-            transfer: transfer.id.clone(),
-            position: position.clone(),
-            remote_path: String::new(),
-        });
-    }
     Ok(Decision {
         release: next,
         jobs: Vec::new(),
-        withdraw,
+        withdraw: vec![Withdraw::TrackSearch(release.id, position.clone())],
         peer_signals: Vec::new(),
         history: vec![History::TrackRemoved {
             position: position.clone(),
@@ -143,41 +127,20 @@ fn remove_track(release: &Release, position: &Position, file: bool) -> Result<De
 fn filed_files_deleted(release: &Release, positions: &[Position]) -> Decision {
     let mut next = release.clone();
     let mut cleared = Vec::new();
-    let mut withdraw = Vec::new();
-    for position in positions {
-        let Some(track) = next.track(position) else {
-            continue;
-        };
-        if !track.outcome.is_filed() {
-            continue;
+    for track in &mut next.tracks {
+        if positions.contains(&track.position) && track.outcome.is_filed() {
+            track.outcome = TrackOutcome::Missing;
+            cleared.push(track.position.clone());
         }
-        // A completed download waiting to be filed would put the file back after the user deleted it.
-        for transfer in next
-            .transfers
-            .iter()
-            .filter(|transfer| &transfer.track == position)
-        {
-            withdraw.push(JobPayload::FileTrack {
-                release: release.id,
-                transfer: transfer.id.clone(),
-                position: position.clone(),
-                remote_path: String::new(),
-            });
-        }
-        for track in &mut next.tracks {
-            if &track.position == position {
-                track.outcome = TrackOutcome::Missing;
-                break;
-            }
-        }
-        cleared.push(position.clone());
     }
     if cleared.is_empty() {
         return Decision::unchanged(release);
     }
+    // A completed download waiting to be filed would put the file back after the user deleted it.
+    let (jobs, withdraw) = drop_transfers(&mut next, |transfer| cleared.contains(&transfer.track));
     Decision {
         release: next,
-        jobs: Vec::new(),
+        jobs,
         withdraw,
         peer_signals: Vec::new(),
         history: vec![History::FiledFilesDeleted { positions: cleared }],
@@ -277,7 +240,7 @@ struct MergedTracklist {
     added: Vec<Position>,
     removed: Vec<Position>,
     jobs: Vec<JobPayload>,
-    withdraw: Vec<JobPayload>,
+    withdraw: Vec<Withdraw>,
 }
 
 impl MergedTracklist {
@@ -350,37 +313,23 @@ fn merge_tracklist(
     next.tracks.extend(kept);
 
     let gone = |position: &Position| dropped.iter().any(|row| row.position == *position);
-    let mut jobs: Vec<JobPayload> = stop_active(next, |transfer| gone(&transfer.track))
-        .into_iter()
-        .collect();
-    let mut withdraw = Vec::new();
-    let filing = |transfer: &Transfer| JobPayload::FileTrack {
-        release: next.id,
-        transfer: transfer.id.clone(),
-        position: transfer.track.clone(),
-        remote_path: transfer.remote_path.clone(),
-    };
-    next.transfers.retain_mut(|transfer| {
-        let completed = transfer.state == TransferState::Completed;
-        if gone(&transfer.track) {
-            if completed {
-                withdraw.push(filing(transfer));
-            }
-            return false;
-        }
-        if let Some((_, to)) = moved.iter().find(|(from, _)| *from == transfer.track) {
+    let (mut jobs, mut withdraw) = drop_transfers(next, |transfer| gone(&transfer.track));
+    for transfer in &mut next.transfers {
+        let Some((_, to)) = moved.iter().find(|(from, _)| *from == transfer.track) else {
+            continue;
+        };
+        transfer.track = to.clone();
+        if transfer.state == TransferState::Completed && !transfer.remote_path.is_empty() {
             // The queued filing job names the old position.
-            let refile = completed && !transfer.remote_path.is_empty();
-            if refile {
-                withdraw.push(filing(transfer));
-            }
-            transfer.track = to.clone();
-            if refile {
-                jobs.push(filing(transfer));
-            }
+            withdraw.push(Withdraw::FileTrack(transfer.id.clone()));
+            jobs.push(JobPayload::FileTrack {
+                release: next.id,
+                transfer: transfer.id.clone(),
+                position: to.clone(),
+                remote_path: transfer.remote_path.clone(),
+            });
         }
-        true
-    });
+    }
     next.sources.retain_mut(|source| {
         if let FoundBy::TrackSearch(position) = &mut source.found_by {
             if gone(position) {
@@ -669,7 +618,7 @@ fn skip_release(release: &Release, ctx: &Context) -> Decision {
     Decision {
         release: next,
         jobs: cancel.into_iter().collect(),
-        withdraw: search_jobs(release),
+        withdraw: all_searches(release),
         peer_signals: Vec::new(),
         history: vec![History::Skipped],
     }

@@ -1,6 +1,7 @@
 //! A finished download holds its track until it is filed.
 
 use super::*;
+use crate::values::FileId;
 use crate::{
     GapPlan, PeerFilters, PrimaryKind, ReleaseStatus, Rollup, TrackProgress, plan_gaps,
     primary_action,
@@ -80,4 +81,48 @@ fn only_the_user_downloads_again_what_could_not_be_filed() {
     let d = decide(&release, Input::DownloadBest(Taking::Verified), &ctx()).unwrap();
     assert_eq!(d.release.transfers.len(), 1, "the new try replaces the old");
     assert_eq!(d.release.transfers[0].state, TransferState::Requested);
+}
+
+/// A file the user already had is put on a track that waits for its next try, or that is downloading.
+#[test]
+fn filing_a_file_by_hand_ends_what_was_under_way_for_the_track() {
+    let file = Input::LocalFileFiled {
+        position: "1".into(),
+        file: FileId(7),
+        album_folder: "/library/Album".into(),
+        path: "/library/Album/1.flac".into(),
+    };
+    let cover = JobPayload::CoverArt {
+        release: ReleaseId(1),
+    };
+
+    let mut waiting = with_transfer(TransferState::Failed(FailureReason::Stalled));
+    waiting.tracks[0].retry = Some(crate::retry::TrackRetry::after_failure(None, Timestamp(0)));
+    let d = decide(&waiting, file.clone(), &ctx()).unwrap();
+    assert_eq!(d.release.tracks[0].retry, None);
+    assert_eq!(d.release.transfers, []);
+    assert_eq!(d.jobs, std::slice::from_ref(&cover));
+
+    let downloading = with_transfer(TransferState::InProgress { bytes: 1 });
+    let d = decide(&downloading, file.clone(), &ctx()).unwrap();
+    assert_eq!(d.release.transfers, []);
+    assert_eq!(
+        d.jobs,
+        [
+            JobPayload::CancelTransfers {
+                release: ReleaseId(1),
+                transfers: vec!["1:1".into()],
+            },
+            cover.clone(),
+        ]
+    );
+
+    let finished = with_transfer(TransferState::Completed);
+    let d = decide(&finished, file, &ctx()).unwrap();
+    assert_eq!(d.release.transfers, []);
+    assert_eq!(d.jobs, [cover]);
+    assert!(
+        d.withdraw.contains(&Withdraw::FileTrack("1:1".into())),
+        "the download would be filed beside the user's file"
+    );
 }

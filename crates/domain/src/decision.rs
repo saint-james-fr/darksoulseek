@@ -38,9 +38,17 @@ pub struct Decision {
     pub jobs: Vec<JobPayload>,
     /// Queued jobs that no longer apply, removed in the same transaction. A job already running finishes, and
     /// `decide` ignores what it reports.
-    pub withdraw: Vec<JobPayload>,
+    pub withdraw: Vec<Withdraw>,
     pub peer_signals: Vec<PeerSignal>,
     pub history: Vec<History>,
+}
+
+/// Work to take back, named the way the queue tells one job from another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Withdraw {
+    ReleaseSearch(ReleaseId),
+    TrackSearch(ReleaseId, Position),
+    FileTrack(TransferId),
 }
 
 /// I/O to run later. Enqueued in the same transaction as the state change.
