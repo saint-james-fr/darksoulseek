@@ -415,7 +415,8 @@ const confirmRemove = () => {
   const line = `${current.release.artist} — ${current.release.title}`;
   const confirmed = window.confirm(
     `Remove “${line}” from the app?\n\n` +
-      "Its tracklist, sources and timeline are deleted. Files already filed stay on disk.",
+      "Its tracklist, sources and timeline are deleted and its running downloads are stopped. " +
+      "Files already filed stay on disk.",
   );
   if (confirmed) {
     remove.mutate(undefined, {
