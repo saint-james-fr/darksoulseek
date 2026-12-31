@@ -14,9 +14,11 @@ use crate::release::store::load_release;
 use crate::settings::read_settings;
 use crate::store::StoreError;
 
-use super::local_file::LocalFileError;
+use super::local_file::{LocalFileError, path_inside_library};
 use super::tools::is_library_audio_name;
-use super::track_title::{align_titles_either_way, match_titles_by_name};
+use super::track_title::{
+    align_titles_either_way, file_key, file_key_of_title, match_titles_by_name,
+};
 
 #[derive(Debug, Error)]
 pub enum OrphanAdoptError {
@@ -56,14 +58,14 @@ impl App {
             .ok_or(OrphanAdoptError::Refused(
                 "library folders are not set".into(),
             ))?;
-        if !folder.starts_with(&library_root) {
-            return Err(OrphanAdoptError::Refused(
-                "folder is outside the library root".into(),
-            ));
-        }
         if !folder.is_dir() {
             return Err(OrphanAdoptError::Refused(
                 "folder is missing on disk".into(),
+            ));
+        }
+        if !path_inside_library(&folder, &library_root) {
+            return Err(OrphanAdoptError::Refused(
+                "folder is outside the library root".into(),
             ));
         }
         let file_names = audio_file_names(&folder)?;
@@ -129,7 +131,7 @@ impl App {
             }
             match self.file_local_file(release_id, position, path).await {
                 Ok(()) => filed += 1,
-                Err(LocalFileError::AlreadyFiled(_)) => skipped += 1,
+                Err(LocalFileError::AlreadyFiled(_) | LocalFileError::FileInUse(_)) => skipped += 1,
                 Err(error) => return Err(error.into()),
             }
         }
@@ -164,15 +166,14 @@ fn pair_files_to_positions(
     if file_names.is_empty() || titles.is_empty() || positions.len() != titles.len() {
         return Vec::new();
     }
-    let file_keys: Vec<String> = file_names
+    // The matcher compares folded keys: "01_paper_girl.flac" is "Paper Girl".
+    let titles: Vec<String> = titles
         .iter()
-        .map(|name| match Path::new(name).file_stem() {
-            Some(stem) => stem.to_string_lossy().into_owned(),
-            None => name.clone(),
-        })
+        .map(|title| file_key_of_title(title))
         .collect();
-    let aligned = align_titles_either_way(titles, &file_keys)
-        .unwrap_or_else(|| match_titles_by_name(titles, &file_keys));
+    let file_keys: Vec<String> = file_names.iter().map(|name| file_key(name)).collect();
+    let aligned = align_titles_either_way(&titles, &file_keys)
+        .unwrap_or_else(|| match_titles_by_name(&titles, &file_keys));
     let mut out = Vec::new();
     for (file_index, title_index) in aligned.into_iter().enumerate() {
         let Some(title_index) = title_index else {

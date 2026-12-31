@@ -6,10 +6,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use dss_core::library::tools::{
-    ApplyPhase, ApplyProgress, FiledTrack, Plan, album_folder, apply_all, filed_tracks, plan_for,
-};
-use dss_core::library::{FileTagWriter, StdLibraryFs};
+use dss_core::library::tools::{FiledTrack, filed_tracks, retag};
+use dss_core::library::{FileTagWriter, LocalFileError};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -317,7 +315,6 @@ pub async fn library_maintenance<D, S, C>(
         let progress = Arc::clone(&progress);
         move || {
             let planned = dss_core::library::report::build_report_from_disk(
-                &StdLibraryFs,
                 &tracks,
                 &missing,
                 || canceled.load(std::sync::atomic::Ordering::Relaxed),
@@ -433,26 +430,21 @@ const fn default_apply_enabled() -> bool {
     true
 }
 
-/// Applies bulk tag retags (current filed tracks) and deletes only copies listed in the report JSON.
-fn retag_plans_from_report(
-    tracks: &[FiledTrack],
-    plan: &MaintenancePlanRead,
-) -> Vec<(FiledTrack, Plan)> {
-    let paths: HashSet<PathBuf> = plan
+/// The filed tracks whose tags the report wants to change.
+fn tracks_to_retag(tracks: Vec<FiledTrack>, plan: &MaintenancePlanRead) -> Vec<FiledTrack> {
+    let paths: HashSet<&PathBuf> = plan
         .releases
         .iter()
-        .flat_map(|release| release.changes.iter().map(|change| change.path.clone()))
+        .flat_map(|release| release.changes.iter().map(|change| &change.path))
         .collect();
     tracks
-        .iter()
+        .into_iter()
         .filter(|track| paths.contains(&track.path))
-        .map(|track| {
-            let folder = album_folder(track);
-            (track.clone(), plan_for(track, &folder))
-        })
         .collect()
 }
 
+/// Runs a saved report: retags the files it lists that are still filed, then deletes the copies it lists. Each copy is
+/// checked again before it goes, because the report may be old (`App::delete_listed_copy`).
 pub async fn apply_library_maintenance<D, S, C>(
     app: &Api<D, S, C>,
     json_path: String,
@@ -472,10 +464,8 @@ pub async fn apply_library_maintenance<D, S, C>(
         })?;
     let plan = read_maintenance_report(&text)?;
     let (releases, tag_changes, deletions) = counts_from_plan(&plan);
-    let candidates = candidates_from_plan(&plan);
-    let listed: HashSet<PathBuf> = candidates.iter().map(|entry| entry.path.clone()).collect();
-    let candidates_for_apply = if options.delete_copies {
-        candidates.clone()
+    let candidates = if options.delete_copies {
+        candidates_from_plan(&plan)
     } else {
         Vec::new()
     };
@@ -491,14 +481,13 @@ pub async fn apply_library_maintenance<D, S, C>(
     } else {
         Vec::new()
     };
-    let retag = options.retag;
-    let plans_for_apply = retag_plans_from_report(&tracks, &plan);
-    let tag_n = if retag {
-        u32::try_from(plans_for_apply.len()).unwrap_or(u32::MAX)
+    let to_retag = if options.retag {
+        tracks_to_retag(tracks, &plan)
     } else {
-        0
+        Vec::new()
     };
-    let del_n = u32::try_from(candidates_for_apply.len()).unwrap_or(u32::MAX);
+    let tag_n = u32::try_from(to_retag.len()).unwrap_or(u32::MAX);
+    let del_n = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
     let clear_n = u32::try_from(stale_rows.len()).unwrap_or(u32::MAX);
     let total = tag_n.saturating_add(del_n).saturating_add(clear_n);
     let progress = Arc::new(progress);
@@ -517,52 +506,58 @@ pub async fn apply_library_maintenance<D, S, C>(
     if total > 0 {
         emit("retag", 0, "running");
     }
-    let cancel_flag = Arc::clone(&canceled);
-    let emit_blocking = {
-        let progress = Arc::clone(&progress);
-        move |tick: ApplyProgress| {
-            let (phase, done) = match tick.phase {
-                ApplyPhase::Retag => ("retag", tick.done),
-                ApplyPhase::Delete => ("delete", tag_n.saturating_add(tick.done)),
-            };
-            progress(MaintenanceProgress {
-                op: "apply".into(),
-                phase: phase.to_owned(),
-                done: done.min(total),
-                total,
-                status: "running".into(),
-            });
-        }
+    let stopped = {
+        let canceled = Arc::clone(&canceled);
+        move || canceled.load(std::sync::atomic::Ordering::Relaxed)
     };
-    let applied = tokio::task::spawn_blocking(move || {
-        let plans: Vec<(&FiledTrack, Plan)> = if retag {
-            plans_for_apply
-                .iter()
-                .map(|(track, plan)| (track, plan.clone()))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        apply_all(
-            &StdLibraryFs,
-            &FileTagWriter,
-            &plans,
-            &candidates_for_apply,
-            &listed,
-            Some(cancel_flag.as_ref()),
-            Some(&emit_blocking),
-        )
+    let retagged = tokio::task::spawn_blocking({
+        let (emit, canceled) = (emit.clone(), Arc::clone(&canceled));
+        let locks = app.file_locks().clone();
+        move || {
+            retag(&FileTagWriter, &locks, &to_retag, &canceled, &|done, _| {
+                emit("retag", done, "running");
+            })
+        }
     })
     .await
     .map_err(|error| CommandError::Internal {
         message: format!("the pass stopped: {error}"),
     })?;
+    // Recorded before anything else can fail: a file that was tagged is not read again by the next pass.
+    app.record_tagged(retagged.files)
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: error.to_string(),
+        })?;
+    let mut failures = retagged.failed;
+
+    let log = delete_log_path(&app.paths);
+    let mut deleted = 0_u32;
+    for (index, candidate) in candidates.iter().enumerate() {
+        if stopped() {
+            break;
+        }
+        match app.delete_listed_copy(candidate, &log).await {
+            Ok(()) => deleted += 1,
+            Err(error) => {
+                // A partial failure still removed the file: only its log row is missing.
+                if matches!(error, LocalFileError::Partial { .. }) {
+                    deleted += 1;
+                }
+                failures.push(format!("delete {}: {error}", candidate.path.display()));
+            }
+        }
+        emit(
+            "delete",
+            tag_n.saturating_add(u32::try_from(index + 1).unwrap_or(u32::MAX)),
+            "running",
+        );
+    }
     let mut cleared = 0u32;
-    let mut stale_failures = applied.failed.clone();
-    if !stale_rows.is_empty() && !canceled.load(std::sync::atomic::Ordering::Relaxed) {
+    if !stale_rows.is_empty() && !stopped() {
         let clear_base = tag_n.saturating_add(del_n);
         for (index, (release, position)) in stale_rows.into_iter().enumerate() {
-            if canceled.load(std::sync::atomic::Ordering::Relaxed) {
+            if stopped() {
                 break;
             }
             match app
@@ -573,7 +568,7 @@ pub async fn apply_library_maintenance<D, S, C>(
                 .await
             {
                 Ok(()) => cleared += 1,
-                Err(error) => stale_failures.push(format!("clear stale {position}: {error}")),
+                Err(error) => failures.push(format!("clear stale {position}: {error}")),
             }
             emit(
                 "clear_stale",
@@ -582,32 +577,7 @@ pub async fn apply_library_maintenance<D, S, C>(
             );
         }
     }
-    let deleted: Vec<_> = candidates
-        .iter()
-        .filter(|candidate| !candidate.path.exists())
-        .cloned()
-        .collect();
-    if !applied.deleted_paths.is_empty() {
-        let now = app.clock().now().0;
-        let log = delete_log_path(&app.paths);
-        let rows: Vec<_> = applied
-            .deleted_paths
-            .iter()
-            .map(|path| dss_core::library::delete_log::DeleteRow {
-                at: now,
-                path: path.clone(),
-            })
-            .collect();
-        if let Err(error) = dss_core::library::delete_log::append(&log, &rows, now) {
-            stale_failures.push(format!("delete log: {error}"));
-        }
-    }
-    app.settle_library_rows(deleted, applied.tagged_files.clone())
-        .await
-        .map_err(|error| CommandError::Internal {
-            message: error.to_string(),
-        })?;
-    let was_canceled = applied.canceled || canceled.load(std::sync::atomic::Ordering::Relaxed);
+    let was_canceled = stopped();
     emit(
         if was_canceled { "canceled" } else { "done" },
         total,
@@ -619,10 +589,10 @@ pub async fn apply_library_maintenance<D, S, C>(
         deletions,
         report_path: String::new(),
         json_path: json_path.to_string_lossy().into_owned(),
-        tagged: applied.tagged,
-        deleted: applied.deleted,
+        tagged: retagged.tagged,
+        deleted,
         canceled: was_canceled,
-        failed: stale_failures,
+        failed: failures,
         cleared,
     })
 }

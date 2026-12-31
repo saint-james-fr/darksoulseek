@@ -16,12 +16,10 @@ use domain::ReleaseId;
 use crate::App;
 use crate::store::StoreError;
 
-/// Containers that can carry an attached picture. AIFF, WAV, AAC and Ogg cannot, so their folder gets `cover.jpg`.
-const PICTURE_CONTAINERS: &[&str] = &["flac", "mp3", "m4a", "mp4"];
-/// Every audio file type the app files.
-const AUDIO_EXTENSIONS: &[&str] = &[
-    "flac", "mp3", "m4a", "mp4", "aiff", "aif", "wav", "ogg", "oga", "aac",
-];
+use super::fs::{LibraryFs as _, StdLibraryFs};
+
+/// Containers ffmpeg can attach a picture to. A folder with any other kind of song gets `cover.jpg`.
+const PICTURE_CONTAINERS: &[&str] = &["flac", "mp3", "m4a"];
 /// An image a previous pass or the user left in the folder wins over Discogs on the automatic pass.
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp"];
 const COVER_FILE: &str = "cover.jpg";
@@ -34,10 +32,24 @@ pub struct CoverOutcome {
     pub failed: u32,
 }
 
+impl CoverOutcome {
+    /// Nothing to do: no folder yet, no song in it, or no picture to give it.
+    const SKIPPED: Self = Self {
+        embedded: 0,
+        written: 0,
+        skipped: 1,
+        failed: 0,
+    };
+}
+
 /// Ensures the release's folder carries its cover. No folder (not filed yet), no image and an unreadable folder are
 /// all a quiet skip: cover art is a finish, not a reason to fail a download.
 pub async fn ensure_for_release(app: &App, release: ReleaseId) -> Result<CoverOutcome, StoreError> {
-    run_cover_pass(app, release, false).await
+    let Some(album) = album_of(app, release).await? else {
+        return Ok(CoverOutcome::SKIPPED);
+    };
+    let image = fetch_catalog_image(album.cover_url, album.thumb_url).await;
+    Ok(cover_pass(app, release, album.folder, image, false).await)
 }
 
 /// Discogs art over peer folder images and existing embedded pictures — the release page's explicit action.
@@ -45,84 +57,58 @@ pub async fn apply_discogs_cover_for_release(
     app: &App,
     release: ReleaseId,
 ) -> Result<CoverOutcome, StoreError> {
-    run_cover_pass(app, release, true).await
+    let Some(album) = album_of(app, release).await? else {
+        return Ok(CoverOutcome::SKIPPED);
+    };
+    let Some(image) = fetch_catalog_image(album.cover_url, album.thumb_url).await else {
+        return Ok(CoverOutcome::SKIPPED);
+    };
+    Ok(cover_pass(app, release, album.folder, Some(image), true).await)
 }
 
-/// Chosen on-disk art, applied like Discogs: replaces existing embedded pictures and `cover.jpg` when forced.
+/// Chosen on-disk art, applied like Discogs: replaces existing embedded pictures and `cover.jpg`.
 pub async fn apply_image_for_release(
     app: &App,
     release: ReleaseId,
     image: Vec<u8>,
 ) -> Result<CoverOutcome, StoreError> {
-    apply_image_bytes(app, release, image).await
+    let Some(album) = album_of(app, release).await? else {
+        return Ok(CoverOutcome::SKIPPED);
+    };
+    Ok(cover_pass(app, release, album.folder, Some(image), true).await)
 }
 
-async fn run_cover_pass(
-    app: &App,
-    release: ReleaseId,
-    force_discogs: bool,
-) -> Result<CoverOutcome, StoreError> {
+struct Album {
+    folder: PathBuf,
+    cover_url: Option<String>,
+    thumb_url: Option<String>,
+}
+
+/// The release's library folder and its catalog pictures. `None` when nothing is filed yet.
+async fn album_of(app: &App, release: ReleaseId) -> Result<Option<Album>, StoreError> {
     let row = app
         .read(move |conn| crate::release::store::load_release(conn, release))
         .await?;
-    let Some(row) = row else {
-        return Ok(CoverOutcome {
-            skipped: 1,
-            ..CoverOutcome::default()
-        });
-    };
-    let Some(folder) = row.album_folder().map(str::to_owned) else {
-        return Ok(CoverOutcome {
-            skipped: 1,
-            ..CoverOutcome::default()
-        });
-    };
-    let cover_url = row.catalog.cover_url.clone();
-    let thumb_url = row.catalog.thumb_url.clone();
-    let image = fetch_catalog_image(cover_url, thumb_url).await;
-    if force_discogs {
-        let Some(image) = image else {
-            return Ok(CoverOutcome {
-                skipped: 1,
-                ..CoverOutcome::default()
-            });
-        };
-        return apply_image_bytes(app, release, image).await;
-    }
-    let outcome = tokio::task::spawn_blocking(move || {
-        ensure_in_folder(Path::new(&folder), image.as_deref(), false)
-    })
-    .await
-    .unwrap_or_default();
-    Ok(outcome)
+    Ok(row.and_then(|row| {
+        Some(Album {
+            folder: PathBuf::from(row.album_folder()?),
+            cover_url: row.catalog.cover_url.clone(),
+            thumb_url: row.catalog.thumb_url.clone(),
+        })
+    }))
 }
 
-async fn apply_image_bytes(
+async fn cover_pass(
     app: &App,
     release: ReleaseId,
-    image: Vec<u8>,
-) -> Result<CoverOutcome, StoreError> {
-    let row = app
-        .read(move |conn| crate::release::store::load_release(conn, release))
-        .await?;
-    let Some(row) = row else {
-        return Ok(CoverOutcome {
-            skipped: 1,
-            ..CoverOutcome::default()
-        });
-    };
-    let Some(folder) = row.album_folder().map(str::to_owned) else {
-        return Ok(CoverOutcome {
-            skipped: 1,
-            ..CoverOutcome::default()
-        });
-    };
-    let outcome = tokio::task::spawn_blocking(move || {
-        ensure_in_folder(Path::new(&folder), Some(&image), true)
-    })
-    .await
-    .unwrap_or_default();
-    Ok(outcome)
+    folder: PathBuf,
+    image: Option<Vec<u8>>,
+    replace: bool,
+) -> CoverOutcome {
+    let _files = app.file_locks().hold(release).await;
+    tokio::task::spawn_blocking(move || ensure_in_folder(&folder, image.as_deref(), replace))
+        .await
+        .unwrap_or_default()
 }
 
 /// Catalog cover bytes for compare-with-disk (same fetch as the automatic embed pass).
@@ -156,10 +142,10 @@ async fn fetch_cover(url: Option<String>) -> Option<Vec<u8>> {
     if bytes.is_empty() || bytes.len() > MAX_COVER_BYTES {
         return None;
     }
-    (typed_image || looks_like_image(&bytes)).then(|| bytes.to_vec())
+    (typed_image || is_image_bytes(&bytes)).then(|| bytes.to_vec())
 }
 
-fn looks_like_image(bytes: &[u8]) -> bool {
+pub(super) fn is_image_bytes(bytes: &[u8]) -> bool {
     bytes.len() >= 4
         && ((bytes[0] == 0xFF && bytes[1] == 0xD8)
             || bytes.starts_with(b"\x89PNG")
@@ -167,57 +153,50 @@ fn looks_like_image(bytes: &[u8]) -> bool {
             || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP"))
 }
 
-fn ensure_in_folder(folder: &Path, fetched: Option<&[u8]>, force_discogs: bool) -> CoverOutcome {
+/// Gives every song of `folder` a picture. `replace` puts `chosen` over what is there; without it a song that has a
+/// picture keeps it, and an image already in the folder goes before `chosen`.
+fn ensure_in_folder(folder: &Path, chosen: Option<&[u8]>, replace: bool) -> CoverOutcome {
     let mut outcome = CoverOutcome::default();
     let Ok(entries) = std::fs::read_dir(folder) else {
-        return CoverOutcome {
-            skipped: 1,
-            ..CoverOutcome::default()
-        };
+        return CoverOutcome::SKIPPED;
     };
     let mut audio = Vec::new();
     let mut images = Vec::new();
-    let mut has_cover_file = false;
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_file() {
+        // Hidden files are never the user's: macOS leaves a `._cover.jpg` beside `cover.jpg` on a share.
+        if entry.file_name().to_string_lossy().starts_with('.') || !path.is_file() {
             continue;
         }
         let Some(extension) = extension(&path) else {
             continue;
         };
-        if AUDIO_EXTENSIONS.contains(&extension.as_str()) {
+        if domain::search::is_audio_extension(&extension) {
             audio.push(path);
         } else if IMAGE_EXTENSIONS.contains(&extension.as_str()) {
-            if entry
-                .file_name()
-                .to_string_lossy()
-                .eq_ignore_ascii_case(COVER_FILE)
-            {
-                has_cover_file = true;
-            }
             images.push(path);
         }
     }
     if audio.is_empty() {
-        return CoverOutcome {
-            skipped: 1,
-            ..CoverOutcome::default()
-        };
+        return CoverOutcome::SKIPPED;
     }
-    images.sort();
-    let local_image = images.into_iter().next();
-    // A fetched image is written once, under a name no real image uses, and removed after the pass.
-    let scratch = fetched.and_then(|bytes| scratch_path(folder, bytes));
-    let prefer_discogs = force_discogs && fetched.is_some();
-    let image = if prefer_discogs {
-        scratch.clone().or(local_image.clone())
-    } else {
-        local_image.clone().or_else(|| scratch.clone())
+    let is_cover = |path: &Path| {
+        path.file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case(COVER_FILE))
     };
-    let Some(image) = image else {
+    let has_cover_file = images.iter().any(|path| is_cover(path));
+    images.sort_by_key(|path| (!is_cover(path), path.clone()));
+    let replace = replace && chosen.is_some();
+    let found = images.into_iter().next().filter(|_| !replace);
+    // A chosen image is written once, under a name no real image uses, and removed after the pass.
+    let scratch = chosen
+        .filter(|_| found.is_none())
+        .and_then(|bytes| scratch_path(folder, bytes));
+    let Some(image) = found.or_else(|| scratch.clone()) else {
+        // The image the user chose could not be used. Another one in its place would not be what they asked for.
         return CoverOutcome {
-            skipped: 1,
+            skipped: u32::from(chosen.is_none()),
+            failed: u32::from(chosen.is_some()),
             ..CoverOutcome::default()
         };
     };
@@ -230,7 +209,7 @@ fn ensure_in_folder(folder: &Path, fetched: Option<&[u8]>, force_discogs: bool) 
             needs_beside = true;
             continue;
         }
-        if has_picture(path) && !prefer_discogs {
+        if has_picture(path) && !replace {
             outcome.skipped += 1;
             continue;
         }
@@ -242,7 +221,7 @@ fn ensure_in_folder(folder: &Path, fetched: Option<&[u8]>, force_discogs: bool) 
             outcome.failed += 1;
         }
     }
-    if needs_beside && (!has_cover_file || prefer_discogs) && write_beside(folder, &image) {
+    if needs_beside && (!has_cover_file || replace) && write_beside(folder, &image) {
         outcome.written += 1;
     }
     if let Some(path) = scratch {
@@ -264,8 +243,11 @@ fn scratch_path(folder: &Path, bytes: &[u8]) -> Option<PathBuf> {
     Some(path)
 }
 
+/// The cover already there is replaced whole or not at all.
 fn write_beside(folder: &Path, image: &Path) -> bool {
-    std::fs::copy(image, folder.join(COVER_FILE)).is_ok()
+    std::fs::read(image)
+        .and_then(|bytes| StdLibraryFs.write_bytes(&folder.join(COVER_FILE), &bytes))
+        .is_ok()
 }
 
 /// Whether the file already carries an attached picture. A null output makes the map succeed only when there is a
@@ -280,19 +262,30 @@ fn has_picture(file: &Path) -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
+/// Puts the picture in the file. The audio is copied, not re-encoded, and [`rewrite`] keeps the original unless every
+/// packet of it arrived in the new file.
 fn embed_picture(audio: &Path, image: &Path) -> bool {
-    use std::process::Command;
-    let Some(extension) = extension(audio) else {
-        return false;
-    };
-    let temp = audio.with_file_name(format!(
-        ".{}.cover-tmp.{extension}",
-        audio
-            .file_stem()
-            .map_or("track", |stem| stem.to_str().unwrap_or("track"))
-    ));
-    let status = Command::new(super::ffmpeg::binary())
-        .args(["-v", "error", "-y", "-i"])
+    let embedded = super::rewrite::rewrite(audio, |work| {
+        let done = work.with_file_name(format!(
+            ".embed-{}",
+            work.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        let outcome = run_embed(work, image, &done).and_then(|()| std::fs::rename(&done, work));
+        if outcome.is_err() {
+            let _removed = std::fs::remove_file(&done);
+        }
+        outcome
+    });
+    if let Err(error) = &embedded {
+        tracing::warn!(path = %audio.display(), ?error, "the cover was not embedded");
+    }
+    embedded.is_ok()
+}
+
+fn run_embed(audio: &Path, image: &Path, done: &Path) -> std::io::Result<()> {
+    // `-xerror`: without it ffmpeg reports success after a read error and leaves a shorter song.
+    let status = std::process::Command::new(super::ffmpeg::binary())
+        .args(["-v", "error", "-nostdin", "-xerror", "-y", "-i"])
         .arg(audio)
         .arg("-i")
         .arg(image)
@@ -301,17 +294,13 @@ fn embed_picture(audio: &Path, image: &Path) -> bool {
         .args(["-disposition:v", "attached_pic"])
         .args(["-metadata:s:v", "title=Album cover"])
         .args(["-metadata:s:v", "comment=Cover (front)"])
-        .arg(&temp)
-        .status();
-    let Ok(status) = status else {
-        drop(std::fs::remove_file(&temp));
-        return false;
-    };
-    if !status.success() {
-        drop(std::fs::remove_file(&temp));
-        return false;
+        .arg(done)
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("ffmpeg refused the cover"))
     }
-    std::fs::rename(&temp, audio).is_ok()
 }
 
 fn is_jpeg(image: &Path) -> bool {
@@ -363,6 +352,67 @@ mod tests {
             })
             .count();
         assert_eq!(leftovers, 0, "the fetched scratch image is removed");
+    }
+
+    #[test]
+    fn hidden_files_are_neither_songs_nor_covers() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("track.opus"), b"audio").unwrap();
+        std::fs::write(dir.path().join("._cover.jpg"), b"finder data").unwrap();
+        let outcome = ensure_in_folder(dir.path(), Some(b"discogs art"), false);
+        assert_eq!(outcome.written, 1, "an opus folder gets a cover too");
+        assert_eq!(
+            std::fs::read(dir.path().join(COVER_FILE)).unwrap(),
+            b"discogs art"
+        );
+
+        let hidden = tempfile::tempdir().unwrap();
+        std::fs::write(hidden.path().join("._track.opus"), b"finder data").unwrap();
+        assert_eq!(
+            ensure_in_folder(hidden.path(), Some(b"discogs art"), false),
+            CoverOutcome::SKIPPED
+        );
+    }
+
+    #[test]
+    fn the_folders_own_cover_goes_before_its_other_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let make = |source: &str, name: &str| {
+            let made = std::process::Command::new(crate::library::ffmpeg::binary())
+                .args(["-v", "error", "-f", "lavfi", "-i", source, "-frames:v", "1"])
+                .arg(dir.path().join(name))
+                .status()
+                .unwrap();
+            assert!(made.success(), "{name}");
+        };
+        make("sine=duration=1", "track.flac");
+        make("color=c=red:s=64x64", "back.jpg");
+        make("color=c=blue:s=64x64", "cover.jpg");
+
+        let outcome = ensure_in_folder(dir.path(), None, false);
+
+        assert_eq!(outcome.embedded, 1);
+        assert_eq!(
+            crate::library::artwork::embedded_cover_bytes(&dir.path().join("track.flac")),
+            std::fs::read(dir.path().join(COVER_FILE)).ok()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_chosen_cover_that_cannot_be_used_is_not_swapped_for_another() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("track.aiff"), b"audio").unwrap();
+        std::fs::write(dir.path().join("peer.jpg"), b"peer art").unwrap();
+        let allow = |mode| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0o555);
+        let outcome = ensure_in_folder(dir.path(), Some(b"discogs art"), true);
+        allow(0o755);
+        assert_eq!((outcome.written, outcome.failed), (0, 1));
+        assert!(!dir.path().join(COVER_FILE).exists());
     }
 
     #[test]

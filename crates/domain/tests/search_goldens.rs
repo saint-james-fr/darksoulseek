@@ -435,6 +435,13 @@ fn library_stem_strips_every_position_notation() {
         ("A1 - Pure Love (2).mp3", spence, "pure love"),
         ("1-03 Trinidad Rock (2).flac", sean, "trinidad rock"),
         ("A1.flac", spence, "a1"),
+        // A number the title owns is not a copy counter.
+        ("Etude 1.flac", gil, "etude 1"),
+        ("B1 Free Jazz (Part 2).flac", gil, "free jazz part 2"),
+        ("Etude 2 (2).flac", gil, "etude 2"),
+        ("Pacific 707.flac", gil, "pacific 707"),
+        ("Summer (1999).flac", gil, "summer 1999"),
+        ("Album\\Etude (2).flac", gil, "etude"),
     ] {
         assert_eq!(library_stem(path, artist), expected, "{path}");
     }

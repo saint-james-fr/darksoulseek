@@ -32,9 +32,10 @@ pub fn loose_track_key(path: &str, artist: Option<&str>) -> String {
 
 /// The library name of a file, for recognizing one already on disk for the same track. Every position notation
 /// goes: digital ("1 Pure Love", "01 - Pure Love"), vinyl ("A1 - Pure Love"), disc and track ("1-03 Trinidad
-/// Rock"); then trailing counters a copy leaves ("Pure Love (2)").
+/// Rock"); then the one counter a copy leaves ("Pure Love (2)"). Any other number belongs to the title: "Etude 1"
+/// and "Etude 2", or "Part 1" and "Part 2", are two tracks.
 pub fn library_stem(path: &str, artist: Option<&str>) -> String {
-    let key = track_key(path, artist);
+    let key = track_key(&without_copy_counter(path), artist);
     let without_digits = strip_short_number_word(&key).unwrap_or(&key);
     let without_position = strip_side_track(without_digits);
     let stem = if without_position.is_empty() {
@@ -42,7 +43,30 @@ pub fn library_stem(path: &str, artist: Option<&str>) -> String {
     } else {
         without_position
     };
-    without_trailing_counters(stem)
+    normalize_for_match(stem)
+}
+
+/// "Title (2).flac" as "Title.flac": the counter this app and the Finder add when a name is taken. One counter only,
+/// of one or two digits, so a year or a title's own second number stays.
+fn without_copy_counter(path: &str) -> String {
+    let (stem, extension) = match path.rsplit_once('.') {
+        Some((stem, extension)) if !extension.contains(['/', '\\']) => (stem, Some(extension)),
+        _ => (path, None),
+    };
+    let title = stem
+        .trim_end()
+        .strip_suffix(')')
+        .and_then(|inner| inner.rsplit_once(" ("))
+        .filter(|(title, counter)| {
+            !base_name(title).trim().is_empty()
+                && (1..=2).contains(&counter.len())
+                && counter.bytes().all(|b| b.is_ascii_digit())
+        })
+        .map_or(stem, |(title, _)| title);
+    match extension {
+        Some(extension) => format!("{title}.{extension}"),
+        None => title.to_owned(),
+    }
 }
 
 /// Whether a file is the same recording: a long shared run of the title, and the length within five seconds.
@@ -258,23 +282,6 @@ fn strip_side_track(key: &str) -> &str {
         return key;
     }
     key[1 + digits..].trim_start()
-}
-
-/// Trailing number words come off one at a time, unless nothing would be left.
-fn without_trailing_counters(stem: &str) -> String {
-    let mut current = normalize_for_match(stem);
-    loop {
-        let next = match current.rsplit_once(' ') {
-            Some((head, last)) if last.bytes().all(|b| b.is_ascii_digit()) => {
-                head.trim().to_owned()
-            }
-            _ => return current,
-        };
-        if next.is_empty() || next == current {
-            return current;
-        }
-        current = next;
-    }
 }
 
 /// A Discogs title's keys: without a trailing reissue note first ("Shine On (Remastered)" finds "Shine On"),

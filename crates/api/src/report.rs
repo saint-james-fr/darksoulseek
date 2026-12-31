@@ -267,19 +267,33 @@ pub async fn save_report_copy<D, S, C>(
         });
     }
     let destination = PathBuf::from(destination);
-    if let Some(parent) = destination.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|error| CommandError::Internal {
-                message: format!("creating {}: {error}", parent.display()),
-            })?;
-    }
+    may_save_report_at(&destination, extension)?;
     tokio::fs::copy(&source, &destination)
         .await
         .map_err(|error| CommandError::Internal {
             message: format!("copying to {}: {error}", destination.display()),
         })?;
     Ok(destination.to_string_lossy().into_owned())
+}
+
+/// Whether a copy of a report may be written at `destination`. The path comes from a client, so it may only name a new
+/// report file in a folder that exists, or another report: never a song, a setting or anything else that is there.
+fn may_save_report_at(destination: &Path, extension: &str) -> Result<(), CommandError> {
+    let refuse = |message: String| Err(CommandError::Invalid { message });
+    if !destination.is_absolute() || !destination.parent().is_some_and(Path::is_dir) {
+        return refuse("choose a folder that exists".into());
+    }
+    if destination.extension().and_then(|found| found.to_str()) != Some(extension) {
+        return refuse(format!("the file name must end with .{extension}"));
+    }
+    let taken = std::fs::symlink_metadata(destination).is_ok();
+    if taken && report_id(destination, extension).is_none() {
+        return refuse(format!(
+            "{} already exists and is not a report; choose another name",
+            destination.display()
+        ));
+    }
+    Ok(())
 }
 
 /// Reads a report file the UI can open in the browser (session-gated over HTTP).
@@ -332,5 +346,21 @@ mod tests {
             maintenance_json_basename("maintenance-evil.json"),
             Err(CommandError::Invalid { .. })
         ));
+    }
+
+    #[test]
+    fn a_report_is_never_saved_over_something_else() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        for name in ["settings.json", "maintenance-17.json"] {
+            std::fs::File::create(dir.path().join(name)).expect("a file");
+        }
+        let may = |name: &str| may_save_report_at(&dir.path().join(name), "json").is_ok();
+
+        assert!(may("new.json"), "a new name");
+        assert!(may("maintenance-17.json"), "an older copy of a report");
+        assert!(!may("settings.json"), "a file that is not a report");
+        assert!(!may("new.flac") && !may("new"), "another kind of file");
+        assert!(!may("missing/new.json"), "a folder that is not there");
+        assert!(may_save_report_at(Path::new("new.json"), "json").is_err());
     }
 }
