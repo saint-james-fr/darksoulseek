@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MaintenanceDiscogsPick from "./MaintenanceDiscogsPick.vue";
 import { inShell } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
@@ -11,8 +12,8 @@ import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import type { Density } from "@/shared/ui/density";
+import UiSidePane from "@/shared/ui/UiSidePane.vue";
 
-import MaintenanceDiscogsPick from "./MaintenanceDiscogsPick.vue";
 import MaintenanceRowDone from "./MaintenanceRowDone.vue";
 
 import {
@@ -22,7 +23,6 @@ import {
   retagPlanLine,
 } from "./maintenance-display";
 import { libraryAudioUrl } from "./library-audio-url";
-import MaintenanceInspectorPane from "./MaintenanceInspectorPane.vue";
 import type { MaintenanceLane } from "./maintenance-lanes";
 import type { MaintenancePageContext } from "./use-maintenance-page";
 
@@ -655,7 +655,7 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
     </p>
   </template>
 
-  <MaintenanceInspectorPane
+  <UiSidePane
     :open="page.dupeInspector.value !== null"
     :title="page.dupeInspector.value?.title ?? 'Duplicate copies'"
     subtitle="Choose one keeper, then drop every other copy in one step."
@@ -700,9 +700,9 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         Drop other copies
       </UiButton>
     </template>
-  </MaintenanceInspectorPane>
+  </UiSidePane>
 
-  <MaintenanceInspectorPane
+  <UiSidePane
     :open="page.extraInspector.value !== null"
     title="Extra files in folder"
     subtitle="Select untracked files to remove. Link to catalog when the file belongs on a missing track."
@@ -739,9 +739,9 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         Delete selected
       </UiButton>
     </template>
-  </MaintenanceInspectorPane>
+  </UiSidePane>
 
-  <MaintenanceInspectorPane
+  <UiSidePane
     :open="page.orphanInspector.value !== null"
     title="Map orphan folder"
     subtitle="Search Discogs, pick where the release lives, then file the audio already in this folder."
@@ -793,7 +793,7 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         Adopt folder
       </UiButton>
     </template>
-  </MaintenanceInspectorPane>
+  </UiSidePane>
 </template>
 
 <style scoped>

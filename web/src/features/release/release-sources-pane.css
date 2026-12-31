@@ -1,99 +1,6 @@
-.pane-layer {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-overlay);
-  display: flex;
-  justify-content: flex-end;
-  pointer-events: auto;
-}
-
-.scrim {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background-color: var(--color-scrim);
-  cursor: default;
-}
-
-.pane {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  width: min(44rem, 100vw);
-  max-width: 100%;
-  block-size: 100%;
-  padding: var(--space-xl);
-  gap: var(--space-md);
-  border-inline-start: var(--border-hairline) solid var(--color-hairline);
-  background-color: var(--color-panel);
-  box-shadow: var(--shadow-overlay);
-}
-
-/* The panel takes focus when it opens so Escape and Tab start here; it isn't a control, so no ring. */
-.pane:focus {
-  outline: none;
-}
-
-.sources-pane-enter-active .scrim,
-.sources-pane-leave-active .scrim {
-  transition: opacity var(--duration-fast) var(--ease-out);
-}
-
-.sources-pane-enter-active .pane,
-.sources-pane-leave-active .pane {
-  transition: transform var(--duration-fast) var(--ease-out);
-}
-
-.sources-pane-enter-from .scrim,
-.sources-pane-leave-to .scrim {
-  opacity: 0;
-}
-
-.sources-pane-enter-from .pane,
-.sources-pane-leave-to .pane {
-  transform: translateX(100%);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sources-pane-enter-active .scrim,
-  .sources-pane-leave-active .scrim,
-  .sources-pane-enter-active .pane,
-  .sources-pane-leave-active .pane {
-    transition-duration: var(--duration-press);
-  }
-}
-
-.pane-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-}
-
-/* The close glyph, not its larger hit area, lines up with the content below. */
-.pane-head > :last-child {
-  margin-inline-end: calc((var(--size-icon-lg) - var(--size-control-md)) / 2);
-}
-
-@media (width < 56.25rem) {
-  .pane-head > :last-child {
-    margin-inline-end: calc((var(--size-icon-lg) - var(--size-tap)) / 2);
-  }
-}
-
-.summary {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-body);
-}
-
 .footer-line {
   margin: 0;
+  margin-inline-end: auto;
   color: var(--color-fg-3);
   font-size: var(--font-size-callout);
 }
@@ -456,54 +363,14 @@
   white-space: nowrap;
 }
 
-.pane-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding-block-start: var(--space-md);
-  border-block-start: var(--border-hairline) solid var(--color-hairline);
-}
-
 .foot-actions {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
 }
 
-/* Phone widths: the side pane becomes a bottom sheet — full width, rounded top, same scrim and drawer motion as the
-   navigation drawer. Its foot stays above the safe area, and the file rows drop their widest metadata columns. */
+/* Phone widths: the pane is a bottom sheet, so the file rows drop their widest metadata columns. */
 @media (width < 56.25rem) {
-  .pane-layer {
-    align-items: flex-end;
-  }
-
-  .pane {
-    inline-size: 100%;
-    max-inline-size: none;
-    block-size: min(86dvh, 100%);
-    padding: var(--space-md) var(--space-md) calc(var(--space-md) + env(safe-area-inset-bottom));
-    border-inline-start: 0;
-    border-block-start: var(--border-hairline) solid var(--color-line);
-    border-start-start-radius: var(--radius-lg);
-    border-start-end-radius: var(--radius-lg);
-    box-shadow: var(--shadow-lg);
-  }
-
-  .sources-pane-enter-active .pane,
-  .sources-pane-leave-active .pane {
-    transition: transform var(--duration-normal) var(--ease-drawer);
-  }
-
-  .sources-pane-enter-from .pane,
-  .sources-pane-leave-to .pane {
-    transform: translateY(100%);
-  }
-
-  .pane-foot {
-    padding-block-end: var(--space-xs);
-  }
-
   /* The matrix keeps its 28px columns; the dot fills the column and is a finger tall. */
   .cell {
     inline-size: 1.75rem;
