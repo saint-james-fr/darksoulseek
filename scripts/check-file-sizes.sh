@@ -4,8 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 status=0
+seen=0
 while IFS= read -r file; do
   [[ -f "$file" ]] || continue
+  seen=$((seen + 1))
   lines="$(wc -l <"$file" | tr -d ' ')"
   if ((lines > 1000)); then
     echo "over 1000 lines ($lines): $file"
@@ -17,4 +19,8 @@ done < <(git ls-files --cached --others --exclude-standard -- \
   'crates/*.rs' 'src-tauri/*.rs' 'web/src/*.ts' 'web/src/*.vue' \
   ':!web/src/shared/ipc/bindings.ts')
 
+if ((seen == 0)); then
+  echo "no source file found: the paths above are stale"
+  exit 1
+fi
 exit "$status"

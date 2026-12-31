@@ -1,8 +1,7 @@
 /**
  * The daemon's account, from the browser's side: the desktop window never sees it.
  *
- * There is one account and one password. The first run creates it (sign up); after that the page only signs in. The
- * cookie the daemon sets is HttpOnly, so this module never reads it: it asks the daemon instead, with a command the
+ * There is one account and one password, made on the server; this page only signs in. The cookie the daemon sets is HttpOnly, so this module never reads it: it asks the daemon instead, with a command the
  * login gates.
  */
 import { commands } from "@/shared/ipc";
@@ -12,7 +11,7 @@ import { inShell } from "@/shared/ipc/transport";
 export const inBrowser = (): boolean => !inShell();
 
 /** What the login page needs to know before it draws a form. */
-export type AuthStatus = { configured: boolean; username: string | null; defaultAccount: boolean };
+export type AuthStatus = { username: string | null; defaultAccount: boolean };
 
 export const authStatus = async (): Promise<AuthStatus> => {
   const response = await fetch("/auth/status");
@@ -63,27 +62,6 @@ export const signIn = async (username: string, password: string): Promise<SignIn
   }
   if (response.status === 401) {
     return "wrong";
-  }
-  throw await failure(response);
-};
-
-/** What creating the first account did. `taken` means a browser raced us: sign in instead. */
-type Register = "ok" | "taken" | "invalid";
-
-export const register = async (username: string, password: string): Promise<Register> => {
-  const response = await fetch("/register", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ username, password }),
-  });
-  if (response.ok) {
-    return "ok";
-  }
-  if (response.status === 409) {
-    return "taken";
-  }
-  if (response.status === 400) {
-    return "invalid";
   }
   throw await failure(response);
 };

@@ -22,9 +22,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
 use dss_core::clock::{Clock, SystemClock};
-use dss_core::store::{Readers, Writer, open};
+use dss_core::store::Readers;
 use dss_core::{App, Executor, Notice as CoreNotice};
-use dss_runtime::{LOG_FILE, Paths};
+use dss_runtime::Paths;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Manager, RunEvent};
 use tauri_specta::Event as _;
@@ -74,7 +74,7 @@ pub fn run() -> anyhow::Result<()> {
             let data_dir = prepare_data_dir(tauri_app.handle())?;
             init_tracing(&data_dir);
             ipc.mount_events(tauri_app);
-            mode::install_ffmpeg(tauri_app.handle());
+            install_ffmpeg(tauri_app.handle());
             start(tauri_app.handle(), data_dir.clone())?;
             #[cfg(not(feature = "scratch"))]
             menu::install(tauri_app.handle())?;
@@ -111,22 +111,43 @@ fn prepare_data_dir(handle: &AppHandle) -> anyhow::Result<PathBuf> {
         .with_context(|| format!("resolving {}", data_dir.display()))
 }
 
-/// Logs to stdout and to `<data dir>/darksoulseek.log`. A log file that cannot be opened is not fatal: the app runs
-/// with stdout only, and the diagnostics bundle says the file is missing.
+/// Points the library's `FFmpeg` calls at the executable this build carries. A dev build or a missing resource
+/// leaves the `PATH` lookup in place, so a developer's own ffmpeg still works.
+fn install_ffmpeg(handle: &AppHandle) {
+    let name = if cfg!(windows) {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
+    let path = if cfg!(debug_assertions) {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../dist/ffmpeg")
+            .join(name)
+    } else {
+        handle
+            .path()
+            .resource_dir()
+            .unwrap_or_default()
+            .join("ffmpeg")
+            .join(name)
+    };
+    if path.is_file() {
+        info!(path = %path.display(), "using the bundled ffmpeg");
+        dss_core::library::set_bundled_ffmpeg(path);
+    } else {
+        warn!(path = %path.display(), "no bundled ffmpeg; falling back to PATH");
+    }
+}
+
+/// Logs to a rotated file in the data dir. One that cannot be opened is not fatal: the app then logs to stdout, and
+/// the diagnostics bundle says the file is missing.
 fn init_tracing(data_dir: &Path) {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    match std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(data_dir.join(LOG_FILE))
-    {
-        Ok(file) => {
-            let file = Mutex::new(file);
-            tracing_subscriber::fmt()
-                .with_env_filter(filter)
-                .with_writer(file)
-                .init();
-        }
+    match dss_runtime::log_file::open(data_dir) {
+        Ok(file) => tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_writer(Mutex::new(file))
+            .init(),
         Err(_) => tracing_subscriber::fmt().with_env_filter(filter).init(),
     }
 }
@@ -147,7 +168,11 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
     let db_path = paths.db();
     info!(db = %db_path.display(), "opening store");
 
-    let (writer, _thread) = Writer::spawn(open(&db_path)?).context("starting the store writer")?;
+    let (writer, backup) =
+        dss_runtime::backup::open_store(&db_path).context("opening the store")?;
+    if let Some(folder) = backup {
+        info!(folder = %folder.display(), "backed the store up before migrating");
+    }
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let app = App::new(writer, Arc::clone(&clock), mode::secrets(&data_dir))
         .with_readers(Readers::new(&db_path));
@@ -209,9 +234,14 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
             Arc::clone(&engine),
             cancel.clone(),
         )),
-        Box::pin(dss_runtime::run_auto(app, cancel.clone())),
+        Box::pin(dss_runtime::run_auto(app, cancel)),
     ];
-    let supervisor = tauri::async_runtime::spawn(dss_runtime::supervise(tasks));
+    // Nothing restarts a desktop app that quits, so a dead task is logged and the rest keeps running.
+    let supervisor = tauri::async_runtime::spawn(dss_runtime::supervise(
+        tasks,
+        lifecycle.cancel.clone(),
+        CancellationToken::new(),
+    ));
     *lifecycle
         .tasks
         .lock()

@@ -108,7 +108,7 @@ compile error claims a field or an enum variant that plainly exists in source, t
 | A bug report about real data | a curated offer under `crates/core/tests/fixtures/corpus/offers/`, or a new axis in `crates/core/tests/corpus_download.rs`; run `scripts/check-corpus.sh` |
 | A new refusal reason or download state | one generated case that produces it, and its entry in the corpus manifest |
 | A new setting | the typed `Settings` struct |
-| A schema change | a new `crates/core/src/store/migrations/NNNN_*.sql` (never edit a shipped one), then accept the schema snapshot with `INSTA_UPDATE=always just test schema` and review `store/snapshots/` |
+| A schema change | a new `crates/core/src/store/migrations/NNNN_*.sql` (never edit a shipped one) and its hash in `SHIPPED`, then accept the schema snapshot with `INSTA_UPDATE=always just test schema` and review `store/snapshots/` |
 | A new enum column | a `text_column!` in `core::release::columns` + the matching `CHECK` list |
 
 ## Conventions
@@ -123,7 +123,7 @@ compile error claims a field or an enum variant that plainly exists in source, t
 ## Do not
 
 - Do not touch the live app: `~/Library/Application Support/darksoulseek`, `data/app.db` if you pointed dev at it, port 3847, the user's slskd.
-- Do not send secrets (slskd API key, Discogs token, Soulseek password) to a client; they live in the OS keychain (release desktop) or `<data>/secrets.json` at 0600 (daemon and debug builds).
+- Do not send secrets (slskd API key, Discogs token, Soulseek password) to a client; they live in `<data>/secrets.json` at 0600, on the desktop and the daemon.
 - The desktop binds nothing beyond 127.0.0.1. The **daemon** serves the browser build on loopback (`just dev-web`); see `deploy/README.md` for server posture. Non-loopback daemon bind is refused unless `--insecure` names the risk.
 - Do not commit `.env`, `data/`, or CSV files.
 - **Do not start a real slskd or talk to Soulseek unless the user has said it is allowed.** `just check` never does:

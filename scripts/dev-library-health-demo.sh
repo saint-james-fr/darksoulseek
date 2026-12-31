@@ -94,7 +94,7 @@ if [[ -n "$slskd_free" ]]; then
         -v "$data/slskd:/app" \
         -v "$downloads:/downloads" \
         -v "$incomplete:/incomplete" \
-        slskd/slskd:latest >/dev/null || true
+        "slskd/slskd:$(sed -n 's/^version="\(.*\)"$/\1/p' "$repo/scripts/fetch-slskd.sh")" >/dev/null || true
 else
     say "slskd ports busy; skipping the engine (fine for library health)"
 fi

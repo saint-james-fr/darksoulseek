@@ -53,6 +53,15 @@ impl LegacyDb {
         Self { _dir: dir, path }
     }
 
+    /// The old app's `.env`, with the account it gave its slskd.
+    pub fn with_account(&self) {
+        std::fs::write(
+            self.path().with_file_name(".env"),
+            "SLSKD_SLSK_USERNAME=digger\nSLSKD_SLSK_PASSWORD=from_the_old_app\n",
+        )
+        .expect("the old .env");
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -141,7 +150,7 @@ pub fn insert_library_file(conn: &Connection, discogs: i64, path: &str) {
 /// A store with an import already in it, plus the reads the tests assert through.
 pub struct ImportHarness {
     runtime: tokio::runtime::Runtime,
-    app: App,
+    pub app: App,
     /// The same keychain stand-in the app holds, so a test can read what the import wrote.
     secret_store: Arc<MemorySecrets>,
 }
@@ -191,12 +200,11 @@ impl ImportHarness {
             .expect("the import succeeded")
     }
 
-    /// Only the account half, for the tests that are about what it adopts.
-    pub fn import_account(&mut self, legacy: &LegacyDb) {
-        let path = legacy.path().to_path_buf();
+    /// What Settings > Soulseek does.
+    pub fn save_account(&mut self, username: &str, password: &str) {
         self.runtime
-            .block_on(self.app.adopt_legacy_account(&path))
-            .expect("the account was adopted");
+            .block_on(self.app.save_soulseek_account(username, password, false))
+            .expect("the account was saved");
     }
 
     /// Every release, through the list the Library page uses.

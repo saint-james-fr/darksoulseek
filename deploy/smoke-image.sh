@@ -16,13 +16,12 @@ password="smoke-password-not-a-real-one"
 account="admin"
 cookie="$(mktemp)"
 events="$(mktemp)"
-trap 'rm -f "$cookie" "$events"' EXIT
 
 cleanup() {
     docker rm -f "$container" >/dev/null 2>&1 || true
     docker volume rm "$volume" >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
+trap 'cleanup; rm -f "$cookie" "$events" "$events.head"' EXIT
 
 say() { printf '  %s\n' "$*"; }
 
@@ -66,9 +65,16 @@ say "the login works"
     -d "{\"username\":\"$account\",\"password\":\"$password\"}" "http://127.0.0.1:$port/login")" == "204" ]]
 [[ "$(curl -s -b "$cookie" -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/api/get_settings")" == "200" ]]
 
-say "the notice stream opens with invalidate_all"
-curl -sN -b "$cookie" --max-time 2 "http://127.0.0.1:$port/events" >"$events" || true
-grep -q 'invalidate_all' "$events"
+say "the notice stream carries a change"
+curl -sN -b "$cookie" --max-time 5 -D "$events.head" -o "$events" "http://127.0.0.1:$port/events" &
+stream=$!
+for _ in $(seq 1 20); do
+    grep -qi '^content-type: text/event-stream' "$events.head" 2>/dev/null && break
+    sleep 0.2
+done
+[[ "$(curl -s -b "$cookie" -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/api/disconnect_discogs")" == "200" ]]
+wait "$stream" || true # curl ends on its own time limit
+grep -q '"settings_changed"' "$events"
 
 say "restarting the container"
 docker restart "$container" >/dev/null

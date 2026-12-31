@@ -19,3 +19,5 @@ Maintenance scans can take minutes on a large library and write `maintenance-*.j
 - Reports are the source of truth for viewing; scan is explicit refresh.
 - Daemon and desktop share the same command surface.
 - Older reports remain on disk; UI defaults to latest, not a picker (YAGNI).
+- Dropping a duplicate copy unfiles its tracks through `release::handle`, then deletes the file itself rather than through
+  a job: the user is waiting for the answer. A crash in between leaves an untracked file, which the next scan lists.

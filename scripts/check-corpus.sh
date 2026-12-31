@@ -14,5 +14,5 @@ cargo nextest run -p dss-core \
   --test corpus_engine \
   --test corpus_settings \
   --test corpus_coverage \
-  --no-tests=pass --status-level fail --final-status-level fail \
+  --no-tests=fail --status-level fail --final-status-level fail \
   --failure-output final --hide-progress-bar

@@ -7,9 +7,8 @@ use std::path::{Path, PathBuf};
 
 use crate::Posture;
 
-/// The log file the diagnostics bundle reads. The daemon rotates it daily (`darksoulseek.<date>.log`); the desktop
-/// writes the plain name.
-pub const LOG_FILE: &str = "darksoulseek.log";
+/// The name the desktop's log had before it was rotated, and the one reported when there is no log yet.
+const LOG_FILE: &str = "darksoulseek.log";
 
 /// The folder the old Node app kept its data in, beside this app's data directory.
 const LEGACY_FOLDER: &str = "darksoulseek";
@@ -52,13 +51,7 @@ impl Paths {
         }
     }
 
-    /// Which installation these paths belong to. The two never share a store, and some settings only make sense in
-    /// one of them (the daemon has no bundled engine and no legacy import).
-    #[must_use]
-    pub fn posture(&self) -> Posture {
-        self.posture
-    }
-
+    /// Whether this is the server installation: it has no bundled engine and no legacy import.
     #[must_use]
     pub fn is_daemon(&self) -> bool {
         self.posture == Posture::Daemon
@@ -80,7 +73,7 @@ impl Paths {
         self.data_dir.join(DB)
     }
 
-    /// The live log: the newest rotated file when the shell rotates (the daemon), the plain name otherwise.
+    /// The live log: the newest of the rotated files (see [`crate::log_file`]).
     #[must_use]
     pub fn log(&self) -> PathBuf {
         let newest = std::fs::read_dir(&self.data_dir)

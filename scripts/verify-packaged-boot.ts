@@ -13,7 +13,7 @@
  * Run: node scripts/verify-packaged-boot.ts <path-to-.app>
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -94,8 +94,11 @@ if (exitCode === null) {
   }
 }
 
-const logPath = join(dataDir, "darksoulseek.log");
-const log = existsSync(logPath) ? readFileSync(logPath, "utf8") : "";
+// The app names its log after the day: darksoulseek.<date>.log.
+const log = readdirSync(dataDir)
+  .filter((name) => /^darksoulseek.*\.log$/.test(name))
+  .map((name) => readFileSync(join(dataDir, name), "utf8"))
+  .join("\n");
 rmSync(dataDir, { recursive: true, force: true });
 
 if (!booted) {

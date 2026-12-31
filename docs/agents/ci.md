@@ -10,19 +10,26 @@ PRs run **Check** (parallel **gate** legs + **slskd contract**). Issues: [triage
 | **gate (web)** | `scripts/check-ci.sh web` | PR: `just check-changed` (web half); push **develop**: `just check` web half |
 | **slskd contract** | `DSS_ALLOW_NETWORK_TESTS=1 just test-contract` | same |
 
-**PRs** use `scripts/check.sh changed` with diff vs the PR base (`origin/$GITHUB_BASE_REF...HEAD`). **Corpus**, **workspace nextest**, and **machete** run only on **push to `develop`**; PR rust gate is fmt + clippy (+ IPC bindings when needed). Agents still run **`just check-changed`** locally (includes nextest).
+**PRs** use `scripts/check.sh changed` against the PR base (`origin/$GITHUB_BASE_REF...HEAD`), and fail when that diff
+cannot be read. Rust: fmt, `cargo check` of the whole workspace with its tests, clippy on the touched crates, route
+parity, IPC bindings when they can change. Web: types, lint, the site's rules, and the Vitest files that import what the
+PR changed. **Corpus**, **workspace nextest** and **machete** run only on the **push to `develop`**. Agents still run
+**`just check-changed`** locally, which includes nextest on the touched crates.
 
-Contract pulls Docker on every PR (parallel job). Nightly duplicate: `contract.yml` schedule.
+`scripts/check.sh sides` tells the workflow which leg has work, so there is one set of path rules.
+
+The contract pulls Docker on every PR (parallel job), and runs alone every Monday: slskd can change without a commit here.
 
 ## PR wall-clock (typical)
 
 | Diff | `gate (rust)` | `gate (web)` | `slskd contract` | Wall |
 |------|---------------|--------------|------------------|------|
-| Web only | ~15s (skips toolchain) | ~1–2 min | ~1.5 min | **~2 min** |
+| Web only | ~15s (skips toolchain) | ~1–2 min + the tests of what changed | ~1.5 min | **~2–3 min** |
 | Docs / scripts only | ~15s | ~15s | ~1.5 min | **~2 min** |
-| `dss-core` / API / IPC | ~5–12 min (clippy + bindings; **no nextest** on PR) | parallel | ~1.5 min | **~6–12 min** |
+| Any Rust | ~5–12 min plus Tauri's system packages (**no nextest** on PR) | parallel | ~1.5 min | **~6–14 min** |
 
-Same pattern as **corpus**: PR proves compile + lint + contract; **push to `develop`** runs workspace nextest + corpus (~35 min rust leg). Online precedent: [Zed selective `rdeps()`](https://github.com/zed-industries/zed/blob/main/.github/workflows/run_tests.yml), [nextest archive + partition](https://nexte.st/docs/ci-features/partitioning/) if we need faster full-suite wall-clock later.
+Same pattern as **corpus**: a PR proves compile + lint + contract; the **push to `develop`** runs workspace nextest +
+corpus (~35 min rust leg). Online precedent: [Zed selective `rdeps()`](https://github.com/zed-industries/zed/blob/main/.github/workflows/run_tests.yml), [nextest archive + partition](https://nexte.st/docs/ci-features/partitioning/) if we need faster full-suite wall-clock later.
 
 ## Agent habits
 
@@ -37,12 +44,12 @@ on `develop`** (rehearsal). Every job builds the same commit SHA that **prepare*
 
 | Job | Runs |
 |-----|------|
-| **prepare** | Resolves tag/version/SHA; refuses a tag that disagrees with `VERSION`. |
+| **prepare** | Resolves tag/version/SHA; refuses a tag that disagrees with `VERSION`, and a publish from any commit but the tagged one. |
 | **verify release gate** | `just verify-release` (full check, corpus, release benches, slskd contract, release symbols, advisories). |
 | **desktop** | macOS arm64 and x64 (both on `macos-15-intel`), Windows x64 (`windows-2022`). Stages the sidecar and FFmpeg, verifies the bundled ffmpeg (thumbnail, remux, attached cover), builds DMG / NSIS + MSI, runs the packaged boot smoke on macOS x64 and the real `slskd.exe` sidecar test on Windows. The two Mac jobs also build the Mac daemons. |
 | **smoke (macOS arm64)** | Installs the arm64 DMG on an Apple silicon runner, checks its ffmpeg and boots the app. A failure blocks the release; no runner available does not. Skipped when the arm64 app was built on Apple silicon: the desktop job already started it. |
 | **daemon** | `darksoulseekd` release builds for Linux x64 and Windows x64, as `.tar.gz`. |
-| **server image** | Builds `deploy/Dockerfile` for linux/amd64; pushes `ghcr.io/<owner>/darksoulseek:<version>` and `:latest` when publishing. |
+| **server image** | Builds `deploy/Dockerfile` for linux/amd64, runs the smoke on it; pushes `ghcr.io/<owner>/darksoulseek:<version>` and `:latest` when publishing. |
 | **publish** | Waits for the smoke (`scripts/await-arm64-smoke.sh`), collects artifacts, writes `SHA256SUMS.txt`, creates/updates the GitHub Release with `.github/release-notes/<tag>.md`. |
 
 Keep a release fast and dependable:
@@ -87,7 +94,7 @@ directory. Local rehearsal: `gh workflow run release.yml --ref develop -f publis
 
 Triggers on `workflow_run` after **Check** completes on `develop`, and only when that run was a **push** and
 **succeeded** (i.e. a merged PR that passed the post-merge gate). Builds `deploy/Dockerfile` for linux/amd64 with
-the Actions build cache and pushes `ghcr.io/<owner>/darksoulseek:develop` plus `:develop-<sha>`; releases remain
+the Actions build cache, runs `deploy/smoke-image.sh` on it, and pushes `ghcr.io/<owner>/darksoulseek:develop` plus `:develop-<sha>`; releases remain
 the only writers of version tags and `:latest`.
 
 A host wired with `just deploy-server-update` runs a two-minute systemd timer that pulls whatever tag `SOULSEEK_IMAGE`
@@ -96,11 +103,8 @@ arrive there automatically.
 
 ## Branch protection
 
-Private repo on a **free personal** account cannot use protected branches until **GitHub Pro**, **public** visibility, or an **org** plan — see [branch-protection.md](branch-protection.md). When available, require **both** `gate (rust)` and `gate (web)` plus **slskd contract**.
-
-## Branch protection
-
-Private repo on a **free personal** account cannot use protected branches until **GitHub Pro**, **public** visibility, or an **org** plan — see [branch-protection.md](branch-protection.md). Until then, rely on PR discipline and green **gate** + **slskd contract**.
+The repo is public, so rulesets are available: `main` has one, which admins bypass on release day. The checks to require
+are **gate (rust)**, **gate (web)** and **slskd contract**. See [branch-protection.md](branch-protection.md).
 
 ## Not on every PR
 
@@ -110,7 +114,7 @@ Private repo on a **free personal** account cannot use protected branches until 
 | Workspace **nextest** | Push to **develop** (`gate (rust)` job) |
 | Full workspace `just check` | Push to **develop** |
 | Release perf benches | `just verify-release` |
-| `smoke-image` | deploy / manual |
+| `smoke-image` | before an image is pushed (develop and release), and by hand |
 | macOS Tauri bundle | release day |
 
 Setup: `scripts/ci-setup.sh`, `rust-toolchain.toml`, `.nvmrc`, `web/yarn.lock`. `cargo-machete` 0.9.1 is cached in Actions.

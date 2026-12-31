@@ -40,21 +40,29 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
+      - name: build
+        run: |
+          docker buildx build --platform linux/amd64 \
+            --cache-from type=gha \
+            --cache-to type=gha,mode=max \
+            -f deploy/Dockerfile \
+            -t "$IMAGE:develop" \
+            --load .
+
+      - name: smoke the image
+        run: IMAGE="$IMAGE:develop" deploy/smoke-image.sh
+
       - name: log in to ghcr
         env:
           GHCR_TOKEN: ${{ github.token }}
           GHCR_ACTOR: ${{ github.actor }}
         run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
 
-      - name: build and push :develop
+      - name: push :develop and the commit's tag
         env:
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          docker buildx build --platform linux/amd64 \
-            --cache-from type=gha \
-            --cache-to type=gha,mode=max \
-            -f deploy/Dockerfile \
-            -t "$IMAGE:develop" \
-            -t "$IMAGE:develop-${SHA:0:12}" \
-            --push .
+          docker tag "$IMAGE:develop" "$IMAGE:develop-${SHA:0:12}"
+          docker push "$IMAGE:develop-${SHA:0:12}"
+          docker push "$IMAGE:develop"

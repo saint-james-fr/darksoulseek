@@ -2,6 +2,7 @@
 
 use std::future::IntoFuture as _;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -9,17 +10,16 @@ use dss_core::clock::{Clock, SystemClock};
 use dss_core::collection::HttpDiscogs;
 use dss_core::engine::{EngineSlskd, Host, HttpConnect, run_engine};
 use dss_core::secrets::SecretStore;
-use dss_core::store::{Readers, Writer, open};
+use dss_core::store::Readers;
 use dss_core::{App, Executor};
 use dss_runtime::secrets::FileSecrets;
-use dss_runtime::{Paths, Posture};
+use dss_runtime::{Paths, Posture, backup};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 
 use crate::args;
 use crate::auth::Auth;
-use crate::backup;
 use crate::events::{self, BroadcastSink};
 use crate::http::{self, Ctx, DaemonApi};
 use crate::port::CheckedPort;
@@ -33,6 +33,8 @@ pub(crate) fn run(config: args::Serve) -> anyhow::Result<()> {
 }
 
 async fn serve(config: args::Serve) -> anyhow::Result<()> {
+    // Before anything is written: a refused address must not migrate the store on its way out.
+    check_bind(config.bind, config.insecure).map_err(|reason| anyhow::anyhow!(reason))?;
     // Held until the process exits: the folder belongs to this daemon while it runs, and to nobody after.
     let _owner = dss_runtime::posture::claim(&config.data_dir, Posture::Daemon)
         .context("claiming the data folder")?;
@@ -47,13 +49,11 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         }
     }
     let paths = Paths::daemon(&config.data_dir);
-    if let Some(folder) = backup::before_migration(&paths.db(), &paths.data_dir().join("backups"))
-        .context("backing up before migrating")?
-    {
+    let (writer, backup) = backup::open_store(&paths.db()).context("opening the store")?;
+    if let Some(folder) = backup {
         info!(folder = %folder.display(), "backed the store up before migrating");
     }
-    let (writer, _thread) = Writer::spawn(open(&paths.db()).context("opening the store")?)
-        .context("starting the store writer")?;
+    let store = writer.clone();
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let secrets: Arc<dyn SecretStore> = Arc::new(FileSecrets::new(paths.data_dir()));
     let app = App::new(writer, Arc::clone(&clock), secrets).with_readers(Readers::new(&paths.db()));
@@ -66,21 +66,7 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         Arc::clone(&engine),
     ));
 
-    let auth = Auth::new(paths.data_dir());
-    if config.bootstrap_admin
-        && auth
-            .bootstrap_admin()
-            .context("creating the first sign-in account")?
-    {
-        info!(
-            "created the default admin account; the browser forces a credential change before the app loads"
-        );
-    }
-    anyhow::ensure!(
-        auth.is_configured(),
-        "no account yet: start with --bootstrap-admin for the first sign-in, or run `darksoulseekd passwd --data-dir {}`",
-        paths.data_dir().display()
-    );
+    let auth = account(paths.data_dir(), config.bootstrap_admin)?;
     let api = DaemonApi {
         app: app.clone(),
         paths: paths.clone(),
@@ -90,15 +76,18 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         port: Arc::new(CheckedPort::new()),
     };
     let notices = events::channel();
-    let router = http::router(Ctx::new(
+    let ctx = Ctx::new(
         api,
         Arc::new(auth),
         notices.clone(),
         config.assets.clone(),
         config.trusted_proxies.clone(),
-    ));
+    );
+    let commands = ctx.commands.clone();
+    let router = http::router(ctx);
 
     let cancel = CancellationToken::new();
+    let died = CancellationToken::new();
     // The daemon never spawns a sidecar: the engine is the box's own slskd, chosen in Settings. External mode
     // ignores the host, and the supervisor still watches the engine it names.
     let host = Host {
@@ -132,16 +121,16 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
             Arc::clone(&engine),
             cancel.clone(),
         )),
-        Box::pin(dss_runtime::run_auto(app, cancel.clone())),
+        Box::pin(dss_runtime::run_auto(app.clone(), cancel.clone())),
     ];
-    let supervisor = tokio::spawn(dss_runtime::supervise(tasks));
+    let supervisor = tokio::spawn(dss_runtime::supervise(tasks, cancel.clone(), died.clone()));
 
-    check_bind(config.bind, config.insecure).map_err(|reason| anyhow::anyhow!(reason))?;
     let listener = TcpListener::bind(config.bind)
         .await
         .with_context(|| format!("binding {}", config.bind))?;
-    write_state(&paths, config.bind)?;
-    info!(bind = %config.bind, "serving");
+    let bind = listener.local_addr().context("reading the bound address")?;
+    write_state(&paths, bind)?;
+    info!(%bind, "serving");
 
     // Peer addresses are needed so a forwarded scheme is believed only from the networks asked for.
     let server = axum::serve(
@@ -161,24 +150,55 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
             result.context("serving")?;
         }
         () = shutdown_signal() => info!("signal received, stopping"),
+        () = died.cancelled() => error!("a background task stopped by itself; stopping with it"),
     }
     cancel.cancel();
+    // A library pass stops at its next file, then writes its records like one the user stopped.
+    app.cancel_cleanup();
+    commands.close();
     // A browser holding the SSE stream never closes it by itself, and axum's graceful shutdown waits for every open
     // connection: without a bound, a restart with a tab open would hang forever. Close what is there, then stop.
-    if !served {
-        if let Ok(result) = tokio::time::timeout(SHUTDOWN_GRACE, &mut server).await {
-            result.context("serving")?;
-        } else {
-            warn!("stopping with connections still open");
+    let stopped = tokio::time::timeout(SHUTDOWN_GRACE, async {
+        let connections = async { if served { Ok(()) } else { server.await } };
+        tokio::join!(connections, supervisor, commands.wait())
+    })
+    .await;
+    match stopped {
+        Ok((connections, supervisor, ())) => {
+            connections.context("serving")?;
+            supervisor.context("stopping the background tasks")?;
         }
+        Err(_elapsed) => warn!("stopping with connections or tasks still open"),
     }
-    if tokio::time::timeout(SHUTDOWN_GRACE, supervisor)
-        .await
-        .is_err()
-    {
-        warn!("a background task did not stop in time");
+    if let Err(failure) = store.checkpoint().await {
+        warn!(%failure, "could not fold the write-ahead log into the store");
     }
+    // Non-zero, so the container's restart policy brings back a daemon that works.
+    anyhow::ensure!(
+        !died.is_cancelled(),
+        "a background task stopped by itself; the log says which and why"
+    );
     Ok(())
+}
+
+/// The account the daemon serves with. No listener opens without one, so no route ever has to create it.
+fn account(data_dir: &Path, bootstrap_admin: bool) -> anyhow::Result<Auth> {
+    let auth = Auth::new(data_dir);
+    if bootstrap_admin
+        && auth
+            .bootstrap_admin()
+            .context("creating the first sign-in account")?
+    {
+        info!(
+            "created the default admin account; the browser forces a credential change before the app loads"
+        );
+    }
+    anyhow::ensure!(
+        auth.is_configured()?,
+        "no account yet: start with --bootstrap-admin for the first sign-in, or run `darksoulseekd passwd --data-dir {}`",
+        data_dir.display()
+    );
+    Ok(auth)
 }
 
 /// The state file `darksoulseekd health` reads to find a running daemon (pid, bind, version). There is no token:
@@ -196,18 +216,8 @@ fn write_state(paths: &Paths, bind: SocketAddr) -> anyhow::Result<()> {
         bind,
         version: env!("CARGO_PKG_VERSION"),
     })?;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600);
-    }
-    let mut file = options
-        .open(paths.data_dir().join("daemon.json"))
-        .context("writing the daemon state file")?;
-    std::io::Write::write_all(&mut file, &body).context("writing the daemon state file")?;
-    Ok(())
+    dss_runtime::private_file::write(&paths.data_dir().join("daemon.json"), &body)
+        .context("writing the daemon state file")
 }
 
 /// How long a shutdown may wait for open connections and tasks before stopping anyway.
@@ -255,6 +265,26 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test empties the file the way an interrupted write did"
+    )]
+    fn a_daemon_never_serves_without_a_readable_account() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(account(dir.path(), false).is_err(), "no account");
+        assert!(
+            account(dir.path(), true).is_ok(),
+            "the first start makes one"
+        );
+
+        std::fs::write(dir.path().join("password"), "").unwrap();
+        assert!(
+            account(dir.path(), true).is_err(),
+            "an empty file is damage, not a first start"
+        );
+    }
 
     #[test]
     fn the_loopback_is_the_only_address_a_password_may_cross_in_cleartext() {

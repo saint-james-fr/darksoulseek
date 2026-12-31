@@ -16,13 +16,14 @@ One entrypoint: **`just`**. Read failures from the **step summary** (`✓` / `�
 
 ## What `check-changed` scopes
 
-Inputs: **uncommitted** paths (`git diff HEAD` + untracked).
+Inputs: **uncommitted** paths (`git diff HEAD` + untracked). On a PR, the whole diff against its base ([ci.md](ci.md)).
 
 | Area | Steps |
 |------|--------|
-| Rust | **rustfmt/clippy/nextest** on **touched crates only**; **`cargo check`** on touched **+ dependents** (compile fallout, not their tests) |
-| Web under `web/` | **`vue-tsc`** (types), **`yarn lint`** (ESLint `--max-warnings 0`, Stylelint on `src`, Prettier `--check`, Knip), **`vitest --changed`** |
-| IPC surface | If `domain`, `core`, `api`, `src-tauri`, or `web/src/shared/ipc` changed: **bindings fresh** + **route parity** |
+| Rust (any file under `crates/` or `src-tauri/`) | **rustfmt** and **`cargo check --all-targets`** on the workspace, **clippy/nextest** on the **touched crates**, **route parity** |
+| Web under `web/` or `site/` | **`vue-tsc`** (types), **`yarn lint`** (ESLint `--max-warnings 0`, Stylelint on `src`, Prettier `--check`, Knip), **`vitest --changed`**, the site's rules |
+| IPC surface | If `api`, `src-tauri`, or `web/src/shared/ipc` changed too: **bindings fresh** |
+| `deploy/server/` | the update script against a stub `docker` |
 | `VERSION` only | version sync script |
 
 If the diff is docs/scripts only: prints a hint — **not** a pass on behavior; run `just check` before push if anything user-facing moved.

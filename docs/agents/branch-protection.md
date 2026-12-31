@@ -1,32 +1,19 @@
 # Branch protection and repo safety
 
-Repo: **saint-james-fr/darksoulseek** (private, personal account). Default branch: **`develop`** (integration trunk; `main` reserved for releases).
+Repo: **saint-james-fr/darksoulseek** (public, personal account). Default branch: **`develop`** (integration trunk);
+`main` holds releases only.
 
-## Branch protection on `main` (required — blocked today)
+## Branch rules
 
-`gh api …/branches/main/protection` returns **403**:
+A public repo has rulesets on the free plan. `main` has one; an admin bypasses it on release day to move it to the released
+commit ([ci.md](ci.md#release-day)). See what is set now with `gh api repos/saint-james-fr/darksoulseek/rulesets`.
 
-> Upgrade to GitHub Pro or make this repository public to enable this feature.
+What `develop` and `main` should require:
 
-**Protected branches are not available** on a **private** repo owned by a **free** personal account. Until one of the options below applies, **anyone with `write` can push directly to `main`** (bypassing PR + Check).
-
-| Unlock protection | Notes |
-|-------------------|--------|
-| **GitHub Pro** on `saint-james-fr` | Keeps repo private; enable rules in UI |
-| **Public** repo | Free tier gets protection (trade-off: visibility) |
-| **Organization** with Team | Transfer repo to an org plan that includes protected branches |
-
-### When protection is available — set for `main` (and later `develop`)
-
-In **Settings → Branches** (or **Rules → Rulesets**):
-
-1. Require a pull request before merging (no direct push).
-2. Require status checks: **`gate`** and **`slskd contract`** (exact names from [ci.md](ci.md)).
-3. Require branches to be up to date before merge.
-4. Do not allow bypassing for admins (or document who may bypass).
-5. Restrict force-push and branch deletion.
-
-Apply the same rules to **`develop`** first (default branch). Mirror on `main` when release promotion is wired up ([release-ci brainstorm](../brainstorms/2026-12-02-release-ci-brainstorm.md)).
+1. A pull request before merging (no direct push).
+2. The status checks **`gate (rust)`**, **`gate (web)`** and **`slskd contract`** (the job names in `check.yml`).
+3. A branch that is up to date before merging.
+4. No force-push and no deletion.
 
 ## Already applied via API (2026-12-03, merge prefs confirmed 2026-12-20)
 
@@ -68,20 +55,20 @@ Workflows do not use `pull_request_target` or elevated tokens — fork PRs run w
 
 ## Secret scanning
 
-On private free accounts, GitHub **secret scanning** and **push protection** stay disabled unless you add Advanced Security or go public. Rely on **GitGuardian** (already on PRs) and local hooks; never commit `.env` / Soulseek or Discogs secrets.
+A public repo has GitHub **secret scanning** and **push protection**: keep both on. **GitGuardian** also reads every PR.
+Never commit `.env` or Soulseek or Discogs secrets.
 
 ## Collaborators
 
-| User | Role | Risk if no branch protection |
+| User | Role | Risk without a rule on the branch |
 |------|------|--------------------------------|
 | `saint-james-fr` | admin | Can push to `main` |
 | `turkenberg` | **write** | Can push to `main` without PR |
 
-Until protection exists: agree as a team to **PR-only** to `main`, or downgrade collaborators to **triage** / **read** if they should not land code.
+Where a rule is missing: agree as a team to **PR-only** to `main`, or downgrade collaborators to **triage** / **read** if they should not land code.
 
 ## Agent checklist before merge
 
-1. `gh pr checks` — **gate** + **slskd contract** green.
+1. `gh pr checks` — **gate (rust)**, **gate (web)** and **slskd contract** green.
 2. Merge with **`gh pr merge <n> --rebase`**, not `--merge` or `--squash`.
-3. Do not merge if branch protection is off unless you accept direct-push risk consciously.
-4. Close linked issue after merge with regression test named in the comment.
+3. Close linked issue after merge with regression test named in the comment.
