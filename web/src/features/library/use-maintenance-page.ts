@@ -189,6 +189,7 @@ export const useMaintenancePage = () => {
     missingOnDisk,
     untracked,
     duplicateGroups,
+    sharedFiles,
     orphanFolders,
     isRowSettling,
     completeAuditRow,
@@ -196,6 +197,7 @@ export const useMaintenancePage = () => {
     completeUntrackedRow,
     completeCopy,
     completeDupeGroup,
+    completeShared,
     completeOrphan,
     reset: resetRows,
   } = createMaintenanceRows(view, session.rows);
@@ -225,7 +227,7 @@ export const useMaintenancePage = () => {
     untracked: untracked.value.length,
     orphans: orphanFolders.value.length,
     extra: view.value?.extraCopies.length ?? 0,
-    dupes: duplicateGroups.value.length,
+    dupes: sharedFiles.value.length + duplicateGroups.value.length,
     plan: (scanResult.value?.tagChanges ?? 0) + (scanResult.value?.deletions ?? 0) + bulkStaleClears.value,
   }));
 
@@ -538,6 +540,7 @@ export const useMaintenancePage = () => {
     missingOnDisk,
     untracked,
     duplicateGroups,
+    sharedFiles,
     orphanFolders,
     nameCount,
     missingAt,
@@ -545,6 +548,7 @@ export const useMaintenancePage = () => {
     isRowBusy,
     completeCopy,
     completeDupeGroup,
+    completeShared,
     completeOrphan,
     progress: runState.progress,
     running: runState.running,

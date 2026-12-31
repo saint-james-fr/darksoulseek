@@ -399,7 +399,7 @@ const clickRowMenuItem = async (position: string, title: string, item: string) =
 };
 
 it("deletes one filed row from the library after confirming", async () => {
-  const deleteFiledTrack = vi.fn(() => null);
+  const deleteFiledTrack = vi.fn(() => true);
   const { confirm, asked } = answerQuestions(false);
   try {
     mockApp({ getSettings: () => onboarded, getRelease: () => view, deleteFiledTrack });
@@ -416,6 +416,21 @@ it("deletes one filed row from the library after confirming", async () => {
     });
     const toast = await toastRegion().findByRole("group", { name: "Deleted the filed file" });
     expect(toast.textContent).toContain("Its path is in the deletion log.");
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it("says that no file was deleted when another track uses it", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+  try {
+    mockApp({ getSettings: () => onboarded, getRelease: () => view, deleteFiledTrack: () => false });
+    await renderApp("/release/7");
+
+    await clickRowMenuItem("A1", "Michael A Grammar", "Delete file from library");
+
+    const toast = await toastRegion().findByRole("group", { name: "The track is missing again" });
+    expect(toast.textContent).toContain("another track uses it");
   } finally {
     confirm.mockRestore();
   }

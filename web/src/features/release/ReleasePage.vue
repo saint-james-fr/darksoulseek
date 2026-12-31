@@ -439,10 +439,12 @@ const deleteTrackRefusal = refusal<string>(
 const deleteFiledTrack = useMutation({
   mutationFn: (position: string) => commands.deleteFiledTrack(releaseId, position),
   onMutate: deleteTrackRefusal.onMutate,
-  onSuccess: async () => {
-    notify.success("Deleted the filed file", {
+  onSuccess: async (deleted) => {
+    notify.success(deleted ? "Deleted the filed file" : "The track is missing again", {
       key: FILES_CHANGED,
-      description: "Its path is in the deletion log.",
+      description: deleted
+        ? "Its path is in the deletion log."
+        : "No file was deleted: it was already gone, or another track uses it.",
     });
     await refetchAfterFiles();
   },

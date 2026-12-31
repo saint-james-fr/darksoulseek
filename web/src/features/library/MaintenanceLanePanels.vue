@@ -10,6 +10,7 @@ import MaintenanceExtraPane from "./MaintenanceExtraPane.vue";
 import MaintenanceList from "./MaintenanceList.vue";
 import MaintenanceOrphanPane from "./MaintenanceOrphanPane.vue";
 import MaintenancePlan from "./MaintenancePlan.vue";
+import MaintenanceSharedPane from "./MaintenanceSharedPane.vue";
 import {
   maintenanceAuditMeta,
   maintenanceRowIsName,
@@ -25,6 +26,8 @@ import {
   missingRowKey,
   orphanRowKey,
   untrackedRowKey,
+  type DupeGroup,
+  type SharedFile,
 } from "./maintenance-row-settle";
 import type { MaintenancePageContext } from "./use-maintenance-page";
 
@@ -47,6 +50,16 @@ const openGroup = ref<string>();
 const dupeGroup = computed(
   () => page.duplicateGroups.value.find((group) => group.key === openGroup.value) ?? null,
 );
+const sharedFile = computed(
+  () => page.sharedFiles.value.find((file) => file.key === openGroup.value) ?? null,
+);
+const describeCopies = (row: DupeGroup | SharedFile) =>
+  "tracks" in row
+    ? {
+        title: pathFileName(row.path),
+        meta: `One file for ${String(row.tracks.length)} tracks: ${row.tracks.map((track) => `${track.position} · ${track.title}`).join(", ")}`,
+      }
+    : { title: row.title, meta: copiesLabel(row) };
 const extraFolder = ref<{ paths: string[] } | null>(null);
 const orphanFolder = ref<string | null>(null);
 
@@ -249,22 +262,28 @@ watch(
     v-else-if="lane === 'dupes'"
     title="Duplicate copies"
     :empty="{ title: 'No duplicate copies', body: 'Each track in this scan points at a single filed file.' }"
-    :rows="page.duplicateGroups.value"
-    :row-key="(group) => group.key"
-    :describe="(group) => ({ title: group.title, meta: copiesLabel(group) })"
+    :rows="[...page.sharedFiles.value, ...page.duplicateGroups.value]"
+    :row-key="(row) => row.key"
+    :describe="describeCopies"
     :density="density"
     :page="page"
   >
     One track, more than one filed file. Open a group, choose the keeper, then drop the rest in one step — not
     part of bulk apply.
+    <template v-if="page.sharedFiles.value.length > 0">
+      Some tracks also share one file: choose which of them it belongs to.
+    </template>
     <template #action="{ row }">
-      <UiButton size="sm" @click="openGroup = row.key"> Review copies </UiButton>
+      <UiButton size="sm" @click="openGroup = row.key">
+        {{ "tracks" in row ? "Choose track" : "Review copies" }}
+      </UiButton>
     </template>
   </MaintenanceList>
 
   <MaintenancePlan v-else :page="page" />
 
   <MaintenanceDupesPane :group="dupeGroup" :page="page" @close="openGroup = undefined" />
+  <MaintenanceSharedPane :file="sharedFile" :page="page" @close="openGroup = undefined" />
   <MaintenanceExtraPane :folder="extraFolder" :page="page" @close="extraFolder = null" />
   <MaintenanceOrphanPane :folder="orphanFolder" :page="page" @close="orphanFolder = null" />
 </template>

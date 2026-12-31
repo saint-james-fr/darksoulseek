@@ -541,7 +541,10 @@ export const demoCommands = (version: string): Handlers => ({
     return null;
   },
   cancelCleanup: () => null,
-  deleteFiledTrack: ({ release, position }) => on(release, (each) => unfile(each, position)),
+  deleteFiledTrack: ({ release, position }) => {
+    on(release, (each) => unfile(each, position));
+    return true;
+  },
   deleteReleaseFiles: ({ release }) => {
     const owner = find(release);
     return owner ? unfile(owner) : 0;

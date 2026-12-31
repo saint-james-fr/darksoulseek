@@ -497,6 +497,15 @@ const maintenanceView: MaintenanceDto = {
         ],
       },
     ],
+    shared: [
+      {
+        path: "/music/library/Burial/Untrue/Untitled.flac",
+        tracks: [
+          { release: 3, artist: "Burial", album: "Untrue", position: "A1", title: "Untitled" },
+          { release: 3, artist: "Burial", album: "Untrue", position: "D2", title: "Untitled" },
+        ],
+      },
+    ],
     orphanFolders: [
       {
         folder: "/music/library/Unfiled/Broadcast - Tender Buttons [rip]",
@@ -582,7 +591,7 @@ mockApp({
   stopAllAutomation: () => stopped({ automationOff: true }),
   loadLibraryMaintenance: () => maintenanceView,
   libraryMaintenance: () => maintenanceView,
-  deleteFiledTrack: () => null,
+  deleteFiledTrack: () => true,
   removeTrack: () => null,
   deleteReleaseFiles: () => 1,
   checkTracklist: () => ({
