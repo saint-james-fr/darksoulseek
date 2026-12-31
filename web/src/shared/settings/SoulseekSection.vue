@@ -10,6 +10,7 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiFaqItem from "@/shared/ui/UiFaqItem.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -116,12 +117,10 @@ const {
 </script>
 
 <template>
-  <section class="section" aria-labelledby="soulseek-title">
-    <header class="section-head">
-      <h2 id="soulseek-title">Soulseek</h2>
-      <p class="section-note">The network your music comes from. slskd is the program that talks to it.</p>
-    </header>
-
+  <UiSection
+    title="Soulseek"
+    note="The network your music comes from. slskd is the program that talks to it."
+  >
     <!-- The rail's dot leads here, so the reason it is not green is stated where it can be fixed. -->
     <p class="engine-line" :data-state="light.state">
       <span class="engine-dot" aria-hidden="true" />
@@ -245,7 +244,7 @@ const {
         <p v-for="paragraph in SOULSEEK_SAFETY.paragraphs" :key="paragraph">{{ paragraph }}</p>
       </UiFaqItem>
     </UiSettingsGroup>
-  </section>
+  </UiSection>
 </template>
 
 <style scoped>
@@ -276,32 +275,6 @@ const {
 
 .engine-line[data-state="bad"] .engine-dot {
   background-color: var(--color-bad);
-}
-
-.section {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
 }
 
 .form,

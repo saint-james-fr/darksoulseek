@@ -4,6 +4,7 @@ import { computed, ref, watch } from "vue";
 import { commands, type EngineModeDto, type FoldersDto, inShell, pickFolder } from "@/shared/ipc";
 import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -16,6 +17,7 @@ const { saved, engine } = defineProps<{ saved: FoldersDto | null; engine: Engine
 
 /** Folder pickers are desktop-only; the browser form is path fields. */
 const canPickFolder = inShell();
+const note = `Where Soulseek writes incoming transfers, where darksoulseek files finished albums, and what you share. Missing folders are created when you save. Changing Library also rewrites filed album paths to that root.${canPickFolder ? "" : " Type absolute paths on this server — folder pickers need the desktop app."}`;
 
 const fields = [
   {
@@ -108,19 +110,7 @@ const leftBehind = computed(() => (rewriting.value ? undefined : unfinishedMoves
 </script>
 
 <template>
-  <section class="section" aria-labelledby="folders-title">
-    <header class="section-head">
-      <h2 id="folders-title">Folders</h2>
-      <p class="section-note">
-        Where Soulseek writes incoming transfers, where darksoulseek files finished albums, and what you
-        share. Missing folders are created when you save. Changing Library also rewrites filed album paths to
-        that root.
-        <template v-if="!canPickFolder">
-          Type absolute paths on this server — folder pickers need the desktop app.</template
-        >
-      </p>
-    </header>
-
+  <UiSection title="Folders" :note="note">
     <form class="form" @submit.prevent="submit">
       <UiSettingsGroup>
         <UiSettingsRow
@@ -192,35 +182,13 @@ const leftBehind = computed(() => (rewriting.value ? undefined : unfinishedMoves
 
       <p v-if="save.message()" role="alert">{{ save.message() }}</p>
     </form>
-  </section>
+  </UiSection>
 </template>
 
 <style scoped>
-.section,
 .form {
   display: grid;
   gap: var(--space-lg);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
 }
 
 .folder {

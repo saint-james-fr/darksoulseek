@@ -11,6 +11,7 @@ import { failureToast } from "@/shared/failure-toast";
 import { notify } from "@/shared/notify";
 import { REPORTS_TOAST, saveReport } from "@/shared/save-report";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
@@ -70,14 +71,10 @@ const plural = (count: number, one: string, many: string): string =>
 </script>
 
 <template>
-  <section class="section" aria-labelledby="tools-title">
-    <header class="section-head">
-      <h2 id="tools-title">Scan reports</h2>
-      <p class="section-note">
-        Row fixes and bulk tag or copy cleanup live on Maintenance — one scan, one report pair on disk.
-      </p>
-    </header>
-
+  <UiSection
+    title="Scan reports"
+    note="Row fixes and bulk tag or copy cleanup live on Maintenance — one scan, one report pair on disk."
+  >
     <UiSettingsGroup>
       <UiSettingsRow
         label="Maintenance"
@@ -130,36 +127,10 @@ const plural = (count: number, one: string, many: string): string =>
         </UiSettingsRow>
       </template>
     </UiSettingsGroup>
-  </section>
+  </UiSection>
 </template>
 
 <style scoped>
-.section {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
 .link-btn {
   text-decoration: none;
 }

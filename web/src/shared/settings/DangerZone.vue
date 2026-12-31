@@ -15,6 +15,7 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
@@ -93,15 +94,10 @@ const busy = computed(
 </script>
 
 <template>
-  <section class="section" aria-labelledby="danger-title">
-    <header class="section-head">
-      <h2 id="danger-title">Danger zone</h2>
-      <p class="section-note">
-        Emergency controls to stop active work when something is stuck. Nothing already filed in your library
-        is ever deleted, and cleared hunts keep the sources they already found.
-      </p>
-    </header>
-
+  <UiSection
+    title="Danger zone"
+    note="Emergency controls to stop active work when something is stuck. Nothing already filed in your library is ever deleted, and cleared hunts keep the sources they already found."
+  >
     <UiLoadError
       v-if="running.isError.value && !view"
       title="Could not read what is running"
@@ -205,36 +201,10 @@ const busy = computed(
         </div>
       </UiSettingsRow>
     </UiSettingsGroup>
-  </section>
+  </UiSection>
 </template>
 
 <style scoped>
-.section {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
 /* A compact block in the row's action column: the option or the question first, then the verb it belongs to. */
 .auto-stop,
 .confirm {
