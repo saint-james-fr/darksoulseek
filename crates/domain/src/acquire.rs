@@ -14,7 +14,7 @@ use signal::{marks_source_rejected, peer_signals_for_failure};
 
 use crate::Rejected;
 use crate::decision::{Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem};
-use crate::input::MixPick;
+use crate::input::{MixPick, Taking};
 use crate::release::{FailureReason, Release, Track, TrackOutcome, Transfer, TransferState};
 use crate::search::{rank_sources, verified_match};
 use crate::source::{FoundBy, SourceFile};
@@ -90,80 +90,14 @@ fn file_for_position(
     ))
 }
 
-/// The user asked for the best the sources can offer: one source if it covers everything, otherwise a mix.
-pub(crate) fn download_best(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
-    download_best_with(release, ctx, false)
-}
-
-/// Automation asking for the best the sources can offer. It keeps a failed source rejected and leaves a track that
-/// is waiting on its retry ladder (10.2) alone, so a failure cannot be re-queued on the next pass. The user's
-/// Download is the escape hatch from both; this is not.
-pub(crate) fn download_best_automatic(
+/// The best the sources can offer: one source if it covers everything, otherwise a mix.
+pub(crate) fn download_best(
     release: &Release,
     ctx: &Context,
+    taking: Taking,
 ) -> Result<Decision, Rejected> {
-    download_best_with(release, ctx, true)
-}
-
-fn download_best_with(
-    release: &Release,
-    ctx: &Context,
-    automatic: bool,
-) -> Result<Decision, Rejected> {
-    queue_whole_release(release, ctx, Strictness::STRICT, automatic)
-}
-
-/// The user chose "Take anyway": below-floor sources are allowed too, and no file is checked against its title.
-pub(crate) fn download_best_anyway(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
-    queue_whole_release(release, ctx, Strictness::ANYTHING, false)
-}
-
-/// The user chose "Download anyway" after a refusal named a file the matcher does not trust: the same pick as
-/// [`download_best`] without the title and length check. The quality floor still holds.
-pub(crate) fn download_best_unverified(
-    release: &Release,
-    ctx: &Context,
-) -> Result<Decision, Rejected> {
-    queue_whole_release(release, ctx, Strictness::UNVERIFIED, false)
-}
-
-/// What a whole-release download may take: a source below the floor, a file the matcher does not trust.
-#[derive(Clone, Copy)]
-struct Strictness {
-    below_floor_allowed: bool,
-    verified_only: bool,
-}
-
-impl Strictness {
-    const STRICT: Self = Self {
-        below_floor_allowed: false,
-        verified_only: true,
-    };
-    const UNVERIFIED: Self = Self {
-        below_floor_allowed: false,
-        verified_only: false,
-    };
-    const ANYTHING: Self = Self {
-        below_floor_allowed: true,
-        verified_only: false,
-    };
-}
-
-fn queue_whole_release(
-    release: &Release,
-    ctx: &Context,
-    strictness: Strictness,
-    automatic: bool,
-) -> Result<Decision, Rejected> {
-    let picks = best_picks(
-        release,
-        ctx,
-        None,
-        strictness.below_floor_allowed,
-        strictness.verified_only,
-        automatic,
-    )?;
-    let mut decision = queue_mix(release, &picks, ctx, automatic)?;
+    let picks = best_picks(release, ctx, None, taking)?;
+    let mut decision = queue_mix(release, &picks, ctx, taking == Taking::Automatic)?;
     // A whole-release download was asked for: if its source fails and a later release search finds another, the app
     // may hand the release to that source without asking again. A cherry-picked track does not set this: taking the
     // whole album after one track failed would be more than the user asked for.
@@ -177,7 +111,7 @@ pub(crate) fn download_tracks(
     positions: &[Position],
     ctx: &Context,
 ) -> Result<Decision, Rejected> {
-    let picks = best_picks(release, ctx, Some(positions), false, false, false)?;
+    let picks = best_picks(release, ctx, Some(positions), Taking::Unverified)?;
     queue_mix(release, &picks, ctx, false)
 }
 
@@ -197,10 +131,6 @@ pub(crate) fn download_picks(
     Ok(decision)
 }
 
-/// The release page's plan: what its Download will queue, computed from the ranking it already holds.
-///
-/// Per track, not per folder: the best tier each track can get, with the same suspicion and reputation rules as
-/// `rank_sources`. A track no source at or above the floor holds is left out with its reason.
 /// True while the retry ladder (10.2) owns this track's next try. An exhausted ladder leaves no wait: the repair
 /// search its last rung asked for is what may hand the track a new source, so automation is not blocked by it.
 fn waits_for_retry(track: &Track, now: Timestamp) -> bool {
@@ -222,18 +152,13 @@ fn cannot_file(release: &Release, position: &Position) -> bool {
 ///
 /// A track with no source at or above the floor is left out, so a partial album still starts downloading. If nothing
 /// at all can be picked, the rejection says whether the floor was the reason.
-///
-/// `automatic` is automation asking, not the user: it must not clear a failure's rejected sources, and it leaves a
-/// track that is waiting on its retry ladder for the ladder (`enqueue_due_retries`). An exhausted retry is not
-/// waiting — the repair search its last rung asked for is what may hand it a new source.
 fn best_picks(
     release: &Release,
     ctx: &Context,
     only: Option<&[Position]>,
-    below_floor_allowed: bool,
-    verified_only: bool,
-    automatic: bool,
+    taking: Taking,
 ) -> Result<Vec<MixPick>, Rejected> {
+    let automatic = taking == Taking::Automatic;
     if release.sources.is_empty() {
         return Err(Rejected::NothingToDownload(DownloadBlocked::NoSources));
     }
@@ -272,14 +197,14 @@ fn best_picks(
     let ranked = rank_sources(&fresh, ctx.ranking, &ctx.peers);
     let usable: Vec<_> = ranked
         .into_iter()
-        .filter(|candidate| below_floor_allowed || !candidate.below_floor)
+        .filter(|candidate| !candidate.below_floor)
         .collect();
     if usable.is_empty() {
         return Err(Rejected::BelowQualityFloor);
     }
 
     let pick_from = |candidate: &crate::search::RankedSource<'_>, track: &Position| {
-        pick_for(release, candidate, track, verified_only).map(|(pick, _)| pick)
+        pick_for(release, candidate, track, taking != Taking::Unverified).map(|(pick, _)| pick)
     };
 
     // Fewest peers first: the best source that holds every selected track wins the whole album, when every one of

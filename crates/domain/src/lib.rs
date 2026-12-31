@@ -38,7 +38,7 @@ pub use decision::{
 pub use hunting::MAX_SOURCES;
 pub use input::{
     DiscogsMatch, FetchedRelease, FetchedTrack, FinishedSearch, Input, ListedRelease, MixPick,
-    PickedFolder, SearchTarget,
+    PickedFolder, SearchTarget, Taking,
 };
 pub use lookup::{
     CatalogLink, GuessTrack, Lookup, LookupMode, Suggestion, guess_credit, lookup, lookup_query,

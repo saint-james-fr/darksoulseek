@@ -2,8 +2,8 @@
 //! download for the ones a stage may feed. Driven by a commit or a finish, never a timer: every decision is read
 //! from the store, so a restart resumes and a settings change applies at once.
 
-use domain::Input;
 use domain::auto_plan::{Action, Facts, Paused, Plan, plan};
+use domain::{Input, Taking};
 
 use crate::App;
 use crate::jobs::Origin;
@@ -101,7 +101,11 @@ impl App {
                 break;
             }
             match self
-                .handle(*release, Input::AutoDownloadBest, Origin::Auto)
+                .handle(
+                    *release,
+                    Input::DownloadBest(Taking::Automatic),
+                    Origin::Auto,
+                )
                 .await
             {
                 Ok(()) => {

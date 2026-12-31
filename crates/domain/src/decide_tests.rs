@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::builder::ReleaseBuilder;
-use crate::input::{FetchedTrack, PickedFolder};
+use crate::input::{FetchedTrack, PickedFolder, Taking};
 use crate::release::{Catalog, TransferState};
 use crate::source::{FoundBy, Source, SourceFile};
 use crate::values::DiscogsId;
@@ -96,10 +96,13 @@ fn table_test_for(input: &Input) -> fn() {
             folders::picking_a_folder_makes_an_other_release_from_its_file_names
         }
         Input::SearchDue { .. } => crate::hunting::tests::a_due_search_moves_its_wait,
-        Input::DownloadBest => crate::acquire::tests::download_best_queues_a_transfer_per_track,
-        Input::AutoDownloadBest => crate::acquire::tests::automation_keeps_a_failed_source_rejected,
-        Input::DownloadBestAnyway => crate::acquire::tests::take_anyway_allows_a_below_floor_source,
-        Input::DownloadBestUnverified => {
+        Input::DownloadBest(Taking::Verified) => {
+            crate::acquire::tests::download_best_queues_a_transfer_per_track
+        }
+        Input::DownloadBest(Taking::Automatic) => {
+            crate::acquire::tests::automation_keeps_a_failed_source_rejected
+        }
+        Input::DownloadBest(Taking::Unverified) => {
             crate::acquire::tests::download_anyway_takes_a_file_the_matcher_doubts
         }
         Input::CancelTransfers => crate::acquire::tests::cancelling_stops_the_active_transfers,
@@ -163,10 +166,9 @@ fn every_input_variant_has_a_table_test() {
         Input::SearchDue {
             position: "1".into(),
         },
-        Input::DownloadBest,
-        Input::AutoDownloadBest,
-        Input::DownloadBestAnyway,
-        Input::DownloadBestUnverified,
+        Input::DownloadBest(Taking::Verified),
+        Input::DownloadBest(Taking::Automatic),
+        Input::DownloadBest(Taking::Unverified),
         Input::CancelTransfers,
         Input::CancelTransfer {
             position: "1".into(),

@@ -94,7 +94,10 @@ pub fn plan_gaps(release: &Release, rules: RankRules, peers: &PeerFilters) -> Ga
     plan_ranked(release, &ranked, rules, peers)
 }
 
-/// The same plan over an already-ranked source list, so a page read ranks once.
+/// The release page's plan: what its Download will queue, over the sources the page already ranked.
+///
+/// Per track, not per folder: the best tier each track can get, with the same suspicion and reputation rules as
+/// `rank_sources`. A track no source at or above the floor holds is left out with its reason.
 pub fn plan_ranked(
     release: &Release,
     ranked: &[crate::search::RankedSource<'_>],

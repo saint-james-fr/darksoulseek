@@ -1,6 +1,6 @@
 use super::*;
 use crate::decision::{Context, DownloadBlocked, MatchProblem};
-use crate::input::Input;
+use crate::input::{Input, Taking};
 
 use crate::release::Release;
 use crate::release::{FailureReason, HuntState, TransferState};
@@ -58,7 +58,7 @@ fn release_with_source() -> Release {
 #[test]
 pub(crate) fn download_best_queues_a_transfer_per_track() {
     let release = release_with_source();
-    let decision = download_best(&release, &ctx()).unwrap();
+    let decision = download_best(&release, &ctx(), Taking::Verified).unwrap();
     assert_eq!(decision.jobs.len(), 3);
     assert!(
         decision
@@ -80,20 +80,20 @@ pub(crate) fn download_anyway_takes_a_file_the_matcher_doubts() {
             .unwrap(),
     );
     assert!(matches!(
-        download_best(&release, &ctx()),
+        download_best(&release, &ctx(), Taking::Verified),
         Err(Rejected::NothingToDownload(
             DownloadBlocked::UnverifiedFile { .. }
         ))
     ));
     assert!(matches!(
-        download_best_automatic(&release, &ctx()),
+        download_best(&release, &ctx(), Taking::Automatic),
         Err(Rejected::NothingToDownload(
             DownloadBlocked::UnverifiedFile { .. }
         ))
     ));
 
     // The user's "Download anyway" queues the file, and records that the whole release was asked for.
-    let decision = download_best_unverified(&release, &ctx()).unwrap();
+    let decision = download_best(&release, &ctx(), Taking::Unverified).unwrap();
     assert_eq!(decision.jobs.len(), 1);
     assert_eq!(decision.release.transfers.len(), 1);
     assert_eq!(
@@ -120,7 +120,7 @@ pub(crate) fn download_anyway_keeps_the_quality_floor() {
     };
     // Unverified is not below-floor: only "Take anyway" crosses the floor.
     assert_eq!(
-        download_best_unverified(&release, &floor_ctx),
+        download_best(&release, &floor_ctx, Taking::Unverified),
         Err(Rejected::BelowQualityFloor)
     );
 }
@@ -132,7 +132,7 @@ pub(crate) fn automation_keeps_a_failed_source_rejected() {
     release.sources[0].rejected_at = Some(Timestamp(1));
 
     // The user's Download is the escape hatch: it queues from the rejected peer again and clears the rejection.
-    let manual = download_best(&release, &ctx()).unwrap();
+    let manual = download_best(&release, &ctx(), Taking::Verified).unwrap();
     assert_eq!(manual.jobs.len(), 3);
     assert!(
         manual
@@ -144,7 +144,7 @@ pub(crate) fn automation_keeps_a_failed_source_rejected() {
 
     // Automation must not: re-queueing the peer that just failed is the 30-second retry loop (#68).
     assert_eq!(
-        download_best_automatic(&release, &ctx()),
+        download_best(&release, &ctx(), Taking::Automatic),
         Err(Rejected::BelowQualityFloor)
     );
 }
@@ -162,16 +162,22 @@ pub(crate) fn automation_leaves_a_track_waiting_for_its_retry() {
 
     // The ladder owns the next try, so automation starts nothing while the wait runs.
     assert_eq!(
-        download_best_automatic(&release, &ctx()),
+        download_best(&release, &ctx(), Taking::Automatic),
         Err(Rejected::NothingToDownload(DownloadBlocked::NothingMissing))
     );
 
     // The user's Download skips the wait, and so does automation once the wait has run out.
-    assert_eq!(download_best(&release, &ctx()).unwrap().jobs.len(), 3);
+    assert_eq!(
+        download_best(&release, &ctx(), Taking::Verified)
+            .unwrap()
+            .jobs
+            .len(),
+        3
+    );
     let mut later = ctx();
     later.now = Timestamp(61_000);
     assert_eq!(
-        download_best_automatic(&release, &later)
+        download_best(&release, &later, Taking::Automatic)
             .unwrap()
             .jobs
             .len(),
@@ -207,7 +213,7 @@ pub(crate) fn automation_does_not_clear_rejections_when_it_queues_another_peer()
         rejected_at: None,
     });
 
-    let decision = download_best_automatic(&release, &ctx()).unwrap();
+    let decision = download_best(&release, &ctx(), Taking::Automatic).unwrap();
     assert_eq!(decision.jobs.len(), 3);
     assert!(
         decision
@@ -326,7 +332,7 @@ pub(crate) fn download_best_mixes_two_partial_sources() {
         rejected_at: None,
     });
 
-    let decision = download_best(&release, &ctx()).unwrap();
+    let decision = download_best(&release, &ctx(), Taking::Verified).unwrap();
 
     assert_eq!(decision.jobs.len(), 3);
     assert!(
@@ -357,7 +363,7 @@ pub(crate) fn automatic_download_leaves_a_fuzzy_title_for_the_user() {
     release.sources[0].files[0].path = "Music\\Artist\\Album\\0 Track 1 (Live).flac".into();
 
     assert!(matches!(
-        download_best(&release, &ctx()),
+        download_best(&release, &ctx(), Taking::Verified),
         Err(Rejected::NothingToDownload(
             DownloadBlocked::UnverifiedFile {
                 problem: MatchProblem::Length,
@@ -390,10 +396,15 @@ pub(crate) fn take_anyway_allows_a_below_floor_source() {
     };
 
     assert!(matches!(
-        download_best(&release, &floor_ctx),
+        download_best(&release, &floor_ctx, Taking::Verified),
         Err(Rejected::BelowQualityFloor)
     ));
-    let decision = download_best_anyway(&release, &floor_ctx).unwrap();
+    let pick = MixPick {
+        position: "1".into(),
+        peer: "keeper".into(),
+        remote_path: "Music\\Artist\\Album\\0 Track 1.flac".into(),
+    };
+    let decision = download_picks(&release, &[pick], true, &floor_ctx).unwrap();
     assert_eq!(decision.jobs.len(), 1, "the user's choice is honoured");
 }
 
@@ -697,7 +708,7 @@ pub(crate) fn clearing_a_stale_filed_path_marks_the_track_missing() {
 #[test]
 fn a_queued_observation_stamps_the_wait_once() {
     let release = release_with_source();
-    let decision = download_best(&release, &ctx()).unwrap();
+    let decision = download_best(&release, &ctx(), Taking::Verified).unwrap();
     let transfer = decision.release.transfers[0].id.clone();
 
     let first = transfer_observed(
@@ -778,7 +789,7 @@ fn failed(decision: &Decision) -> bool {
 #[test]
 fn a_download_records_the_intent_and_a_cancel_clears_it() {
     let release = release_with_source();
-    let download = download_best(&release, &ctx()).unwrap();
+    let download = download_best(&release, &ctx(), Taking::Verified).unwrap();
     assert_eq!(
         download.release.download_requested_at,
         Some(ctx().now),
@@ -850,7 +861,7 @@ pub(crate) fn a_download_with_no_sources_says_so() {
         .unwrap();
 
     assert!(matches!(
-        download_best(&release, &ctx()),
+        download_best(&release, &ctx(), Taking::Verified),
         Err(Rejected::NothingToDownload(DownloadBlocked::NoSources))
     ));
 }
@@ -866,7 +877,7 @@ pub(crate) fn a_download_with_nothing_missing_says_so() {
     );
 
     assert!(matches!(
-        download_best(&release, &ctx()),
+        download_best(&release, &ctx(), Taking::Verified),
         Err(Rejected::NothingToDownload(DownloadBlocked::NothingMissing))
     ));
 }
@@ -885,7 +896,7 @@ pub(crate) fn a_folder_without_the_track_names_the_track() {
     release.sources[0].files[0].path = "Music\\Artist\\Album\\Different Song.flac".into();
 
     assert!(matches!(
-        download_best(&release, &ctx()),
+        download_best(&release, &ctx(), Taking::Verified),
         Err(Rejected::NothingToDownload(DownloadBlocked::NoFileForTrack(position)))
             if position.0 == "1"
     ));
@@ -906,7 +917,7 @@ pub(crate) fn a_track_search_file_with_the_wrong_name_says_the_name() {
     release.sources[0].files[0].path = "Music\\Artist\\Album\\zzz unknown.flac".into();
 
     assert!(matches!(
-        download_best(&release, &ctx()),
+        download_best(&release, &ctx(), Taking::Verified),
         Err(Rejected::NothingToDownload(DownloadBlocked::UnverifiedFile {
             position,
             problem: MatchProblem::Title,

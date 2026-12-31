@@ -1,6 +1,6 @@
 //! The release page: catalog entry, tracklist, ranked candidates; hunting one release or a whole filter.
 
-use domain::{Input, Position, ReleaseId};
+use domain::{Input, Position, ReleaseId, Taking};
 use dss_core::jobs::Origin;
 use dss_core::release;
 use serde::{Deserialize, Serialize};
@@ -639,7 +639,9 @@ pub async fn download_best<D, S, C>(
     release_id: u32,
 ) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
-    Ok(app.handle(id, Input::DownloadBest, Origin::User).await?)
+    Ok(app
+        .handle(id, Input::DownloadBest(Taking::Verified), Origin::User)
+        .await?)
 }
 
 /// "Download anyway": the same as [`download_best`] without the title and length check. Sent only after a refusal
@@ -650,7 +652,7 @@ pub async fn download_best_unverified<D, S, C>(
 ) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app
-        .handle(id, Input::DownloadBestUnverified, Origin::User)
+        .handle(id, Input::DownloadBest(Taking::Unverified), Origin::User)
         .await?)
 }
 

@@ -1,9 +1,8 @@
 use std::collections::HashSet;
 
 use crate::acquire::{
-    cancel_transfer, cancel_transfers, clear_stale_file, download_best, download_best_anyway,
-    download_best_automatic, download_best_unverified, download_picks, download_tracks,
-    local_file_filed, stop_active, track_filed, track_repathed, transfer_observed,
+    cancel_transfer, cancel_transfers, clear_stale_file, download_best, download_picks,
+    download_tracks, local_file_filed, stop_active, track_filed, track_repathed, transfer_observed,
 };
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{search_due, search_finished, search_jobs, search_track_now, stop_hunt};
@@ -36,10 +35,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::ManualRelease(fetched) => manual_release(release, &fetched),
         Input::DiscogsMetadata(fetched) => Ok(discogs_metadata(release, &fetched)),
         Input::PickedFolder(picked) => picked_folder(release, &picked, ctx),
-        Input::DownloadBest => download_best(release, ctx),
-        Input::AutoDownloadBest => download_best_automatic(release, ctx),
-        Input::DownloadBestAnyway => download_best_anyway(release, ctx),
-        Input::DownloadBestUnverified => download_best_unverified(release, ctx),
+        Input::DownloadBest(taking) => download_best(release, ctx, taking),
         Input::CancelTransfers => cancel_transfers(release),
         Input::CancelTransfer { position } => cancel_transfer(release, &position),
         Input::DownloadTracks { positions } => download_tracks(release, &positions, ctx),

@@ -3,8 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::acquire::download_best;
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
-use crate::input::{FinishedSearch, SearchTarget};
+use crate::input::{FinishedSearch, SearchTarget, Taking};
 use crate::release::{HuntState, Release, TrackHunt};
 use crate::retry::TrackRetry;
 use crate::search::{holds_a_track, is_suspect, rank_sources};
@@ -236,7 +237,7 @@ pub(crate) fn search_finished(
     if matches!(&finished.target, SearchTarget::Release)
         && next.download_requested_at.is_some()
         && found_count > 0
-        && let Ok(download) = crate::acquire::download_best_automatic(&next, ctx)
+        && let Ok(download) = download_best(&next, ctx, Taking::Automatic)
     {
         history.extend(download.history);
         jobs.extend(download.jobs);

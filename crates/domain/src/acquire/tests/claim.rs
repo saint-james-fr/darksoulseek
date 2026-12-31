@@ -21,8 +21,14 @@ fn a_track_waiting_to_be_filed_is_not_downloaded_again() {
     let release = with_transfer(TransferState::Completed);
     let nothing = Err(Rejected::NothingToDownload(DownloadBlocked::NothingMissing));
 
-    assert_eq!(decide(&release, Input::DownloadBest, &ctx()), nothing);
-    assert_eq!(decide(&release, Input::AutoDownloadBest, &ctx()), nothing);
+    assert_eq!(
+        decide(&release, Input::DownloadBest(Taking::Verified), &ctx()),
+        nothing
+    );
+    assert_eq!(
+        decide(&release, Input::DownloadBest(Taking::Automatic), &ctx()),
+        nothing
+    );
     let pick = MixPick {
         position: "1".into(),
         peer: "keeper".into(),
@@ -68,10 +74,10 @@ fn only_the_user_downloads_again_what_could_not_be_filed() {
     let release = with_transfer(TransferState::Failed(FailureReason::LibraryWrite));
 
     assert_eq!(
-        decide(&release, Input::AutoDownloadBest, &ctx()),
+        decide(&release, Input::DownloadBest(Taking::Automatic), &ctx()),
         Err(Rejected::NothingToDownload(DownloadBlocked::NothingMissing))
     );
-    let d = decide(&release, Input::DownloadBest, &ctx()).unwrap();
+    let d = decide(&release, Input::DownloadBest(Taking::Verified), &ctx()).unwrap();
     assert_eq!(d.release.transfers.len(), 1, "the new try replaces the old");
     assert_eq!(d.release.transfers[0].state, TransferState::Requested);
 }
