@@ -488,3 +488,69 @@ async fn only_a_trusted_proxy_says_where_a_request_came_from() {
     );
     assert_eq!(client(&daemon.ctx, proxy, &HeaderMap::new()), proxy.ip());
 }
+
+#[test]
+fn a_byte_range_is_read_the_way_players_send_it() {
+    for (header, range) in [
+        ("bytes=0-99", Some(0..100)),
+        ("bytes=900-", Some(900..1000)),
+        ("bytes=-100", Some(900..1000)),
+        ("bytes=-5000", Some(0..1000)),
+        ("bytes=990-5000", Some(990..1000)),
+        ("bytes=0-0", Some(0..1)),
+        ("bytes=5-2", None),
+        ("bytes=0-1,5-6", None),
+        ("bytes=-", None),
+        ("bytes=x-", None),
+        ("items=0-1", None),
+    ] {
+        assert_eq!(byte_range(header, 1000), range, "{header}");
+    }
+    for beyond in ["bytes=1000-", "bytes=5000-6000", "bytes=-0"] {
+        assert!(byte_range(beyond, 1000).unwrap().is_empty(), "{beyond}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[expect(clippy::disallowed_methods, reason = "the test writes a library file")]
+async fn audio_is_streamed_whole_or_by_range() {
+    let (daemon, cookie) = Daemon::signed_in().await;
+    let library = daemon.library();
+    std::fs::create_dir_all(&library).unwrap();
+    let path = library.join("track.flac");
+    let audio: Vec<u8> = (0..200_000_u32).map(|n| (n % 251) as u8).collect();
+    std::fs::write(&path, &audio).unwrap();
+    let elsewhere = daemon.dir.path().join("downloads");
+    daemon
+        .ctx
+        .api
+        .app
+        .save_folders(dss_core::settings::Folders {
+            downloads: elsewhere.clone(),
+            incomplete: elsewhere,
+            library,
+            shared: None,
+        })
+        .await
+        .unwrap();
+    let url = format!("/library/audio?path={}", path.display());
+
+    let whole = daemon.send("GET", &url, &[&cookie], "");
+    assert_eq!(whole.status, 200);
+    assert_eq!(whole.header("accept-ranges"), Some("bytes"));
+    assert_eq!(whole.header("content-length"), Some("200000"));
+    assert!(whole.body == audio, "every byte arrives");
+
+    let part = daemon.send("GET", &url, &[&cookie, "Range: bytes=70000-70099"], "");
+    assert_eq!(part.status, 206);
+    assert_eq!(
+        part.header("content-range"),
+        Some("bytes 70000-70099/200000")
+    );
+    assert_eq!(part.header("content-type"), Some("audio/flac"));
+    assert_eq!(part.body, audio[70_000..70_100]);
+
+    let beyond = daemon.send("GET", &url, &[&cookie, "Range: bytes=200000-"], "");
+    assert_eq!(beyond.status, 416);
+    assert_eq!(beyond.header("content-range"), Some("bytes */200000"));
+}

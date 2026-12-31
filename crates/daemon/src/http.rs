@@ -37,8 +37,10 @@ use dss_core::slskd::HttpSlskd;
 use futures_util::stream::{Stream, StreamExt as _};
 use serde::Deserialize;
 use serde_json::Value;
+use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
+use tokio_util::io::ReaderStream;
 use tokio_util::task::TaskTracker;
 
 use crate::assets;
@@ -217,17 +219,79 @@ fn audio_mime(path: &Path) -> &'static str {
     }
 }
 
+/// The library's files are large and players seek in them: the answer is streamed, and one byte range is honoured.
 async fn library_audio(
     State(ctx): State<Ctx>,
     Query(query): Query<LibraryAudioQuery>,
+    headers: HeaderMap,
 ) -> Result<Response, ApiError> {
+    let unreadable = |error: std::io::Error| ApiError::internal(error.to_string());
     let path = dss_api::tools::resolve_library_audio_path(&ctx.api, &query.path)
         .await
         .map_err(ApiError::from)?;
-    let bytes = tokio::fs::read(&path)
+    let mut file = tokio::fs::File::open(&path).await.map_err(unreadable)?;
+    let size = file.metadata().await.map_err(unreadable)?.len();
+    // No validator is ever sent, so an `If-Range` cannot match this file: it gets the whole of it.
+    let asked = headers
+        .get(header::RANGE)
+        .filter(|_| !headers.contains_key(header::IF_RANGE))
+        .and_then(|value| value.to_str().ok())
+        .and_then(|range| byte_range(range, size));
+    let (status, start, length) = match asked {
+        None => (StatusCode::OK, 0, size),
+        Some(range) if range.is_empty() => {
+            return Ok((
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                [(header::CONTENT_RANGE, format!("bytes */{size}"))],
+            )
+                .into_response());
+        }
+        Some(range) => (
+            StatusCode::PARTIAL_CONTENT,
+            range.start,
+            range.end - range.start,
+        ),
+    };
+    file.seek(std::io::SeekFrom::Start(start))
         .await
-        .map_err(|error| ApiError::internal(error.to_string()))?;
-    Ok(([(header::CONTENT_TYPE, audio_mime(&path))], bytes).into_response())
+        .map_err(unreadable)?;
+    let body = axum::body::Body::from_stream(ReaderStream::new(file.take(length)));
+    let mut response = (
+        status,
+        [
+            (header::CONTENT_TYPE, audio_mime(&path).to_owned()),
+            (header::ACCEPT_RANGES, "bytes".to_owned()),
+            (header::CONTENT_LENGTH, length.to_string()),
+        ],
+        body,
+    )
+        .into_response();
+    if status == StatusCode::PARTIAL_CONTENT
+        && let Ok(range) = format!("bytes {start}-{}/{size}", start + length - 1).parse()
+    {
+        response.headers_mut().insert(header::CONTENT_RANGE, range);
+    }
+    Ok(response)
+}
+
+/// The bytes a `Range` header asks for, empty when the file has none of them. `None` for a header the daemon may
+/// ignore: several ranges, another unit, or nonsense.
+fn byte_range(header: &str, size: u64) -> Option<std::ops::Range<u64>> {
+    let (first, last) = header.strip_prefix("bytes=")?.trim().split_once('-')?;
+    if first.is_empty() {
+        return Some(size.saturating_sub(last.parse().ok()?)..size);
+    }
+    let first: u64 = first.parse().ok()?;
+    let end = if last.is_empty() {
+        size
+    } else {
+        let last: u64 = last.parse().ok()?;
+        if last < first {
+            return None;
+        }
+        last.saturating_add(1).min(size)
+    };
+    Some(first..end)
 }
 
 async fn healthz() -> Json<Health> {
