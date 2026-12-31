@@ -12,11 +12,10 @@ use domain::FileId;
 use domain::ReleaseId;
 use domain::{ReleaseBuilder, TrackOutcome};
 use dss_core::library::tools::{
-    CopyCandidate, CopyReason, FiledTrack, FolderScan, Plan, album_folder, apply_all, duplicates,
-    filed_tracks, is_library_audio_name, is_untracked_junk, plan_for, repointed, same_track_name,
-    scan_folder,
+    CopyReason, FiledTrack, Retagged, duplicates, filed_tracks, is_library_audio_name,
+    is_untracked_junk, repointed, retag, same_track_name, scan_folder,
 };
-use dss_core::library::{FileTagWriter, LibraryFs, StdLibraryFs};
+use dss_core::library::{FileLocks, FileTagWriter, LibraryFs, StdLibraryFs};
 use dss_core::store::open_in_memory;
 use dss_core::testing::save_release;
 
@@ -41,34 +40,21 @@ fn track(release: i64, file: i64, path: &str, title: &str) -> FiledTrack {
 
 #[test]
 fn two_files_for_one_track_are_a_duplicate() {
+    let dir = tempfile::tempdir().unwrap();
+    let ours = dir.path().join("Broadcast - Tender Buttons");
+    let theirs = dir.path().join("Broadcast - Haha Sound");
+    let filed =
+        |release, file, path: &Path, title| track(release, file, path.to_str().unwrap(), title);
+    // The same song, filed twice: a re-download that landed beside the first copy.
+    let first = audio(&ours, "01 Paper Girl.flac", 9);
+    let second = audio(&ours, "Paper Girl (2).flac", 9);
     let tracks = vec![
-        // The same song, filed twice: a re-download that landed beside the first copy.
-        track(
-            1,
-            1,
-            "/lib/Broadcast - Tender Buttons/01 Paper Girl.flac",
-            "Paper Girl",
-        ),
-        track(
-            1,
-            2,
-            "/lib/Broadcast - Tender Buttons/Paper Girl (2).flac",
-            "Paper Girl",
-        ),
+        filed(1, 1, &first, "Paper Girl"),
+        filed(1, 2, &second, "Paper Girl"),
         // A different track: not a duplicate however similar the folder.
-        track(
-            1,
-            3,
-            "/lib/Broadcast - Tender Buttons/02 Microscopic.flac",
-            "Microscopic",
-        ),
+        filed(1, 3, &audio(&ours, "02 Microscopic.flac", 9), "Microscopic"),
         // The same title on another release is another release's business.
-        track(
-            2,
-            4,
-            "/lib/Broadcast - Haha Sound/01 Paper Girl.flac",
-            "Paper Girl",
-        ),
+        filed(2, 4, &audio(&theirs, "01 Paper Girl.flac", 9), "Paper Girl"),
     ];
 
     let found = duplicates(&tracks);
@@ -80,55 +66,57 @@ fn two_files_for_one_track_are_a_duplicate() {
         found[0]
             .copies
             .iter()
-            .map(|copy| copy.path.as_path())
+            .map(|copy| copy.path.clone())
             .collect::<Vec<_>>(),
-        [
-            Path::new("/lib/Broadcast - Tender Buttons/01 Paper Girl.flac"),
-            Path::new("/lib/Broadcast - Tender Buttons/Paper Girl (2).flac"),
-        ]
+        [first, second]
     );
 }
 
+/// "Drop other copies" acts on these groups, so two tracks in one group is a lost song.
 #[test]
-fn a_track_named_as_discogs_says_is_left_alone() {
-    // Filing names a track `Title.ext`, with no track number; this is what it produced.
-    let already = track(
-        1,
-        1,
-        "/lib/Broadcast - Tender Buttons/Paper Girl.flac",
-        "Paper Girl",
-    );
-    let folder = album_folder(&already);
-
-    assert_eq!(plan_for(&already, &folder), Plan::Leave);
-}
-
-#[test]
-fn a_track_named_from_the_peer_file_is_renamed() {
-    // The peer's own naming, which the filing rules would have normalised.
-    let messy = track(
-        1,
-        1,
-        "/lib/Broadcast - Tender Buttons/01 - Broadcast - Paper Girl (2005).flac",
-        "Paper Girl",
-    );
-    let folder = album_folder(&messy);
-
-    let Plan::Move { target } = plan_for(&messy, &folder) else {
-        panic!("a file named from the peer should be renamed");
-    };
-    assert_eq!(
-        target.parent(),
-        Some(folder.as_path()),
-        "it stays in its folder"
-    );
-    let name = target.file_name().unwrap().to_string_lossy();
-    assert!(name.ends_with(".flac"), "the extension is kept: {name}");
-    assert!(name.contains("Paper Girl"), "the Discogs title is used");
-    assert!(
-        !name.contains("2005"),
-        "the peer's decorations are gone: {name}"
-    );
+fn tracks_that_share_a_name_are_not_copies_of_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    for (first, second, secs) in [
+        // A number in the title, whatever the lengths say.
+        (
+            ("Etude 1.flac", "Etude 1"),
+            ("Etude 2.flac", "Etude 2"),
+            (9, 9),
+        ),
+        (
+            ("Etude.flac", "Etude"),
+            ("Etude (2).flac", "Etude (2)"),
+            (9, 9),
+        ),
+        // One title twice on the record, as two recordings.
+        (
+            ("Untitled.flac", "Untitled"),
+            ("Untitled (2).flac", "Untitled"),
+            (9, 14),
+        ),
+    ] {
+        let tracks = [
+            track(
+                1,
+                1,
+                audio(dir.path(), first.0, secs.0).to_str().unwrap(),
+                first.1,
+            ),
+            track(
+                1,
+                2,
+                audio(dir.path(), second.0, secs.1).to_str().unwrap(),
+                second.1,
+            ),
+        ];
+        assert_eq!(duplicates(&tracks), [], "{first:?} / {second:?}");
+    }
+    // A length nobody can read proves nothing either.
+    let gone = [
+        track(1, 1, "/nowhere/Paper Girl.flac", "Paper Girl"),
+        track(1, 2, "/nowhere/Paper Girl (2).flac", "Paper Girl"),
+    ];
+    assert_eq!(duplicates(&gone), []);
 }
 
 #[test]
@@ -332,7 +320,7 @@ fn a_lossy_copy_beside_its_lossless_track_is_a_candidate() {
         dir.join("01 - Give Some More.flac").to_str().unwrap(),
         "Give Some More",
     );
-    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    let scan = scan_folder(&dir, &[&kept]);
 
     assert_eq!(scan.candidates.len(), 1);
     assert_eq!(scan.candidates[0].why, CopyReason::LossyCopy);
@@ -354,7 +342,7 @@ fn an_aif_beside_its_flac_is_a_candidate() {
         dir.join("01 - Give Some More.flac").to_str().unwrap(),
         "Give Some More",
     );
-    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    let scan = scan_folder(&dir, &[&kept]);
 
     assert_eq!(
         scan.candidates.len(),
@@ -374,7 +362,7 @@ fn a_flac_never_deletes_another_flac_of_the_same_length() {
     audio(&dir, "01 One (2).flac", 5);
 
     let kept = track(1, 1, dir.join("01 - One.flac").to_str().unwrap(), "One");
-    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    let scan = scan_folder(&dir, &[&kept]);
 
     assert_eq!(
         scan.candidates,
@@ -392,7 +380,7 @@ fn a_wav_is_redundant_beside_its_flac() {
     audio(&dir, "01 One.wav", 5);
 
     let kept = track(1, 1, dir.join("01 - One.flac").to_str().unwrap(), "One");
-    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    let scan = scan_folder(&dir, &[&kept]);
 
     assert_eq!(scan.candidates.len(), 1);
     assert_eq!(scan.candidates[0].why, CopyReason::WorseLossless);
@@ -413,7 +401,7 @@ fn two_lossy_files_of_one_track_delete_neither() {
         dir.join("01 - Paper Girl.flac").to_str().unwrap(),
         "Paper Girl",
     );
-    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    let scan = scan_folder(&dir, &[&kept]);
 
     assert_eq!(
         scan.candidates.len(),
@@ -447,7 +435,7 @@ fn a_folder_with_many_untracked_files_is_reported_and_still_yields_candidates() 
     }
     let refs: Vec<&FiledTrack> = known.iter().collect();
 
-    let scan = scan_folder(&StdLibraryFs, &dir, &refs);
+    let scan = scan_folder(&dir, &refs);
 
     let extra = scan
         .extra_copies
@@ -477,7 +465,7 @@ fn a_file_whose_header_cannot_be_read_is_never_a_candidate() {
         dir.join("01 - Paper Girl.flac").to_str().unwrap(),
         "Paper Girl",
     );
-    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    let scan = scan_folder(&dir, &[&kept]);
 
     assert_eq!(
         scan.candidates,
@@ -503,7 +491,7 @@ fn a_same_length_file_with_a_different_name_is_not_a_candidate() {
         dir.join("01 - Paper Girl.flac").to_str().unwrap(),
         "Paper Girl",
     );
-    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    let scan = scan_folder(&dir, &[&kept]);
 
     assert_eq!(
         scan.candidates,
@@ -513,111 +501,25 @@ fn a_same_length_file_with_a_different_name_is_not_a_candidate() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// `apply_all` writes tags and deletes only what the report listed.
-fn apply_fixture() -> (PathBuf, FiledTrack, FolderScan) {
-    let dir = std::env::temp_dir().join(format!("dss-apply-{}", std::process::id()));
-    drop(std::fs::remove_dir_all(&dir));
-    let lossless = audio(&dir, "01 - Paper Girl.flac", 5);
-    audio(&dir, "01 Paper Girl.mp3", 5);
-    let kept = track(1, 1, lossless.to_str().unwrap(), "Paper Girl");
-    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
-    (dir, kept, scan)
-}
-
-#[test]
-fn apply_refuses_to_delete_a_file_the_report_does_not_list() {
-    let (dir, kept, scan) = apply_fixture();
-    assert_eq!(scan.candidates.len(), 1, "the fixture has a candidate");
-    let plans = [(&kept, Plan::Leave)];
-
-    let applied = apply_all(
-        &StdLibraryFs,
+fn retag_all(tracks: &[FiledTrack]) -> Retagged {
+    retag(
         &FileTagWriter,
-        &plans,
-        &scan.candidates,
-        &std::collections::HashSet::new(),
-        None,
-        None,
-    );
-
-    assert_eq!(applied.deleted, 0, "nothing was deleted");
-    assert!(
-        applied
-            .failed
-            .iter()
-            .any(|f| f.contains("the report does not list it")),
-        "{:?}",
-        applied.failed
-    );
-    assert!(scan.candidates[0].path.exists(), "the file is still there");
-    drop(std::fs::remove_dir_all(&dir));
+        &FileLocks::default(),
+        tracks,
+        &std::sync::atomic::AtomicBool::new(false),
+        &|_, _| {},
+    )
 }
 
 #[test]
-fn apply_with_no_candidates_does_not_delete() {
-    let (dir, kept, scan) = apply_fixture();
-    let listed: std::collections::HashSet<PathBuf> =
-        scan.candidates.iter().map(|c| c.path.clone()).collect();
-    let plans = [(&kept, Plan::Leave)];
-
-    let applied = apply_all(
-        &StdLibraryFs,
-        &FileTagWriter,
-        &plans,
-        &[],
-        &listed,
-        None,
-        None,
-    );
-
-    assert_eq!(applied.deleted, 0);
-    assert!(
-        scan.candidates[0].path.exists(),
-        "the duplicate is still on disk"
-    );
-    drop(std::fs::remove_dir_all(&dir));
-}
-
-#[test]
-fn apply_deletes_exactly_the_listed_candidate() {
-    let (dir, kept, scan) = apply_fixture();
-    let listed: std::collections::HashSet<PathBuf> =
-        scan.candidates.iter().map(|c| c.path.clone()).collect();
-    let plans = [(&kept, Plan::Leave)];
-
-    let applied = apply_all(
-        &StdLibraryFs,
-        &FileTagWriter,
-        &plans,
-        &scan.candidates,
-        &listed,
-        None,
-        None,
-    );
-
-    assert_eq!(applied.deleted, 1);
-    assert!(!scan.candidates[0].path.exists(), "the duplicate is gone");
-    assert!(kept.path.exists(), "the track it kept is untouched");
-    drop(std::fs::remove_dir_all(&dir));
-}
-
-#[test]
-fn apply_writes_the_tags_before_it_anything_else() {
-    let (dir, kept, scan) = apply_fixture();
-    let mut rich = kept.clone();
+fn a_pass_writes_the_tags_discogs_knows() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = audio(dir.path(), "01 - Paper Girl.flac", 5);
+    let mut rich = track(1, 1, path.to_str().unwrap(), "Paper Girl");
     rich.styles = vec!["Fusion".into(), "Jazz-Funk".into()];
     rich.label = Some("The Rocket Record Company".into());
-    let plans = [(&rich, Plan::Leave)];
 
-    let applied = apply_all(
-        &StdLibraryFs,
-        &FileTagWriter,
-        &plans,
-        &scan.candidates,
-        &std::collections::HashSet::new(),
-        None,
-        None,
-    );
+    let applied = retag_all(std::slice::from_ref(&rich));
 
     assert_eq!(
         applied.tagged, 1,
@@ -632,39 +534,6 @@ fn apply_writes_the_tags_before_it_anything_else() {
         dss_core::library::read_audio(&rich.path).is_some(),
         "still audio"
     );
-    drop(std::fs::remove_dir_all(&dir));
-}
-
-#[test]
-fn a_deleted_duplicate_row_points_at_the_file_that_survived() {
-    let conn = open_in_memory().unwrap();
-    let release = ReleaseBuilder::new(ReleaseId(1))
-        .tracks(&["A1"])
-        .track_title("A1", "Paper Girl")
-        .filed("A1", FileId(1))
-        .build()
-        .unwrap();
-    save_release(&conn, None, &release).unwrap();
-
-    let kept = PathBuf::from("/lib/01 - Paper Girl.flac");
-    let gone = PathBuf::from("/lib/01 Paper Girl.mp3");
-    // Point the row at the copy that is about to be deleted, which is the case that needs settling.
-    conn.execute(
-        "UPDATE tracks SET filed_path = ?1 WHERE filed_path IS NOT NULL",
-        [gone.to_string_lossy().into_owned()],
-    )
-    .unwrap();
-
-    let deleted = [CopyCandidate {
-        path: gone.clone(),
-        kept: kept.clone(),
-        why: CopyReason::LossyCopy,
-    }];
-    let changed = dss_core::library::tools::settle_rows(&conn, &deleted, &[], 0).unwrap();
-
-    assert_eq!(changed, 1);
-    let tracks = filed_tracks(&conn).unwrap();
-    assert_eq!(tracks[0].path, kept, "the row follows the surviving file");
 }
 
 /// The name gate. Duration alone said yes to all of these; every one is a different track, and deleting on that
@@ -684,6 +553,22 @@ fn two_different_tracks_of_the_same_length_are_never_a_pair() {
             "Why Don't You.aiff",
             "Cleo Sol - Rose in the Dark - 05 - Rose in the Dark.flac",
         ),
+        // Only the version is shared: every track of a house EP ends like this.
+        ("Beta (Original Mix).mp3", "Alpha (Original Mix).flac"),
+        ("02 Beta (Radio Edit).mp3", "01 Alpha (Radio Edit).flac"),
+        ("Original Mix.mp3", "Artist - Alpha - Original Mix.flac"),
+        ("Artist - Intro.mp3", "Intro.flac"),
+        // One title inside another, with no credit between them.
+        ("My Paper Girl.mp3", "Paper Girl.flac"),
+        ("Not Tonight Love.mp3", "Tonight Love.flac"),
+        ("Anti-Hero Song.mp3", "Hero Song.flac"),
+        // One title at two places of the record.
+        ("01 Interlude Blue.mp3", "11 Interlude Blue.flac"),
+        ("A1 Untitled.mp3", "B1 Untitled.flac"),
+        ("1-01 Interlude Blue.mp3", "2-01 Interlude Blue.flac"),
+        ("Etude 1.mp3", "Etude 2.flac"),
+        // Signs no fold can read are still a name.
+        ("\u{6771}\u{4eac}.mp3", "\u{5927}\u{962a}.flac"),
     ];
     for (gone, kept) in same_length {
         assert!(
@@ -706,6 +591,10 @@ fn the_same_track_under_two_decorations_is_one_track() {
             "01-jimmy bennett x the family--hold that groove-5586de32.flac",
             "01 - Hold That Groove.mp3",
         ),
+        ("Alpha (Original Mix).mp3", "01 - Alpha (Original Mix).flac"),
+        ("A1 - Broadcast - Paper Girl.mp3", "Paper Girl.flac"),
+        ("01-broadcast-paper_girl.mp3", "Paper Girl.flac"),
+        ("Cafe\u{301} Noir.mp3", "Caf\u{e9} Noir.flac"),
     ];
     for (a, b) in pairs {
         assert!(
@@ -729,7 +618,7 @@ fn a_duration_match_alone_no_longer_pairs_two_different_tracks() {
         dir.join("10 - I Am a Woman.flac").to_str().unwrap(),
         "I Am a Woman",
     );
-    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    let scan = scan_folder(&dir, &[&kept]);
 
     assert_eq!(
         scan.candidates,
@@ -744,7 +633,7 @@ fn a_pass_leaves_every_path_exactly_as_it_was() {
     let dir = std::env::temp_dir().join(format!("dss-norename-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&dir));
     std::fs::create_dir_all(&dir).unwrap();
-    // A name the filing rules would rewrite, so the planner wants to move it.
+    // A name the filing rules would never give it.
     let messy = audio(&dir, "01 - Broadcast - Paper Girl (2005).flac", 3);
     let before = std::fs::read_dir(&dir)
         .unwrap()
@@ -753,22 +642,7 @@ fn a_pass_leaves_every_path_exactly_as_it_was() {
         .collect::<Vec<_>>();
 
     let track = track(1, 1, messy.to_str().unwrap(), "Paper Girl");
-    let plan = plan_for(&track, &dir);
-    assert!(
-        matches!(plan, Plan::Move { .. }),
-        "the fixture is one the planner wants to rename"
-    );
-    let plans = [(&track, plan)];
-
-    let _applied = apply_all(
-        &StdLibraryFs,
-        &FileTagWriter,
-        &plans,
-        &[],
-        &std::collections::HashSet::new(),
-        None,
-        None,
-    );
+    assert_eq!(retag_all(&[track]).tagged, 1);
 
     assert!(messy.exists(), "the file is still at its old path");
     let after = std::fs::read_dir(&dir)
@@ -787,18 +661,9 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = audio(&dir, "01 - Paper Girl.flac", 3);
     let track = track(1, 1, path.to_str().unwrap(), "Paper Girl");
-    let plans = [(&track, Plan::Leave)];
-    let listed = std::collections::HashSet::new();
+    let tracks = [track];
 
-    let first = apply_all(
-        &StdLibraryFs,
-        &FileTagWriter,
-        &plans,
-        &[],
-        &listed,
-        None,
-        None,
-    );
+    let first = retag_all(&tracks);
     assert_eq!(first.tagged, 1, "the first pass writes the file");
     assert_eq!(first.unchanged, 0);
 
@@ -808,15 +673,7 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
     perms.set_readonly(true);
     std::fs::set_permissions(&path, perms).unwrap();
 
-    let second = apply_all(
-        &StdLibraryFs,
-        &FileTagWriter,
-        &plans,
-        &[],
-        &listed,
-        None,
-        None,
-    );
+    let second = retag_all(&tracks);
 
     let mut perms = std::fs::metadata(&path).unwrap().permissions();
     #[expect(
@@ -834,7 +691,7 @@ fn a_file_that_already_says_what_the_patch_wants_is_not_written_again() {
         second.failed
     );
     assert_eq!(
-        second.tagged_files.len(),
+        second.files.len(),
         1,
         "and its size is recorded, so the store can mark it tagged"
     );
@@ -854,7 +711,7 @@ fn junk_names_are_not_listed_as_untracked() {
     std::fs::write(dir.join("cover.jpg"), b"jpeg").unwrap();
     std::fs::write(dir.join(".smbdeleteX"), b"x").unwrap();
     let kept = track(1, 1, flac.to_str().unwrap(), "Paper Girl");
-    let scan = scan_folder(&StdLibraryFs, &dir, &[&kept]);
+    let scan = scan_folder(&dir, &[&kept]);
     assert_eq!(scan.untracked.len(), 0);
     drop(std::fs::remove_dir_all(&dir));
 }

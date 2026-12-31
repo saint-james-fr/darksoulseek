@@ -6,8 +6,11 @@ use std::path::{Path, PathBuf};
 
 use domain::ReleaseId;
 
-const MAX_SEGMENT_LEN: usize = 200;
-const CLASH_ID_MAX: usize = 180;
+use super::identity::{file_fold_key, fold_key, path_key};
+
+/// Volumes allow 255 bytes for a name, extension and copy number included. A character of a Japanese title is three.
+const MAX_SEGMENT_BYTES: usize = 200;
+const CLASH_ID_MAX_BYTES: usize = 180;
 
 /// Makes a name safe as one folder or file name on macOS, Linux, and Windows.
 pub fn safe_path_segment(name: &str) -> String {
@@ -24,7 +27,26 @@ pub fn safe_path_segment(name: &str) -> String {
     if trimmed.is_empty() {
         return "Unknown".into();
     }
-    trimmed.chars().take(MAX_SEGMENT_LEN).collect()
+    let short = cut(&trimmed, MAX_SEGMENT_BYTES);
+    if is_reserved_on_windows(&short) {
+        return format!("{short}_");
+    }
+    short
+}
+
+/// The first `bytes` of `text`, never half a character, and never ending where Windows would trim the name.
+fn cut(text: &str, bytes: usize) -> String {
+    trim_trailing_dots_and_spaces(&text[..text.floor_char_boundary(bytes)])
+}
+
+/// Names Windows gives to devices, whatever their case or extension.
+fn is_reserved_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    let upper = stem.to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (upper.len() == 4
+            && (upper.starts_with("COM") || upper.starts_with("LPT"))
+            && upper.ends_with(|c: char| c.is_ascii_digit() && c != '0'))
 }
 
 const fn is_unsafe_path_char(ch: char) -> bool {
@@ -66,11 +88,20 @@ pub fn pick_album_folder<S: BuildHasher>(
     }
     let base = safe_path_segment(&format!("{artist} - {title}"));
     let plain = library_dir.join(&base);
-    if !claimed_by_others.contains(&plain) {
+    // Two spellings that a case-insensitive or an accent-folding volume would open as one folder clash too.
+    let key = fold_key(&base);
+    let claimed = claimed_by_others.contains(&plain)
+        || claimed_by_others.iter().any(|path| {
+            file_fold_key(path) == key
+                && path
+                    .parent()
+                    .is_some_and(|parent| path_key(parent) == path_key(library_dir))
+        });
+    if !claimed {
         return plain;
     }
     let suffix = release_id.0.to_string();
-    let trimmed = base.chars().take(CLASH_ID_MAX).collect::<String>();
+    let trimmed = cut(&base, CLASH_ID_MAX_BYTES);
     library_dir.join(format!("{trimmed} [{suffix}]"))
 }
 
@@ -178,5 +209,31 @@ mod tests {
         );
         assert_eq!(safe_path_segment("  Title.  "), "Title");
         assert_eq!(safe_path_segment("..."), "Unknown");
+    }
+
+    #[test]
+    fn a_long_title_fits_a_volume_in_any_script() {
+        for title in [
+            "a".repeat(400),
+            "\u{6771}".repeat(400),
+            "\u{1f3b5}".repeat(400),
+        ] {
+            let name = library_track_file_name(&title, "x.flac");
+            assert!(name.len() <= 205, "{} bytes", name.len());
+            assert!(name.len() > 190, "it is cut no shorter than needed");
+        }
+        // The cut never leaves a name Windows would trim into another one.
+        let dotted = format!("{}. more", "a".repeat(199));
+        assert_eq!(safe_path_segment(&dotted), "a".repeat(199));
+    }
+
+    #[test]
+    fn a_device_name_is_never_a_file_name() {
+        for title in ["CON", "nul", "Aux", "com1", "LPT9", "Con.fusion"] {
+            assert_eq!(safe_path_segment(title), format!("{title}_"));
+        }
+        for title in ["Conga", "COM10", "COM0", "Null", "Lpt"] {
+            assert_eq!(safe_path_segment(title), title);
+        }
     }
 }

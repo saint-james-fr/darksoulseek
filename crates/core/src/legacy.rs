@@ -224,7 +224,7 @@ pub fn track_from_path(path: &str, index: usize) -> Option<GuessedTrack> {
     let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
     let stem = name.rsplit_once('.').map_or(name, |(stem, extension)| {
         // A dotted title keeps its dots; only a known audio extension is stripped.
-        if is_audio_extension(extension) {
+        if domain::search::is_audio_extension(extension) {
             stem
         } else {
             name
@@ -248,13 +248,6 @@ pub fn track_from_path(path: &str, index: usize) -> Option<GuessedTrack> {
             guessed: true,
         }),
     }
-}
-
-fn is_audio_extension(extension: &str) -> bool {
-    matches!(
-        extension.to_ascii_lowercase().as_str(),
-        "flac" | "mp3" | "m4a" | "wav" | "aif" | "aiff" | "alac" | "ogg" | "opus" | "aac" | "wma"
-    )
 }
 
 /// "01 - Title" / "03 Title" → the number and the rest.

@@ -1,6 +1,5 @@
-//! The library tools (14.3, P9/P10): find duplicate copies, retag and rename the library from Discogs data, and
-//! repoint the library root. Each reads the store first, then changes files through the `LibraryFs` port, so a dry
-//! run and a real pass share every decision.
+//! The library tools (14.3, P9/P10): find duplicate copies, retag the library from Discogs data, and repoint the
+//! library root. The scan and the pass that acts on it share every decision.
 
 use std::path::{Path, PathBuf};
 
@@ -8,11 +7,17 @@ use domain::{FileId, ReleaseId};
 use rusqlite::Connection;
 use serde::Serialize;
 
-use crate::library::{LibraryFs, clean_file_name, library_track_file_name, read_audio};
+use crate::library::identity::{holds, path_key, strip_root};
+use crate::library::{LibraryFs as _, StdLibraryFs, read_audio};
 use crate::store::StoreError;
 
 mod duplicates;
+mod names;
+mod retag;
 pub use duplicates::{DuplicateCopy, Duplicates, duplicates};
+pub(super) use names::position_in_front;
+pub use names::same_track_name;
+pub use retag::{Retagged, retag};
 
 /// One filed track, as the tools see it: where it is and what Discogs says it should be called.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,21 +42,29 @@ pub struct FiledTrack {
     pub tagged_at: Option<i64>,
 }
 
+/// How far the clock of a file server may run ahead of this machine's before a file looks changed.
+const CLOCK_SKEW_MS: i64 = 2 * 60 * 1000;
+
 impl FiledTrack {
     /// Whether this app wrote the file's tags and nothing has changed the file since.
     ///
-    /// A size change is the signal: tagging rewrites bytes but not length, so a different length means another tool
-    /// touched the file and its tags must be read again. An unreadable size falls back to reading, never to assuming.
+    /// Another size, or a change later than that write, means another tool touched the file and its tags must be read
+    /// again: an editor that reuses the padding keeps the size. Anything unreadable falls back to reading, never to
+    /// assuming.
     #[must_use]
     pub fn already_tagged(&self) -> bool {
-        let Some(recorded) = self.tagged_size else {
+        let (Some(size), Some(at)) = (self.tagged_size, self.tagged_at) else {
             return false;
         };
-        if self.tagged_at.is_none() {
-            return false;
-        }
-        std::fs::metadata(&self.path)
-            .is_ok_and(|meta| i64::try_from(meta.len()).ok() == Some(recorded))
+        std::fs::metadata(&self.path).is_ok_and(|meta| {
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|since| i64::try_from(since.as_millis()).ok());
+            i64::try_from(meta.len()).ok() == Some(size)
+                && modified.is_some_and(|modified| modified <= at.saturating_add(CLOCK_SKEW_MS))
+        })
     }
 
     /// What the file says, per this app's own last write.
@@ -113,15 +126,6 @@ pub fn filed_tracks(conn: &Connection) -> Result<Vec<FiledTrack>, StoreError> {
     Ok(rows)
 }
 
-/// What one track's retag-and-rename would do.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Plan {
-    /// Already named and tagged as Discogs says: nothing to do.
-    Leave,
-    /// Move to `target` (and retag in place).
-    Move { target: PathBuf },
-}
-
 /// The folder a release's files belong in: the one it already has. A release's album folder is decided when its
 /// first track is filed (`pick_album_folder`), so a rename never moves a whole album — the user may have organised
 /// alongside it.
@@ -133,39 +137,34 @@ pub fn album_folder(track: &FiledTrack) -> PathBuf {
         .map_or_else(PathBuf::new, Path::to_path_buf)
 }
 
-/// The name Discogs gives a track's file, in the release's own folder.
+/// The filed tracks by the folder they live in, one entry per folder however its name is spelled or reached.
 #[must_use]
-pub fn planned_name(track: &FiledTrack, folder: &Path) -> PathBuf {
-    let current_name = track
-        .path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let file_name = library_track_file_name(&track.title, &current_name);
-    folder.join(clean_file_name(&file_name))
+pub fn by_folder(tracks: &[FiledTrack]) -> Vec<(PathBuf, Vec<&FiledTrack>)> {
+    let mut keys: std::collections::HashMap<PathBuf, String> = std::collections::HashMap::new();
+    let mut folders: std::collections::BTreeMap<String, (PathBuf, Vec<&FiledTrack>)> =
+        std::collections::BTreeMap::new();
+    for track in tracks {
+        let folder = album_folder(track);
+        let key = keys
+            .entry(folder.clone())
+            .or_insert_with(|| folder_key(&folder))
+            .clone();
+        folders
+            .entry(key)
+            .or_insert_with(|| (folder, Vec::new()))
+            .1
+            .push(track);
+    }
+    folders.into_values().collect()
 }
 
-/// What one track's plan is, given where its release's files live. A file whose stem is already the track's name is
-/// left alone even if it carries a counter: `Paper Girl (2).flac` is a legitimate second copy the user may keep.
-#[must_use]
-pub fn plan_for(track: &FiledTrack, folder: &Path) -> Plan {
-    let target = planned_name(track, folder);
-    let named = |path: &Path| {
-        let stem = path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        stem == track.title.to_lowercase()
-            || stem.starts_with(&format!("{} (", track.title.to_lowercase()))
-    };
-    if named(&track.path) {
-        return Plan::Leave;
-    }
-    if target == track.path {
-        Plan::Leave
-    } else {
-        Plan::Move { target }
-    }
+/// One key per folder on disk: a link or another spelling of its name gives the same one.
+fn folder_key(folder: &Path) -> String {
+    path_key(
+        &folder
+            .canonicalize()
+            .unwrap_or_else(|_| folder.to_path_buf()),
+    )
 }
 
 /// Formats that keep every sample, and ones that throw samples away. A lossy copy of a track the folder also holds
@@ -291,12 +290,8 @@ pub fn is_library_audio_name(name: &str) -> bool {
     if is_untracked_junk(name) {
         return false;
     }
-    let lower = name.to_ascii_lowercase();
-    let ext = lower.rsplit('.').next().unwrap_or_default();
-    matches!(
-        ext,
-        "flac" | "mp3" | "wav" | "aiff" | "aif" | "m4a" | "ogg" | "opus" | "wv" | "ape"
-    )
+    name.rsplit_once('.')
+        .is_some_and(|(_, extension)| domain::search::is_audio_extension(extension))
 }
 
 /// Classifies one release folder against the tracks the database knows.
@@ -307,36 +302,40 @@ pub fn is_library_audio_name(name: &str) -> bool {
 ///
 /// Nothing is deleted here. A candidate is a claim, and both the report and the user stand between it and a deletion.
 #[must_use]
-pub fn scan_folder(fs: &dyn LibraryFs, folder: &Path, known: &[&FiledTrack]) -> FolderScan {
-    let Ok(names) = fs.file_names_in(folder) else {
+pub fn scan_folder(folder: &Path, known: &[&FiledTrack]) -> FolderScan {
+    let Ok(names) = StdLibraryFs.file_names_in(folder) else {
         return FolderScan::default();
     };
     let mut scan = FolderScan::default();
 
-    let indexed: std::collections::HashSet<&str> =
-        known.iter().map(|track| track_name(&track.path)).collect();
-    let mut audio_untracked = 0usize;
+    let indexed: std::collections::HashSet<String> = known
+        .iter()
+        .map(|track| path_key(Path::new(track_name(&track.path))))
+        .collect();
     for name in &names {
-        if indexed.contains(name.as_str()) {
-            continue;
-        }
         if !is_library_audio_name(name) {
             continue;
         }
         let path = folder.join(name);
-        scan.untracked.push(path.clone());
-        audio_untracked = audio_untracked.saturating_add(1);
-        scan.candidates.extend(lossy_of_lossless(fs, &path, known));
+        // The listing may spell a filed name another way (macOS lists the accents of a network share decomposed).
+        // Calling such a file untracked would offer the user's own track for deletion.
+        if indexed.contains(&path_key(Path::new(name)))
+            || holds(known.iter().map(|track| track.path.as_path()), &path)
+        {
+            continue;
+        }
+        scan.candidates.extend(still_a_copy(&path, known));
+        scan.untracked.push(path);
     }
 
     if !indexed.is_empty() {
         let threshold = std::cmp::max(3, indexed.len().div_ceil(2));
-        if audio_untracked >= threshold {
+        if scan.untracked.len() >= threshold {
             scan.extra_copies = Some(ExtraCopyFolder {
                 folder: folder.to_path_buf(),
                 indexed: indexed.len(),
                 on_disk: names.len(),
-                untracked: audio_untracked,
+                untracked: scan.untracked.len(),
                 untracked_paths: scan.untracked.clone(),
             });
         }
@@ -346,24 +345,24 @@ pub fn scan_folder(fs: &dyn LibraryFs, folder: &Path, known: &[&FiledTrack]) -> 
 
 /// Top-level library folders that hold audio but no filed track points into them.
 #[must_use]
-pub fn orphan_folders<S: std::hash::BuildHasher>(
-    fs: &dyn LibraryFs,
-    library: &Path,
-    known_folders: &std::collections::HashSet<PathBuf, S>,
-) -> Vec<OrphanFolder> {
+pub fn orphan_folders(library: &Path, tracks: &[FiledTrack]) -> Vec<OrphanFolder> {
     let Ok(entries) = std::fs::read_dir(library) else {
         return Vec::new();
     };
+    let known: std::collections::HashSet<String> = by_folder(tracks)
+        .iter()
+        .map(|(folder, _)| folder_key(folder))
+        .collect();
     let mut out = Vec::new();
     for entry in entries.flatten() {
         if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
         let folder = entry.path();
-        if known_folders.contains(&folder) {
+        if known.contains(&folder_key(&folder)) {
             continue;
         }
-        let Ok(files) = fs.file_names_in(&folder) else {
+        let Ok(files) = StdLibraryFs.file_names_in(&folder) else {
             continue;
         };
         let paths: Vec<PathBuf> = files
@@ -385,25 +384,20 @@ fn track_name(path: &Path) -> &str {
         .unwrap_or_default()
 }
 
-/// Whether `candidate` is a lossy file holding a track the folder also holds losslessly.
+/// Whether `candidate` repeats a filed track the folder holds in a better format, and which one. The scan asks it to
+/// build the report, and a delete asks it again, because the folder may have changed since.
 ///
 /// The extension pair alone is not enough: a peer can ship an MP3 of something else under a similar name. Both files
 /// must have a readable duration that agree within [`SAME_LENGTH_CROSS_FORMAT_SECS`], which is the deliberate
 /// difference from the legacy `verdictFor` (it trusts the extension pair before reading a duration).
-fn lossy_of_lossless(
-    fs: &dyn LibraryFs,
-    candidate: &Path,
-    known: &[&FiledTrack],
-) -> Vec<CopyCandidate> {
-    let _ = fs;
-    let Some(candidate_secs) = duration(candidate) else {
-        return Vec::new();
-    };
+#[must_use]
+pub fn still_a_copy(candidate: &Path, known: &[&FiledTrack]) -> Option<CopyCandidate> {
+    let candidate_secs = duration(candidate)?;
     let candidate_ext = extension(candidate);
     let is_lossy = LOSSY.contains(&candidate_ext.as_str());
     let is_lossless = LOSSLESS.contains(&candidate_ext.as_str());
     if !is_lossy && !is_lossless {
-        return Vec::new();
+        return None;
     }
     let candidate_rank = keep_rank(candidate);
 
@@ -428,88 +422,17 @@ fn lossy_of_lossless(
         .filter(|(gap, _)| *gap <= SAME_LENGTH_CROSS_FORMAT_SECS)
         .min_by_key(|(gap, kept)| (*gap, keep_rank(&kept.path)));
 
-    let Some((_, kept)) = best else {
-        return Vec::new();
-    };
+    let (_, kept) = best?;
     let why = if is_lossy {
         CopyReason::LossyCopy
     } else {
         CopyReason::WorseLossless
     };
-    vec![CopyCandidate {
+    Some(CopyCandidate {
         path: candidate.to_path_buf(),
         kept: kept.path.clone(),
         why,
-    }]
-}
-
-/// Whether two file names name the same track, ignoring the container's decorations.
-///
-/// This is the gate that stops a duration coincidence from deleting audio: two different songs on an album routinely
-/// run the same length, and on this library 21 of 124 duration-only pairs were different tracks. The comparison drops
-/// the extension, a leading track number, a peer's site tag, and a copy marker, then requires the remaining words to
-/// agree; a performer credit some peers repeat in the name is tolerated because it is a prefix of the same title.
-pub fn same_track_name(left: &Path, right: &Path) -> bool {
-    let a = track_words(left);
-    let b = track_words(right);
-    if a.is_empty() || b.is_empty() {
-        return false;
-    }
-    if a == b {
-        return true;
-    }
-    // One name may carry a performer credit the other leaves out, and the credit can sit between the number and the
-    // title ("06 - george & glen miller - easing" beside "1-06 Easing"). So a shared trailing run of words is the
-    // same track. The run must be at least two words, and a lone shared word only counts when it is the whole short
-    // name and long enough not to be an article.
-    let (short, long) = if a.len() <= b.len() {
-        (&a, &b)
-    } else {
-        (&b, &a)
-    };
-    let overlap = short
-        .iter()
-        .rev()
-        .zip(long.iter().rev())
-        .take_while(|(x, y)| x == y)
-        .count();
-    overlap >= 2 || (short.len() == 1 && overlap == 1 && short[0].len() >= 4)
-}
-
-/// The comparable words of a file stem: no extension, no leading track number, no copy marker, no site tag.
-fn track_words(path: &Path) -> Vec<String> {
-    let name = path
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let cleaned = clean_file_name(&name);
-    // Position prefixes come in several shapes (`01`, `1-06`, `1 01 -`, `A1`), so leading numbers and separators are
-    // stripped repeatedly rather than once: `1-06 Easing` and `06 Easing` must compare equal.
-    let mut title = cleaned.as_str();
-    loop {
-        let next = title
-            .trim_start_matches(|c: char| c.is_ascii_digit())
-            .trim_start_matches([' ', '-', '.', '_']);
-        if next.len() == title.len() {
-            break;
-        }
-        title = next;
-    }
-    title
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        // A peer appends a download hash to its names (`...-hold that groove-5586de32`); it is not a word of the
-        // title, and it sits last, which is exactly where the trailing compare looks.
-        .filter(|word| !is_hash_token(word))
-        .collect()
-}
-
-/// A long run of letters and digits with no meaning as a title word: a download id, not a name.
-fn is_hash_token(word: &str) -> bool {
-    word.len() >= 8
-        && word.chars().any(|c| c.is_ascii_digit())
-        && word.chars().any(|c| c.is_ascii_alphabetic())
+    })
 }
 
 fn duration(path: &Path) -> Option<u32> {
@@ -523,30 +446,32 @@ fn extension(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
-/// Rewrites every filed path from `from` to `to`. The files are assumed already moved; this makes the store agree.
-/// Returns how many rows changed.
-pub fn rewrite_paths(conn: &Connection, from: &Path, to: &Path) -> Result<u32, StoreError> {
+/// Rewrites every filed path and every album folder from under `from` to under `to`, all of them or none. The files
+/// are assumed already moved; this makes the store agree. Returns how many tracks changed.
+///
+/// The album folder counts as much as the files: it is where the next track of the release is filed.
+pub fn rewrite_paths(conn: &mut Connection, from: &Path, to: &Path) -> Result<u32, StoreError> {
     // An empty root matches every path, and an empty replacement makes every one of them relative: refuse both
     // rather than rewrite the whole library into nonsense.
     if from.as_os_str().is_empty() || to.as_os_str().is_empty() {
         return Ok(0);
     }
-    let mut statement =
-        conn.prepare("SELECT release_id, filed_path FROM tracks WHERE filed_path IS NOT NULL")?;
-    let rows: Vec<(i64, String)> = statement
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<_, _>>()?;
+    let change = conn.transaction()?;
     let mut updated = 0_u32;
-    for (release, path) in rows {
-        let Some(new_path) = repointed(Path::new(&path), from, to) else {
-            continue;
-        };
-        conn.execute(
-            "UPDATE tracks SET filed_path = ?1 WHERE release_id = ?2 AND filed_path = ?3",
-            rusqlite::params![new_path.to_string_lossy().into_owned(), release, path],
+    for (row, new_path) in paths_under(&change, FILED_PATHS, from, to)? {
+        let rows = change.execute(
+            "UPDATE tracks SET filed_path = ?1 WHERE rowid = ?2",
+            rusqlite::params![new_path, row],
         )?;
-        updated = updated.saturating_add(1);
+        updated = updated.saturating_add(u32::try_from(rows).unwrap_or(u32::MAX));
     }
+    for (row, new_path) in paths_under(&change, ALBUM_FOLDERS, from, to)? {
+        change.execute(
+            "UPDATE releases SET library_path = ?1 WHERE rowid = ?2",
+            rusqlite::params![new_path, row],
+        )?;
+    }
+    change.commit()?;
     Ok(updated)
 }
 
@@ -556,22 +481,38 @@ pub fn repoint_count(conn: &Connection, from: &Path) -> Result<u32, StoreError> 
     if from.as_os_str().is_empty() {
         return Ok(0);
     }
-    let mut statement =
-        conn.prepare("SELECT filed_path FROM tracks WHERE filed_path IS NOT NULL")?;
-    let paths = statement.query_map([], |row| row.get::<_, String>(0))?;
-    let mut count = 0_u32;
-    for path in paths {
-        if Path::new(&path?).starts_with(from) {
-            count = count.saturating_add(1);
-        }
-    }
-    Ok(count)
+    let count = paths_under(conn, FILED_PATHS, from, from)?.len();
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
-/// Every filed path rewritten to sit under `from`'s replacement: what repointing the root does to the store.
+const FILED_PATHS: &str = "SELECT rowid, filed_path FROM tracks WHERE filed_path IS NOT NULL";
+const ALBUM_FOLDERS: &str =
+    "SELECT rowid, library_path FROM releases WHERE library_path IS NOT NULL";
+
+/// The rows of `query` whose path is under `from`, each with what the path becomes under `to`.
+fn paths_under(
+    conn: &Connection,
+    query: &str,
+    from: &Path,
+    to: &Path,
+) -> Result<Vec<(i64, String)>, StoreError> {
+    let mut statement = conn.prepare(query)?;
+    let paths = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(paths
+        .into_iter()
+        .filter_map(|(row, path)| {
+            let new_path = repointed(Path::new(&path), from, to)?;
+            Some((row, new_path.to_string_lossy().into_owned()))
+        })
+        .collect())
+}
+
+/// `path` under `to` instead of `from`, or `None` when it is not under `from`, however its accents are encoded.
 #[must_use]
 pub fn repointed(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
-    path.strip_prefix(from).ok().map(|rest| to.join(rest))
+    strip_root(path, from).map(|rest| to.join(rest))
 }
 
 /// The tracks each release still calls `missing`, as `(position, title)`, so the report can check whether the folder
@@ -600,258 +541,6 @@ pub fn missing_tracks_by_release(
     Ok(map)
 }
 
-/// What an apply pass did.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Applied {
-    pub tagged: u32,
-    /// Files that already said exactly what the patch wants, so nothing was written.
-    pub unchanged: u32,
-    pub deleted: u32,
-    /// Paths removed in this pass (for the append-only delete log / Rekordbox).
-    pub deleted_paths: Vec<PathBuf>,
-    /// The user stopped the pass before it finished.
-    pub canceled: bool,
-    /// `(path, size)` for each file the write succeeded on, so the store can remember the file is tagged.
-    pub tagged_files: Vec<(PathBuf, i64)>,
-    /// Failures, so one file does not stop the rest. A file that failed is still there.
-    pub failed: Vec<String>,
-}
-
-/// Live counts while [`apply_all`] walks files — for a determinate progress bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ApplyPhase {
-    Retag,
-    Delete,
-}
-
-/// One tick of an apply pass: `done`/`total` are within the current [`ApplyPhase`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ApplyProgress {
-    pub phase: ApplyPhase,
-    pub done: u32,
-    pub total: u32,
-}
-
-/// One worker's result for one file, so the concurrent tag loop can be summed after every thread has joined.
-/// The size a later pass compares against to know the file is untouched since this app last wrote it.
-fn size_of(path: &Path) -> Option<i64> {
-    std::fs::metadata(path)
-        .ok()
-        .and_then(|meta| i64::try_from(meta.len()).ok())
-}
-
-enum TagOutcome {
-    Wrote {
-        path: PathBuf,
-        /// The size the write left, or `None` when it could not be read back.
-        size: Option<i64>,
-    },
-    /// The file already said everything the patch wants. It is still reported with its size, so the store can record
-    /// it as tagged and a later pass skips reading it too.
-    Unchanged {
-        path: PathBuf,
-        size: Option<i64>,
-    },
-    Failed(String),
-}
-
-/// Runs the report through the filesystem: tag, then delete.
-///
-/// `listed` is the set of paths the dry run reported for deletion. It is the authority: a candidate the report did
-/// not name is refused here even if the scan still finds it, so a folder that changed between the two runs cannot
-/// cause a silent deletion.
-pub fn apply_all<S: std::hash::BuildHasher>(
-    fs: &dyn LibraryFs,
-    tagger: &dyn crate::library::TagWriter,
-    plans: &[(&FiledTrack, Plan)],
-    candidates: &[CopyCandidate],
-    listed: &std::collections::HashSet<PathBuf, S>,
-    canceled: Option<&std::sync::atomic::AtomicBool>,
-    on_progress: Option<&(dyn Fn(ApplyProgress) + Sync)>,
-) -> Applied {
-    let mut applied = Applied::default();
-    let report = |phase: ApplyPhase, done: u32, total: u32| {
-        if let Some(on_progress) = on_progress {
-            on_progress(ApplyProgress { phase, done, total });
-        }
-    };
-
-    // Tags are written concurrently: each one is a read-modify-write on a network share, and doing them one at a time
-    // reached two folders in an hour. Each worker owns a slice of the plan list and reports what it wrote, so the
-    // counts are summed here rather than locked per file.
-    let tagged: Vec<TagOutcome> = if plans.is_empty() {
-        Vec::new()
-    } else {
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let finished = std::sync::atomic::AtomicUsize::new(0);
-        let tag_total = u32::try_from(plans.len()).unwrap_or(u32::MAX);
-        std::thread::scope(|scope| {
-            let mut handles = Vec::new();
-            for _ in 0..crate::library::report::FILE_CONCURRENCY.min(plans.len()) {
-                let next = &next;
-                let finished = &finished;
-                handles.push(scope.spawn(move || {
-                    let mut mine: Vec<TagOutcome> = Vec::new();
-                    loop {
-                        if canceled
-                            .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
-                        {
-                            break;
-                        }
-                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let Some((track, _)) = plans.get(index) else {
-                            break;
-                        };
-                        let patch = crate::library::patch_for_track(
-                            &track.artist,
-                            &track.album,
-                            &catalog_of(track),
-                            &track.position,
-                            &track.title,
-                        );
-                        // Reading a file is cheap; rewriting it is a read-modify-write of the whole thing. A file that
-                        // already says what the patch wants is left alone, which is what makes a second run cost
-                        // minutes instead of hours, and what keeps a re-run from touching 7,000 files to change
-                        // nothing.
-                        let already_correct = crate::library::report::tag_snapshot(&track.path)
-                            .is_some_and(|current| {
-                                crate::library::report::tag_change(
-                                    track.path.clone(),
-                                    &current,
-                                    &patch,
-                                )
-                                .is_none()
-                            });
-                        let outcome = if already_correct {
-                            let size = size_of(&track.path);
-                            TagOutcome::Unchanged {
-                                path: track.path.clone(),
-                                size,
-                            }
-                        } else {
-                            match tagger.apply(&track.path, &patch) {
-                                Ok(()) => {
-                                    let size = size_of(&track.path);
-                                    TagOutcome::Wrote {
-                                        path: track.path.clone(),
-                                        size,
-                                    }
-                                }
-                                Err(error) => TagOutcome::Failed(format!(
-                                    "tag {}: {error}",
-                                    track.path.display()
-                                )),
-                            }
-                        };
-                        mine.push(outcome);
-                        let done = finished.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                        report(
-                            ApplyPhase::Retag,
-                            u32::try_from(done).unwrap_or(u32::MAX),
-                            tag_total,
-                        );
-                    }
-                    mine
-                }));
-            }
-            handles
-                .into_iter()
-                .flat_map(|handle| handle.join().unwrap_or_default())
-                .collect()
-        })
-    };
-    for outcome in tagged {
-        match outcome {
-            TagOutcome::Wrote { path, size } => {
-                applied.tagged = applied.tagged.saturating_add(1);
-                // Record what the write left, so a later pass can skip reading this file until its size changes.
-                if let Some(size) = size {
-                    applied.tagged_files.push((path, size));
-                }
-            }
-            TagOutcome::Unchanged { path, size } => {
-                applied.unchanged = applied.unchanged.saturating_add(1);
-                // Already correct, so it is tagged in the store's terms too: the next pass skips it by size.
-                if let Some(size) = size {
-                    applied.tagged_files.push((path, size));
-                }
-            }
-            TagOutcome::Failed(message) => applied.failed.push(message),
-        }
-    }
-
-    if canceled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
-        applied.canceled = true;
-        return applied;
-    }
-
-    let delete_total = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
-    for (index, candidate) in candidates.iter().enumerate() {
-        if canceled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
-            applied.canceled = true;
-            return applied;
-        }
-        if !listed.contains(&candidate.path) {
-            applied.failed.push(format!(
-                "refused to delete {}: the report does not list it",
-                candidate.path.display()
-            ));
-            report(
-                ApplyPhase::Delete,
-                u32::try_from(index + 1).unwrap_or(u32::MAX),
-                delete_total,
-            );
-            continue;
-        }
-        match fs.remove_file(&candidate.path) {
-            Ok(()) => {
-                applied.deleted = applied.deleted.saturating_add(1);
-                applied.deleted_paths.push(candidate.path.clone());
-            }
-            Err(error) => applied
-                .failed
-                .push(format!("delete {}: {error}", candidate.path.display())),
-        }
-        report(
-            ApplyPhase::Delete,
-            u32::try_from(index + 1).unwrap_or(u32::MAX),
-            delete_total,
-        );
-    }
-
-    applied
-}
-
-/// Brings `tracks` rows back in line with the files after an apply pass: a deleted duplicate's row points at the file
-/// that survived it, and a tagged file remembers when and at what size. A row whose `filed_path` no longer resolves
-/// is left for the caller to report; nothing is invented.
-pub fn settle_rows(
-    conn: &Connection,
-    deleted: &[CopyCandidate],
-    tagged: &[(PathBuf, i64)],
-    now: i64,
-) -> Result<u32, StoreError> {
-    let mut changed = 0_u32;
-    for (path, size) in tagged {
-        let rows = conn.execute(
-            "UPDATE tracks SET tagged_at = ?1, tagged_size = ?2 WHERE filed_path = ?3",
-            rusqlite::params![now, size, path.to_string_lossy().into_owned()],
-        )?;
-        changed = changed.saturating_add(u32::try_from(rows).unwrap_or(u32::MAX));
-    }
-    for candidate in deleted {
-        let rows = conn.execute(
-            "UPDATE tracks SET filed_path = ?1 WHERE filed_path = ?2",
-            rusqlite::params![
-                candidate.kept.to_string_lossy().into_owned(),
-                candidate.path.to_string_lossy().into_owned()
-            ],
-        )?;
-        changed = changed.saturating_add(u32::try_from(rows).unwrap_or(u32::MAX));
-    }
-    Ok(changed)
-}
-
 /// The release catalog a `FiledTrack` row already carries, so the patch stays described in one place.
 pub fn catalog_of(track: &FiledTrack) -> domain::Catalog {
     domain::Catalog {
@@ -867,16 +556,11 @@ pub fn catalog_of(track: &FiledTrack) -> domain::Catalog {
 }
 
 impl crate::App {
-    /// Brings the store in line with files an apply pass deleted (KTD11). One writer call, after the files have
-    /// settled, so no row points at a file that is gone.
-    pub async fn settle_library_rows(
-        &self,
-        deleted: Vec<CopyCandidate>,
-        tagged: Vec<(PathBuf, i64)>,
-    ) -> Result<u32, StoreError> {
+    /// Records which files a retag pass left tagged, and at what size, so the next pass skips them.
+    pub async fn record_tagged(&self, tagged: Vec<(PathBuf, i64)>) -> Result<u32, StoreError> {
         let now = self.clock().now().0;
         self.writer()
-            .call(move |conn| settle_rows(conn, &deleted, &tagged, now))
+            .call(move |conn| retag::record_tagged(conn, &tagged, now))
             .await
             .map_err(StoreError::from)?
     }
@@ -890,7 +574,7 @@ impl crate::App {
     /// Rewrites every filed path from one library root to another (14.3). The user moved the folder; this makes the
     /// store say so.
     ///
-    /// One writer call after the filesystem work, like `settle_library_rows`: the store is the last thing to change.
+    /// One writer call after the filesystem work, like `record_tagged`: the store is the last thing to change.
     pub async fn repoint_library_root(&self, from: &Path, to: &Path) -> Result<u32, StoreError> {
         let from = from.to_path_buf();
         let to = to.to_path_buf();

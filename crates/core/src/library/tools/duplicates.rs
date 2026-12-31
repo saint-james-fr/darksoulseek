@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use domain::search::{is_credited_variant, library_stem};
+use domain::search::{is_credited_variant, library_stem, normalize_for_match};
 use domain::{FileId, ReleaseId};
 
 use super::FiledTrack;
+use crate::library::identity::path_key;
 use crate::library::read_audio;
 
 /// One filed copy inside a duplicate group (path is the identity — `FileId` may collide after a legacy import).
@@ -37,7 +38,8 @@ impl Duplicates {
 /// Files a release holds twice for one track, in two passes over the same folder.
 ///
 /// One: `library_stem` is the key, so a position difference or a "(2)" copy counter does not hide a duplicate — the
-/// same rule the filing gate uses.
+/// same rule the filing gate uses. A record can also hold two tracks of one title, so the lengths have to agree too
+/// (within [`SAME_FILE_SECS`]), and a number the title itself ends with ("Etude (2)") is never read as a counter.
 ///
 /// Two: a folder can hold the same album twice under two naming conventions, one of which repeats the performing
 /// artist in the file name ("1. The 24-Carat Black - Synopsis One…" beside "01. Synopsis One…"). The release artist
@@ -55,45 +57,81 @@ pub fn duplicates(tracks: &[FiledTrack]) -> Vec<Duplicates> {
 }
 
 /// A different rip of one performance, not two recordings: several seconds apart at most, where two takes of a
-/// track differ by far more. The 0.5 s tolerance the same-name pass uses is for copies of *one* file.
+/// track differ by far more.
 const SAME_PERFORMANCE_SECS: f64 = 5.0;
 
+/// Copies of one recording: the same rip in another format differs by the encoder's padding, no more.
+const SAME_FILE_SECS: u32 = 2;
+
 fn exact_duplicates(tracks: &[FiledTrack]) -> Vec<Duplicates> {
-    let mut by_key: BTreeMap<(ReleaseId, String), Vec<&FiledTrack>> = BTreeMap::new();
+    let mut by_key: BTreeMap<(ReleaseId, String, Option<String>), Vec<&FiledTrack>> =
+        BTreeMap::new();
     for track in tracks {
         by_key
-            .entry((track.release, stem_of(track)))
+            .entry((track.release, stem_of(track), closing_number(&track.title)))
             .or_default()
             .push(track);
     }
     by_key
         .into_iter()
-        .filter_map(|((release, _), group)| {
+        .flat_map(|((release, ..), group)| {
             // Path is identity: a legacy import can leave every row on `filed_file_id = 0`.
             let mut seen_paths = std::collections::HashSet::new();
-            let mut title = String::new();
-            let copies: Vec<DuplicateCopy> = group
+            let distinct: Vec<&FiledTrack> = group
                 .into_iter()
-                .filter(|track| seen_paths.insert(track.path.as_path()))
-                .map(|track| {
-                    if title.is_empty() {
-                        title.clone_from(&track.title);
-                    }
-                    DuplicateCopy {
-                        file: track.file,
-                        position: track.position.clone(),
-                        path: track.path.clone(),
-                    }
-                })
+                .filter(|track| seen_paths.insert(path_key(&track.path)))
                 .collect();
-            (copies.len() > 1).then_some(Duplicates {
-                title,
-                release,
-                copies,
-                credited_variant: false,
-            })
+            same_length_groups(&distinct)
+                .into_iter()
+                .map(move |copies| Duplicates {
+                    title: copies[0].title.clone(),
+                    release,
+                    copies: copies.into_iter().map(copy_of).collect(),
+                    credited_variant: false,
+                })
         })
         .collect()
+}
+
+/// The files of one name split by length, each group in the order it came. A file whose length cannot be read is
+/// alone: nothing proves it is a copy.
+fn same_length_groups<'a>(tracks: &[&'a FiledTrack]) -> Vec<Vec<&'a FiledTrack>> {
+    if tracks.len() < 2 {
+        return Vec::new();
+    }
+    let mut groups: Vec<(u32, Vec<&FiledTrack>)> = Vec::new();
+    for &track in tracks {
+        let Some(secs) = read_audio(&track.path).and_then(|truth| truth.duration_secs) else {
+            continue;
+        };
+        match groups
+            .iter_mut()
+            .find(|(first, _)| first.abs_diff(secs) <= SAME_FILE_SECS)
+        {
+            Some((_, group)) => group.push(track),
+            None => groups.push((secs, vec![track])),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(_, group)| group)
+        .filter(|group| group.len() > 1)
+        .collect()
+}
+
+fn copy_of(track: &FiledTrack) -> DuplicateCopy {
+    DuplicateCopy {
+        file: track.file,
+        position: track.position.clone(),
+        path: track.path.clone(),
+    }
+}
+
+/// The number a title ends with, brackets or not.
+fn closing_number(title: &str) -> Option<String> {
+    let title = normalize_for_match(title);
+    let last = title.rsplit(' ').next()?;
+    (!last.is_empty() && last.bytes().all(|b| b.is_ascii_digit())).then(|| last.to_owned())
 }
 
 /// The second pass: one file per (release, stem) that pass one left alone, paired with another by credited title.
@@ -134,18 +172,7 @@ fn credited_duplicates(tracks: &[FiledTrack], taken: &[Duplicates]) -> Vec<Dupli
         groups.push(Duplicates {
             title: kept.title.clone(),
             release: track.release,
-            copies: vec![
-                DuplicateCopy {
-                    file: kept.file,
-                    position: kept.position.clone(),
-                    path: kept.path.clone(),
-                },
-                DuplicateCopy {
-                    file: extra.file,
-                    position: extra.position.clone(),
-                    path: extra.path.clone(),
-                },
-            ],
+            copies: vec![copy_of(kept), copy_of(extra)],
             credited_variant: true,
         });
     }

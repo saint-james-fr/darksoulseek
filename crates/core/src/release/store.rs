@@ -98,15 +98,20 @@ pub(crate) fn list_active_transfers(
     Ok(actives)
 }
 
-pub(crate) fn claimed_library_folders(
+/// Every album folder and every filed file that belongs to another release than `except`: what a filing for `except`
+/// may neither move into nor share.
+pub(crate) fn claimed_library_paths(
     conn: &Connection,
     except: ReleaseId,
 ) -> Result<HashSet<PathBuf>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT library_path FROM releases WHERE library_path IS NOT NULL AND id != ?1",
+        "SELECT library_path FROM releases WHERE library_path IS NOT NULL AND id != ?1
+         UNION SELECT filed_path FROM tracks WHERE filed_path IS NOT NULL AND release_id != ?1",
     )?;
     let rows = statement.query_map([except.0], |row| row.get::<_, String>(0))?;
-    Ok(rows.filter_map(Result::ok).map(PathBuf::from).collect())
+    Ok(rows
+        .map(|row| row.map(PathBuf::from))
+        .collect::<Result<_, _>>()?)
 }
 
 pub fn load_release(conn: &Connection, id: ReleaseId) -> Result<Option<Release>, StoreError> {

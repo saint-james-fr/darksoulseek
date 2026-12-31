@@ -337,7 +337,7 @@ fn allowed_gap(len: usize) -> usize {
 /// (`CD01 01. Landslide - Hear My People`) or the album, so the title is the tail of the name; sometimes the file
 /// drops a mix note, so the name is the head of the title. A short title is safe here — `fez` only matches a name
 /// that ends with the word, not every name containing the letters.
-fn names_the_same(file: &str, title: &str) -> bool {
+pub(super) fn names_the_same(file: &str, title: &str) -> bool {
     if file.is_empty() || title.is_empty() {
         return false;
     }

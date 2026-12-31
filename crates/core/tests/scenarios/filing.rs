@@ -4,12 +4,13 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use domain::{Catalog, Position, ReleaseBuilder, ReleaseId, TransferId};
+use domain::{Catalog, FileId, Input, Position, ReleaseBuilder, ReleaseId, TransferId};
+use dss_core::jobs::Origin;
 use dss_core::library::{
     LibraryFs, NoopTagWriter, file_into_library_for_transfer, pick_album_folder, unique_file_name,
 };
 use dss_core::settings::Folders;
-use dss_testkit::FakeLibraryFs;
+use dss_testkit::{FakeLibraryFs, FakePeer, World, release_tracks};
 
 #[test]
 fn filing_names_and_clashes() {
@@ -108,4 +109,85 @@ fn filing_names_and_clashes_on_disk() {
     );
 
     assert_eq!(library.paths_under(first.parent().unwrap()).len(), 2);
+}
+
+/// Titles that differ by a number used to be filed onto one file: the second download never arrived in the library and
+/// the release still said Complete.
+#[test]
+fn every_part_of_a_piece_is_filed() {
+    let titles = ["Free Jazz (Part 1)", "Free Jazz (Part 2)", "Lonely Woman"];
+    let mut world = World::new();
+    world
+        .slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(
+            "Music\\Ornette Coleman\\Free Jazz",
+            &titles,
+            "flac",
+        ));
+    let release = world.sync(&release_tracks(
+        1001,
+        "Ornette Coleman - Free Jazz",
+        &[("A1", titles[0]), ("B1", titles[1]), ("B2", titles[2])],
+    ));
+    world.user().hunt(release).unwrap();
+    world.run_until_idle();
+    world.user().download_best(release).unwrap();
+    world.run_until_idle();
+
+    let mut names: Vec<String> = world
+        .library_files()
+        .iter()
+        .filter_map(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
+        .collect();
+    names.sort();
+    assert_eq!(names, titles.map(|title| format!("{title}.flac")));
+}
+
+/// A second release may adopt a file inside the first one's folder. The first one must then file its own track
+/// beside it, not on it.
+#[test]
+fn a_download_never_shares_a_file_another_release_is_filed_on() {
+    let mut world = World::new();
+    world
+        .slskd()
+        .add_peer(FakePeer::new("flac-full").sharing_album(
+            "Music\\Broadcast\\Tender Buttons",
+            &["Paper Girl"],
+            "flac",
+        ));
+    let owner = world.sync(&release_tracks(
+        1001,
+        "Broadcast - Tender Buttons",
+        &[("A1", "Paper Girl")],
+    ));
+    let other = world.sync(&release_tracks(
+        1002,
+        "Various - Hits",
+        &[("1", "Paper Girl")],
+    ));
+    let album = world.library_root().join("Broadcast - Tender Buttons");
+    let taken = album.join("Paper Girl.flac");
+    world
+        .handle(
+            other,
+            Input::LocalFileFiled {
+                position: Position("1".into()),
+                file: FileId(77),
+                album_folder: world
+                    .library_root()
+                    .join("Hits")
+                    .to_string_lossy()
+                    .into_owned(),
+                path: taken.to_string_lossy().into_owned(),
+            },
+            Origin::User,
+        )
+        .unwrap();
+
+    world.user().hunt(owner).unwrap();
+    world.run_until_idle();
+    world.user().download_best(owner).unwrap();
+    world.run_until_idle();
+
+    assert_eq!(world.library_files(), [album.join("Paper Girl (2).flac")]);
 }

@@ -208,7 +208,9 @@ fn run(case: Case) -> Result<(), String> {
         ));
     }
     let (tagged, patch) = &applied[0];
-    if tagged != &filed {
+    // A new file is tagged before it joins the library; a file already there is tagged where it is.
+    let in_place = tagged.starts_with(&folders.library);
+    if (in_place && tagged != &filed) || tagged.extension() != filed.extension() {
         return Err(format!(
             "tagged {}, filed {}",
             tagged.display(),

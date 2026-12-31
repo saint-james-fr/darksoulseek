@@ -160,7 +160,8 @@ _Avoid_: Health (retired nav label), cleanup (legacy report kind), enrich (retir
 One tab in the Maintenance hub for a class of finding — e.g. **names** (title/tag mismatches), **broken** (missing or unreadable filed paths), **missing** (rescue files for wanted tracks), **untracked**, **orphans** (album folders with audio but no filed track), **extra** (folder holds far more than the index), **dupes** (keeper/drop per group, not bulk apply), **plan** (review toggles then apply from JSON).
 
 **Maintenance report**:
-The paired markdown + JSON written when a maintenance scan completes (`maintenance-*` under the data reports folder). Apply is authorized only by paths listed in the JSON.
+The paired markdown + JSON written when a maintenance scan completes (`maintenance-*` under the data reports folder). Apply is authorized only by paths listed in the JSON, and each path is
+checked again against the store and the disk before a file is deleted or a reference is cleared.
 _Avoid_: Health report, cleanup report.
 
 **Row fix**:
@@ -168,7 +169,8 @@ A single maintenance action on one file or track (rename, write tags, file into 
 _Avoid_: Patch, heal.
 
 **Clear stale filed reference**:
-When the store still says **filed** but the path is missing or unusable on disk — `decide` returns the track to **missing** so hunt or rescue can continue.
+When the store still says **filed** but the path is missing or unusable on disk, checked again at that moment while the
+library folder is really there — `decide` returns the track to **missing** so hunt or rescue can continue.
 _Avoid_: Manual SQL, unticking wanted.
 
 **Bulk plan**:
@@ -180,7 +182,7 @@ The row-level audit payload inside a maintenance scan (`HealthDto` in IPC). Show
 _Avoid_: Health page, library health command (retired entry points).
 
 **Repoint**:
-Rewrite stored file paths after you moved the library root on disk — the files are already where you put them; the store catches up.
+Rewrite stored file and album folder paths after you moved the library root on disk — the files are already where you put them; the store catches up.
 _Avoid_: Move library, migrate (repoint does not relocate bytes).
 
 ## Human attention

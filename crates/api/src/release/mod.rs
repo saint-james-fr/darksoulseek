@@ -543,8 +543,9 @@ pub struct ArtworkVariantDto {
     pub thumb_base64: String,
     pub preview_base64: String,
     pub mime: &'static str,
-    pub width: u32,
-    pub height: u32,
+    /// The picture's own size, not the preview's. Absent when its header does not say.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
     pub sources: Vec<ArtworkSourceDto>,
     pub positions: Vec<String>,
 }
@@ -589,8 +590,8 @@ pub async fn scan_release_artwork<D, S, C>(
             thumb_base64: B64.encode(variant.thumb_jpeg),
             preview_base64: B64.encode(variant.preview_jpeg),
             mime: "image/jpeg",
-            width: 480,
-            height: 480,
+            width: variant.size.map(|(width, _)| width),
+            height: variant.size.map(|(_, height)| height),
             sources: variant.sources.into_iter().map(Into::into).collect(),
             positions: variant.positions,
         })
