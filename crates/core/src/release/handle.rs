@@ -3,12 +3,13 @@ use std::sync::Arc;
 
 use domain::{
     Context, Decision, Download, History, Input, JobPayload, ListedRelease, Rejected, Release,
-    ReleaseId, Timestamp, TrackOutcome, Transfer, TransferState, decide,
+    ReleaseId, Timestamp, TrackOutcome, Transfer, TransferId, TransferState, decide,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 use super::store::{insert_empty_release, load_release, save_release};
 use crate::app::App;
+use crate::jobs::queue::{origin_from_sql, origin_to_sql};
 use crate::jobs::{Origin, enqueue, withdraw};
 use crate::peers::{
     DEFAULT_NON_SHARER_MEMORY_MS, DEFAULT_OFFLINE_SKIP_MS, accrue_skips, apply_signals,
@@ -223,6 +224,18 @@ fn write(
     }
     let mut enqueued = false;
     for job in &decision.jobs {
+        let origin = match job {
+            JobPayload::RequestTransfers { transfer, .. } => {
+                download_origin(conn, transfer, origin)?
+            }
+            JobPayload::FetchRelease { .. }
+            | JobPayload::ReleaseSearch { .. }
+            | JobPayload::TrackSearch { .. }
+            | JobPayload::CancelTransfers { .. }
+            | JobPayload::CoverArt { .. }
+            | JobPayload::FileTrack { .. }
+            | JobPayload::DiscogsSync { .. } => origin,
+        };
         enqueued |= enqueue(conn, job, origin, now)?.is_some();
     }
     apply_signals(conn, now, &decision.peer_signals)?;
@@ -238,6 +251,22 @@ fn write(
         enqueued,
         library_disk,
     })
+}
+
+/// Who asked for this download, remembered on its row: a failover is decided in the background, and its request still
+/// belongs to whoever started the download.
+fn download_origin(
+    conn: &Connection,
+    transfer: &TransferId,
+    origin: Origin,
+) -> Result<Origin, StoreError> {
+    let kept: String = conn
+        .prepare_cached(
+            "UPDATE transfers SET origin = CASE ?2 WHEN 'background' THEN origin ELSE ?2 END
+             WHERE id = ?1 RETURNING origin",
+        )?
+        .query_row((&transfer.0, origin_to_sql(origin)), |row| row.get(0))?;
+    origin_from_sql(&kept)
 }
 
 fn library_disk_changed(before: &Release, after: &Release) -> bool {
