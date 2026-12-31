@@ -1,8 +1,8 @@
 // The installable shell. The app is one HTML file plus hashed assets, so the cache is the shell and the assets it
-// loaded; API calls, SSE and auth are never cached. Registration is skipped on plain-HTTP LAN origins by pwa.ts.
+// loaded; everything else (API calls, SSE, auth, music files) always goes to the daemon. Registration is skipped on plain-HTTP LAN origins by pwa.ts.
 //
 // Bump VERSION when the precache list or the fetch strategy changes.
-const VERSION = "darksoulseek-v1";
+const VERSION = "darksoulseek-v2";
 const SHELL = [
   "/",
   "/index.html",
@@ -14,7 +14,16 @@ const SHELL = [
 ];
 
 // Same-origin paths that must always go to the daemon: a cached 401 or a cached event stream is worse than offline.
-const BYPASS = ["/api/", "/events", "/healthz", "/login", "/register", "/auth/status", "/logout"];
+const BYPASS = [
+  "/api/",
+  "/events",
+  "/healthz",
+  "/login",
+  "/register",
+  "/auth/status",
+  "/logout",
+  "/library/audio",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -52,12 +61,21 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          void caches.open(VERSION).then((cache) => cache.put("/index.html", copy));
+          // An error page is not the shell.
+          if (response.ok) {
+            const copy = response.clone();
+            void caches.open(VERSION).then((cache) => cache.put("/index.html", copy));
+          }
           return response;
         })
         .catch(() => caches.match("/index.html").then((cached) => cached ?? caches.match("/offline.html"))),
     );
+    return;
+  }
+
+  // Only what is known to never change is kept: a file under any other path may differ on the next read, and a
+  // library's worth of audio would fill the disk.
+  if (!url.pathname.startsWith("/assets/") && !SHELL.includes(url.pathname)) {
     return;
   }
 
