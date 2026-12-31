@@ -40,13 +40,27 @@ fn during(what: impl Into<String>) -> impl FnOnce(io::Error) -> BackupError {
     }
 }
 
-/// Writes one snapshot under `root` and returns its folder.
+/// Writes one snapshot under `root` and returns its folder. One that fails leaves nothing: on a full disk, a daemon
+/// that keeps restarting would otherwise add a partial copy every time.
 pub fn write(db: &Path, root: &Path, label: &str) -> Result<PathBuf, BackupError> {
     let folder = unique(root, label);
     fs::create_dir_all(&folder).map_err(during(format!("creating {}", folder.display())))?;
-    store::snapshot(db, &folder.join(DB))?;
-    copy_companions(db.parent().unwrap_or_else(|| Path::new(".")), &folder)?;
+    let written = store::snapshot(db, &folder.join(DB))
+        .map_err(BackupError::from)
+        .and_then(|()| copy_companions(db.parent().unwrap_or_else(|| Path::new(".")), &folder));
+    if let Err(error) = written {
+        discard(&folder);
+        return Err(error);
+    }
     Ok(folder)
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "removes only the snapshot folder this call has just made"
+)]
+fn discard(folder: &Path) {
+    fs::remove_dir_all(folder).ok();
 }
 
 /// Copies the companions `from` holds. One it does not hold is left alone in `to`.
@@ -209,6 +223,20 @@ mod tests {
             let mode = fs::metadata(folder.join("password")).unwrap().permissions();
             assert_eq!(mode.mode() & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn a_backup_that_fails_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = store(dir.path());
+        // The secrets cannot be read, after the database was already copied.
+        fs::remove_file(dir.path().join("secrets.json")).unwrap();
+        fs::create_dir(dir.path().join("secrets.json")).unwrap();
+        let root = dir.path().join("backups");
+
+        assert!(write(&db, &root, "backup").is_err());
+
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
     }
 
     #[test]
