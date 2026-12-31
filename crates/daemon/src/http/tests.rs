@@ -9,6 +9,7 @@ use std::time::Duration;
 use domain::{FileId, ReleaseBuilder, ReleaseId, TrackOutcome};
 use dss_core::App;
 use dss_core::clock::SystemClock;
+use dss_core::settings::Folders;
 use dss_core::store::{Readers, Writer, open};
 use dss_core::testing::{save_release, with_connection};
 use dss_runtime::Paths;
@@ -140,6 +141,16 @@ impl Daemon {
         self.dir.path().join("library")
     }
 
+    async fn save_folders(&self) {
+        let folders = Folders {
+            downloads: self.dir.path().join("downloads"),
+            incomplete: self.dir.path().join("incomplete"),
+            library: self.library(),
+            shared: None,
+        };
+        self.ctx.api.app.save_folders(folders).await.unwrap();
+    }
+
     /// Files `path` as the only track of `release`.
     async fn file(&self, release: i64, path: &Path) {
         let mut built = ReleaseBuilder::new(ReleaseId(release))
@@ -187,8 +198,8 @@ async fn hang_up(connection: TcpStream) {
     }
 }
 
-/// A bulk apply that lost its browser half way: the deleted copy is in the log, the retagged file is recorded, and the
-/// page that comes back is told the pass finished.
+/// A bulk apply that lost its browser half way: the retagged file is recorded, the copy is deleted and in the log, and
+/// the page that comes back is told the pass finished.
 #[tokio::test(flavor = "multi_thread")]
 #[expect(
     clippy::disallowed_methods,
@@ -199,6 +210,7 @@ async fn an_apply_finishes_its_records_after_the_browser_hangs_up() {
     let mut events = daemon.ctx.events.subscribe();
     let library = daemon.library();
     std::fs::create_dir_all(&library).unwrap();
+    daemon.save_folders().await;
     let kept = library.join("Track.flac");
     let copy = library.join("Track.mp3");
     let gone = library.join("gone.flac");
@@ -210,15 +222,21 @@ async fn an_apply_finishes_its_records_after_the_browser_hangs_up() {
         &kept,
     )
     .unwrap();
-    std::fs::write(&copy, "a lossy copy").unwrap();
+    // A real copy: the apply only deletes a file whose name and length say it is one.
+    let encoded = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .args([&kept, &copy])
+        .status();
+    assert!(encoded.unwrap().success());
     daemon.file(1, &kept).await;
     daemon.file(2, &gone).await;
     let report = daemon.dir.path().join("reports/maintenance-1.json");
     std::fs::create_dir_all(report.parent().unwrap()).unwrap();
     std::fs::write(&report, report_json(&kept, &copy, &gone)).unwrap();
 
-    // The stale row is cleared through the writer, after the files and before the records: holding the writer stops the
-    // pass exactly there.
+    // The first record is written once the files are tagged and before the copy goes: holding the writer stops the pass
+    // exactly there.
+    let untagged = std::fs::read(&kept).unwrap();
     let (release_writer, held) = std::sync::mpsc::channel::<()>();
     let app = daemon.ctx.api.app.clone();
     let holding = tokio::spawn(async move {
@@ -234,8 +252,12 @@ async fn an_apply_finishes_its_records_after_the_browser_hangs_up() {
         })
         .to_string(),
     );
-    eventually("the copy is deleted", || !copy.exists()).await;
+    eventually("the file is tagged", || {
+        std::fs::read(&kept).unwrap() != untagged
+    })
+    .await;
     hang_up(request).await;
+    assert!(copy.exists());
     release_writer.send(()).unwrap();
     holding.await.unwrap();
 
@@ -276,7 +298,7 @@ fn report_json(kept: &Path, copy: &Path, gone: &Path) -> String {
             "missingOnDisk": [], "untracked": [], "extraCopies": [], "duplicates": [], "deleteLogPath": "",
         },
         "plan": { "releases": [{
-            "changes": [{ "path": kept }],
+            "changes": [{ "path": kept, "fields": [] }],
             "candidates": [{ "path": copy, "kept": kept, "why": "lossy_copy" }],
         }]},
     })
@@ -525,7 +547,7 @@ async fn audio_is_streamed_whole_or_by_range() {
         .ctx
         .api
         .app
-        .save_folders(dss_core::settings::Folders {
+        .save_folders(Folders {
             downloads: elsewhere.clone(),
             incomplete: elsewhere,
             library,
