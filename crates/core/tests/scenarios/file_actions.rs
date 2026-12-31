@@ -661,6 +661,46 @@ fn a_scan_knows_a_filed_file_however_its_name_is_encoded() {
     ));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_scan_removes_what_a_killed_rewrite_left_in_the_library() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl"), ("A2", "Microscopic")]);
+    shelf.filed("A1", "Paper Girl.flac", 5);
+    let elsewhere = shelf.log.with_file_name("elsewhere").join("B-side.flac");
+    song(&elsewhere, 5);
+    file_on(&mut shelf.world, shelf.release, "A2", &elsewhere);
+    let mut ended = Command::new("/bin/sh")
+        .args(["-c", "exit 0"])
+        .spawn()
+        .expect("a process");
+    ended.wait().expect("it ends");
+    let leftover = format!(".dss-{}-0.flac", ended.id());
+    fs::write(shelf.album.join(&leftover), b"half a song").expect("inside");
+    fs::write(elsewhere.with_file_name(&leftover), b"half a song").expect("outside");
+    let scan = |shelf: &Shelf| {
+        let app = shelf.world.app();
+        shelf
+            .world
+            .block_on(app.scan_library(None, || false, |_, _, _| {}))
+            .expect("the library is there")
+            .expect("nobody stopped it");
+    };
+
+    // The files carry the computer's time, whatever the world's clock says: far enough for both.
+    scan(&shelf);
+    assert!(shelf.album.join(&leftover).exists(), "it may be in use");
+    shelf
+        .world
+        .advance(std::time::Duration::from_hours(24 * 365 * 100));
+    scan(&shelf);
+
+    assert_eq!(shelf.names(), ["Paper Girl.flac"]);
+    assert!(
+        elsewhere.with_file_name(&leftover).exists(),
+        "nothing outside the library is touched"
+    );
+}
+
 // --- moving the library ---
 
 #[test]

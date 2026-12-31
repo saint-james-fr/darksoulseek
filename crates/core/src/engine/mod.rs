@@ -21,6 +21,8 @@ pub use self::client::{Connect, EngineSlskd, HttpConnect};
 pub use self::plan::{EnginePlan, Host};
 pub(crate) use self::plan::{EngineSecrets, plan};
 pub use self::port_check::{PortCheck, PortProbe, PortProbeError};
+#[cfg(unix)]
+pub(crate) use self::sidecar::process_runs;
 pub use self::sidecar::{STOP_GRACE, Sidecar, SidecarError};
 pub use self::spec::{
     BUNDLED_PORTS, LISTEN_PORT, Ports, SidecarSpec, SoulseekAccount, refused_folders,

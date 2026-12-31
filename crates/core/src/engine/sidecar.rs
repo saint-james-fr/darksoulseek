@@ -318,6 +318,25 @@ fn group_alive(group: u32) -> bool {
     status.is_ok_and(|status| status.success())
 }
 
+/// Whether any program runs under `pid`. Yes when that cannot be found out.
+#[cfg(unix)]
+pub(crate) fn process_runs(pid: u32) -> bool {
+    // A slim container has no `ps`, and Linux needs none.
+    if Path::new("/proc/self").exists() {
+        return Path::new("/proc").join(pid.to_string()).exists();
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "core::engine is where the app inspects processes"
+    )]
+    let status = std::process::Command::new("/bin/ps")
+        .args(["-p", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    status.map_or(true, |status| status.success())
+}
+
 /// A pid can be reused; only a watchdog whose command line names this binary is ours.
 #[cfg(unix)]
 fn runs_binary(pid: u32, binary: &Path) -> bool {

@@ -14,6 +14,8 @@ Maintenance scans can take minutes on a large library and write `maintenance-*.j
 - A new scan **replaces** the in-memory session when it completes; cancel leaves the previous session intact.
 - A scan is one pass: the page's rows, the saved plan and the markdown report come from the same reads. It is refused, and
   saves nothing, while the library folder is away, because every file would look missing.
+- A scan changes no song. It removes only the hidden scratch files (`.dss-<process>-<number>`) that a killed rewrite left beside
+  the filed songs: inside the library, untouched for a day, and only when that process no longer runs.
 - **Apply** always reads the report path shown in the session (same gate as today: paths listed in JSON only).
 
 ## Consequences

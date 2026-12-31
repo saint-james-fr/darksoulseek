@@ -1,10 +1,12 @@
 //! The library scan: one pass over the filed tracks and the folders they live in.
 //!
 //! Every file is read once and every folder is classified once. The rows the page shows, the plan a bulk apply may run
-//! and the report a person reads are all made from that one answer, so they cannot disagree. Nothing is changed.
+//! and the report a person reads are all made from that one answer, so they cannot disagree. No song is changed: the
+//! scan only removes the hidden scratch files a killed rewrite left beside them.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use domain::ReleaseId;
 
@@ -13,9 +15,10 @@ use crate::settings::read_settings;
 use crate::store::StoreError;
 
 use super::audit::{AuditReport, IdentityRead, audit, read_identity};
-use super::local_file::LocalFileError;
+use super::local_file::{LocalFileError, path_inside_library};
 use super::present::{file_names, missing_but_present};
 use super::report::{MissingButPresent, ReleaseReport, RunReport, TagChange, tag_change};
+use super::rewrite::sweep;
 use super::tags::patch_for_track;
 use super::tools::{
     Duplicates, ExtraCopyFolder, FiledTrack, OrphanFolder, by_folder, catalog_of, duplicates,
@@ -70,6 +73,8 @@ impl App {
             })
             .await?;
         let root = folders.map(|folders| folders.library);
+        let now = SystemTime::UNIX_EPOCH
+            + Duration::from_millis(u64::try_from(self.clock().now().0).unwrap_or_default());
         tokio::task::spawn_blocking(move || {
             let away = || {
                 root.clone()
@@ -81,10 +86,17 @@ impl App {
             // One release's tracks say nothing about the folders of the others.
             let orphans_of = root.as_deref().filter(|_| release.is_none());
             let scan = scan(&tracks, &missing, orphans_of, &stopped, &on_progress);
-            match away() {
-                Some(root) => Err(LocalFileError::LibraryUnavailable(root)),
-                None => Ok(scan),
+            if let Some(root) = away() {
+                return Err(LocalFileError::LibraryUnavailable(root));
             }
+            if let (Some(_), Some(root)) = (&scan, &root) {
+                for (folder, _) in by_folder(&tracks) {
+                    if path_inside_library(&folder, root) {
+                        sweep(&folder, now);
+                    }
+                }
+            }
+            Ok(scan)
         })
         .await
         .map_err(|error| LocalFileError::Blocking(error.to_string()))?
