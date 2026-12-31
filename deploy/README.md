@@ -209,6 +209,8 @@ runs a two-minute timer that pulls whatever tag `SOULSEEK_IMAGE` names and recre
 changed. Point `.env` at that tag once (`just deploy-server --image ghcr.io/saint-james-fr/darksoulseek:develop`) and
 every merged PR lands on the host within a few minutes. A manual `just deploy-server --ref ...` pins a local image tag
 again, which the timer leaves alone until `SOULSEEK_IMAGE` names a registry tag.
+A daemon that is unhealthy or keeps restarting fails the timer's unit on every run, so a bad rollout stays in
+`systemctl --failed` until it is fixed. The timer does not roll back by itself.
 
 **Credentials:** a fresh store is started with `--bootstrap-admin`, so the first sign-in is **admin/admin** (only
 when no account exists). The browser then shows **Set up your account** and the daemon refuses every API command
