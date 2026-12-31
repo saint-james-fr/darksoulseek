@@ -79,8 +79,17 @@ fn stage_download(
         return Err(LibraryError::DownloadMissing);
     };
     let staging = folders.incomplete.join(scratch.staged(&name));
-    library.rename(&path, &staging)?;
+    set_aside(library, &path, &staging)?;
     Ok(staging)
+}
+
+/// Moves a download to one of its names in the incomplete folder. Nobody else uses these names, so an empty file there is
+/// what an interrupted move left.
+fn set_aside(library: &dyn LibraryFs, from: &Path, to: &Path) -> Result<(), LibraryError> {
+    if library.file_len(to) == Some(0) {
+        library.remove_file(to)?;
+    }
+    Ok(library.rename(from, to)?)
 }
 
 /// The names one download has while it waits to be filed. They say which transfer, peer and remote file it is, so what
@@ -248,7 +257,7 @@ pub fn file_into_library_for_transfer<S: BuildHasher>(
     // The tags are written before the file joins the library, so the library only ever holds finished files.
     let ready = folders.incomplete.join(scratch.ready(&landed));
     if ready != staging {
-        library.rename(&staging, &ready)?;
+        set_aside(library, &staging, &ready)?;
     }
     if let Err(error) = tagger.apply(&ready, &patch) {
         if error.kind() == ErrorKind::InvalidData {

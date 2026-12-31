@@ -297,6 +297,33 @@ fn a_filing_the_library_refused_is_finished_by_the_next_run() {
     assert_eq!(secs(&filed), Some(5));
 }
 
+/// Where there are no hard links a move reserves its new name with an empty file, and the app can die right there.
+#[cfg(unix)]
+#[test]
+fn an_empty_leftover_among_the_waiting_downloads_stops_nothing() {
+    let shelf = Shelf::new(&[("A1", "Intro")]);
+    shelf.land("intro.flac", 5);
+    shelf.file_into_a_locked_album("A1", "intro.flac");
+    let waiting: Vec<PathBuf> = fs::read_dir(&shelf.folders.incomplete)
+        .expect("the folder")
+        .map(|entry| entry.expect("an entry").path())
+        .collect();
+    let [ready] = waiting.as_slice() else {
+        unreachable!("one download waits: {waiting:?}")
+    };
+    let name = ready.file_name().expect("a name").to_string_lossy();
+    let staged = ready.with_file_name(name.strip_prefix("ready-").expect("it was ready"));
+    for empty in [ready, &staged] {
+        fs::write(empty, b"").expect("the leftover");
+    }
+    shelf.land("intro.flac", 5);
+
+    let filed = shelf.file("A1", "intro.flac").expect("filed");
+
+    assert_eq!(secs(&filed), Some(5));
+    assert_eq!(shelf.waiting(), 0);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_position_that_starts_like_another_does_not_take_its_file() {
