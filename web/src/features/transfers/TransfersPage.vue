@@ -19,7 +19,7 @@ import UiSelectAll from "@/shared/ui/UiSelectAll.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
-import { useDensity } from "@/shared/ui/density";
+import { densityVars, useDensity } from "@/shared/ui/density";
 import { useBulkAction } from "@/shared/ui/use-bulk-action";
 import { useSelection } from "@/shared/ui/use-selection";
 import { transferLine, transferProgress } from "@/shared/transfer-text";
@@ -134,9 +134,7 @@ const rowGrid =
 <template>
   <section
     class="transfers grid gap-lg"
-    :class="
-      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
-    "
+    :class="densityVars(density)"
     aria-labelledby="transfers-title"
     :aria-busy="loading"
   >
@@ -147,7 +145,7 @@ const rowGrid =
       description="What is moving, and what is waiting at a peer."
     >
       <template #actions>
-        <UiDensityControl v-model="density" />
+        <UiDensityControl v-if="shown.length > 0" v-model="density" />
       </template>
     </UiPageHeader>
     <UiTabRow :tabs="tabItems" :current="activeTab" label="Transfer state" />
@@ -182,7 +180,6 @@ const rowGrid =
           :artist="line.release.artist"
           :title="line.release.title"
           :density="density"
-          keep-meta
           reveal-action
           :class="rowGrid"
         >

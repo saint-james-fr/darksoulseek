@@ -154,6 +154,8 @@ const usedByUtility = (name: string, source: string): boolean => {
 describe("design tokens", () => {
   const css = read(tokenFile);
   const tokens = declared(css);
+  /** Not tokens: `densityVars` sets these on a list page's root, for the page and the heads under it. */
+  const densityVars = declared(read(join("shared", "ui", "density.ts")));
 
   it("are found", () => {
     expect(tokens.size).toBeGreaterThan(50);
@@ -163,7 +165,9 @@ describe("design tokens", () => {
   it.each(styled)("%s only references tokens that exist", (path) => {
     const css = read(path);
     const local = declared(css);
-    const unknown = [...referenced(css)].filter((name) => !tokens.has(name) && !local.has(name));
+    const unknown = [...referenced(css)].filter(
+      (name) => !tokens.has(name) && !local.has(name) && !densityVars.has(name),
+    );
     expect(unknown).toEqual([]);
   });
 

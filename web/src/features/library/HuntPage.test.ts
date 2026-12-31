@@ -45,6 +45,8 @@ it("lands on sources found, so the page opens on results", async () => {
   const tabs = within(screen.getByRole("navigation", { name: "Hunt state" }));
   expect(tabs.getByRole("link", { name: /Sources found/ }).getAttribute("aria-current")).toBe("page");
   expect(await screen.findByRole("heading", { name: "No sources waiting" })).toBeTruthy();
+  // No rows, so nothing for a density to change.
+  expect(screen.queryByRole("radiogroup", { name: "Row density" })).toBeNull();
 });
 
 it("says where a never-hunted release stays", async () => {
@@ -247,10 +249,10 @@ it("stops every ticked hunt, and forgets the ticks on another tab", async () => 
   });
 });
 
-it("toggles the row density from the page header and keeps the state cell in compact", async () => {
+it("toggles the row density from the page header and keeps the scope and state in compact", async () => {
   mockApp({
     getSettings: () => onboarded,
-    listReleases: () => page([row({ id: 3, status: "hunting", hunting: true })]),
+    listReleases: () => page([row({ id: 3, status: "hunting", hunting: true, scope: "wantlist" })]),
   });
   await renderApp("/hunts/hunting");
 
@@ -260,6 +262,7 @@ it("toggles the row density from the page header and keeps the state cell in com
   const listRow = screen.getByRole("link", { name: /Tender Buttons/ }).closest(".list-row");
   expect(listRow?.getAttribute("data-density")).toBe("compact");
   expect(listRow?.textContent).toContain("Hunting");
+  expect(listRow?.textContent).toContain("Wantlist");
   expect(within(listRow as HTMLElement).getByRole("img")).toBeTruthy();
   expect(localStorage.getItem("darksoulseek.list_density")).toBe("compact");
 });

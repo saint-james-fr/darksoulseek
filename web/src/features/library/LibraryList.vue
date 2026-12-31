@@ -27,7 +27,7 @@ import { useSettingsMutation } from "@/shared/settings/settings-mutation";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 
-import { useDensity } from "@/shared/ui/density";
+import { densityVars, useDensity } from "@/shared/ui/density";
 import {
   decadeParam,
   DEFAULT_FILTERS,
@@ -56,7 +56,7 @@ const props = defineProps<{
 
 /**
  * The library's five tracks: pick, art, record, state, action. The page owns them; the shared row only supplies the
- * grammar. `--cover-size` moves with the density, so the head and the rows cannot drift apart.
+ * grammar. `densityVars` moves the cover track and the gap with the density, so the head and the rows cannot drift apart.
  */
 const ROW_GRID =
   "grid-cols-[2rem_var(--cover-size)_minmax(0,1fr)_minmax(12.5rem,14rem)_8rem] max-shell:grid-cols-[2.75rem_var(--size-row-compact)_minmax(0,1fr)_auto]";
@@ -489,9 +489,7 @@ const emptyBody = computed(() => {
 <template>
   <section
     class="library grid gap-lg"
-    :class="
-      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
-    "
+    :class="densityVars(density)"
     :aria-labelledby="`${title.toLowerCase()}-title`"
     :aria-busy="releases.isPending.value || releases.isPlaceholderData.value"
   >
@@ -597,8 +595,8 @@ const emptyBody = computed(() => {
         </UiSelectionBar>
 
         <div
-          class="rows-head -mb-lg grid items-center border-b-[length:var(--border-hairline)] border-line py-xs text-callout text-fg-3"
-          :class="[ROW_GRID, density === 'compact' ? 'gap-sm' : 'gap-md']"
+          class="rows-head -mb-lg grid items-center gap-(--row-gap) border-b-[length:var(--border-hairline)] border-line py-xs text-callout text-fg-3"
+          :class="ROW_GRID"
         >
           <span class="pick flex justify-center">
             <UiCheckbox

@@ -16,7 +16,7 @@ import UiPageHeader from "@/shared/ui/UiPageHeader.vue";
 import UiSelectAll from "@/shared/ui/UiSelectAll.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
-import { useDensity } from "@/shared/ui/density";
+import { densityVars, useDensity } from "@/shared/ui/density";
 import { useBulkAction } from "@/shared/ui/use-bulk-action";
 import { useSelection } from "@/shared/ui/use-selection";
 
@@ -80,9 +80,7 @@ const rowGrid =
 <template>
   <section
     class="handling grid gap-lg"
-    :class="
-      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
-    "
+    :class="densityVars(density)"
     aria-labelledby="handling-title"
     :aria-busy="handling.isPending.value"
   >
@@ -96,7 +94,7 @@ const rowGrid =
         {{ rows.length }} {{ rows.length === 1 ? "track" : "tracks" }} retrying
       </template>
       <template #actions>
-        <UiDensityControl v-model="density" />
+        <UiDensityControl v-if="rows.length > 0" v-model="density" />
       </template>
     </UiPageHeader>
     <UiSelectionBar :count="selection.size.value" @clear="selection.clear()">
@@ -140,7 +138,6 @@ const rowGrid =
           action="Try now"
           :action-disabled="bulk.running.value !== null"
           :density="density"
-          keep-meta
           reveal-action
           :class="rowGrid"
           @action="retryOne.mutate(row)"

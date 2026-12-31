@@ -7,7 +7,7 @@ import UiProgress from "@/shared/ui/UiProgress.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSummaryStrip from "@/shared/ui/UiSummaryStrip.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
-import { useDensity } from "@/shared/ui/density";
+import { densityVars, useDensity } from "@/shared/ui/density";
 
 import MaintenanceLanePanels from "./MaintenanceLanePanels.vue";
 import { useMaintenancePage } from "./use-maintenance-page";
@@ -19,9 +19,7 @@ const density = useDensity();
 <template>
   <section
     class="maintenance"
-    :class="
-      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
-    "
+    :class="densityVars(density)"
     role="region"
     aria-labelledby="maintenance-title"
   >
@@ -32,7 +30,8 @@ const density = useDensity();
       description="Scan the filed library and fix what it finds."
     >
       <template #actions>
-        <UiDensityControl v-if="page.view.value" v-model="density" />
+        <!-- The bulk plan is a report, not rows: density would change nothing there. -->
+        <UiDensityControl v-if="page.view.value && page.resolvedLane.value !== 'plan'" v-model="density" />
         <UiButton
           :busy="page.maintenance.isFetching.value"
           @click="page.scope.value !== null && page.view.value ? page.scanAll() : page.refresh()"
