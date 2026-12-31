@@ -1,6 +1,6 @@
 //! The release page: catalog entry, tracklist, ranked candidates; hunting one release or a whole filter.
 
-use domain::{Input, Position, ReleaseId};
+use domain::{Input, Position, ReleaseId, Taking};
 use dss_core::jobs::Origin;
 use dss_core::release;
 use serde::{Deserialize, Serialize};
@@ -118,16 +118,6 @@ pub struct TrackRow {
     pub retry_attempts: Option<u32>,
     /// Milliseconds since the Unix epoch.
     pub next_retry_at: Option<f64>,
-    /// Gap-plan signal for wanted, missing tracks (`null` when filed or not in the plan).
-    pub plan_availability: Option<PlanTrackAvailabilityDto>,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Type)]
-#[serde(rename_all = "kebab-case")]
-pub enum PlanTrackAvailabilityDto {
-    Pick,
-    BelowFloor,
-    NoSource,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -368,6 +358,7 @@ pub async fn get_release<D, S, C>(
         detail.summary.rollup.status(),
         detail.summary.rollup,
         &detail.plan,
+        !detail.active_transfers.is_empty(),
     ));
     Ok(Some(ReleaseView {
         release: release_row(&detail.summary)?,
@@ -382,11 +373,7 @@ pub async fn get_release<D, S, C>(
             .map(|discogs| format!("https://www.discogs.com/release/{}", discogs.0)),
         library_folder: detail.library_folder.clone(),
         hunt_paused: detail.hunt_paused,
-        tracks: detail
-            .tracks
-            .iter()
-            .map(|track| track_row(track, &detail.plan))
-            .collect(),
+        tracks: detail.tracks.iter().map(track_row).collect(),
         candidates: detail.candidates.iter().map(candidate_dto).collect(),
         plan: plan_dto(&detail.plan),
         last_search: detail.last_search.map(last_search_dto),
@@ -639,7 +626,9 @@ pub async fn download_best<D, S, C>(
     release_id: u32,
 ) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
-    Ok(app.handle(id, Input::DownloadBest, Origin::User).await?)
+    Ok(app
+        .handle(id, Input::DownloadBest(Taking::Verified), Origin::User)
+        .await?)
 }
 
 /// "Download anyway": the same as [`download_best`] without the title and length check. Sent only after a refusal
@@ -650,7 +639,7 @@ pub async fn download_best_unverified<D, S, C>(
 ) -> Result<(), CommandError> {
     let id = ReleaseId(i64::from(release_id));
     Ok(app
-        .handle(id, Input::DownloadBestUnverified, Origin::User)
+        .handle(id, Input::DownloadBest(Taking::Unverified), Origin::User)
         .await?)
 }
 

@@ -5,17 +5,16 @@ use std::collections::HashSet;
 mod plan;
 mod signal;
 
-pub use plan::{
-    GapPlan, LeftOut, LeftOutReason, PlanPick, PlanTrackAvailability, plan_gaps, plan_ranked,
-    plan_track_availability,
-};
+pub use plan::{GapPlan, LeftOut, LeftOutReason, PlanPick, plan_ranked};
 
 use signal::{marks_source_rejected, peer_signals_for_failure};
 
 use crate::Rejected;
-use crate::decision::{Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem};
-use crate::input::MixPick;
-use crate::release::{Release, Track, TrackOutcome, Transfer, TransferState};
+use crate::decision::{
+    Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem, Withdraw,
+};
+use crate::input::{MixPick, Taking};
+use crate::release::{FailureReason, Release, Track, TrackOutcome, Transfer, TransferState};
 use crate::search::{rank_sources, verified_match};
 use crate::source::{FoundBy, SourceFile};
 use crate::values::{FileId, PeerName, Position, Timestamp, TransferId};
@@ -90,80 +89,14 @@ fn file_for_position(
     ))
 }
 
-/// The user asked for the best the sources can offer: one source if it covers everything, otherwise a mix.
-pub(crate) fn download_best(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
-    download_best_with(release, ctx, false)
-}
-
-/// Automation asking for the best the sources can offer. It keeps a failed source rejected and leaves a track that
-/// is waiting on its retry ladder (10.2) alone, so a failure cannot be re-queued on the next pass. The user's
-/// Download is the escape hatch from both; this is not.
-pub(crate) fn download_best_automatic(
+/// The best the sources can offer: one source if it covers everything, otherwise a mix.
+pub(crate) fn download_best(
     release: &Release,
     ctx: &Context,
+    taking: Taking,
 ) -> Result<Decision, Rejected> {
-    download_best_with(release, ctx, true)
-}
-
-fn download_best_with(
-    release: &Release,
-    ctx: &Context,
-    automatic: bool,
-) -> Result<Decision, Rejected> {
-    queue_whole_release(release, ctx, Strictness::STRICT, automatic)
-}
-
-/// The user chose "Take anyway": below-floor sources are allowed too, and no file is checked against its title.
-pub(crate) fn download_best_anyway(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
-    queue_whole_release(release, ctx, Strictness::ANYTHING, false)
-}
-
-/// The user chose "Download anyway" after a refusal named a file the matcher does not trust: the same pick as
-/// [`download_best`] without the title and length check. The quality floor still holds.
-pub(crate) fn download_best_unverified(
-    release: &Release,
-    ctx: &Context,
-) -> Result<Decision, Rejected> {
-    queue_whole_release(release, ctx, Strictness::UNVERIFIED, false)
-}
-
-/// What a whole-release download may take: a source below the floor, a file the matcher does not trust.
-#[derive(Clone, Copy)]
-struct Strictness {
-    below_floor_allowed: bool,
-    verified_only: bool,
-}
-
-impl Strictness {
-    const STRICT: Self = Self {
-        below_floor_allowed: false,
-        verified_only: true,
-    };
-    const UNVERIFIED: Self = Self {
-        below_floor_allowed: false,
-        verified_only: false,
-    };
-    const ANYTHING: Self = Self {
-        below_floor_allowed: true,
-        verified_only: false,
-    };
-}
-
-fn queue_whole_release(
-    release: &Release,
-    ctx: &Context,
-    strictness: Strictness,
-    automatic: bool,
-) -> Result<Decision, Rejected> {
-    let picks = best_picks(
-        release,
-        ctx,
-        None,
-        strictness.below_floor_allowed,
-        strictness.verified_only,
-        automatic,
-    )?;
-    let mut decision = queue_mix(release, &picks, ctx, automatic)?;
+    let picks = best_picks(release, ctx, None, taking)?;
+    let mut decision = queue_mix(release, &picks, ctx, taking == Taking::Automatic)?;
     // A whole-release download was asked for: if its source fails and a later release search finds another, the app
     // may hand the release to that source without asking again. A cherry-picked track does not set this: taking the
     // whole album after one track failed would be more than the user asked for.
@@ -177,7 +110,7 @@ pub(crate) fn download_tracks(
     positions: &[Position],
     ctx: &Context,
 ) -> Result<Decision, Rejected> {
-    let picks = best_picks(release, ctx, Some(positions), false, false, false)?;
+    let picks = best_picks(release, ctx, Some(positions), Taking::Unverified)?;
     queue_mix(release, &picks, ctx, false)
 }
 
@@ -197,10 +130,6 @@ pub(crate) fn download_picks(
     Ok(decision)
 }
 
-/// The release page's plan: what its Download will queue, computed from the ranking it already holds.
-///
-/// Per track, not per folder: the best tier each track can get, with the same suspicion and reputation rules as
-/// `rank_sources`. A track no source at or above the floor holds is left out with its reason.
 /// True while the retry ladder (10.2) owns this track's next try. An exhausted ladder leaves no wait: the repair
 /// search its last rung asked for is what may hand the track a new source, so automation is not blocked by it.
 fn waits_for_retry(track: &Track, now: Timestamp) -> bool {
@@ -209,22 +138,26 @@ fn waits_for_retry(track: &Track, now: Timestamp) -> bool {
         .is_some_and(|retry| retry.next_try_at.is_some_and(|at| at > now))
 }
 
+/// The file arrived and could not be put in the library. A second copy would fail the same way, so only the user may
+/// ask for one.
+fn cannot_file(release: &Release, position: &Position) -> bool {
+    release.transfers.iter().any(|transfer| {
+        transfer.track == *position
+            && transfer.state == TransferState::Failed(FailureReason::LibraryWrite)
+    })
+}
+
 /// The source for each wanted, missing track: one source when it covers them all, otherwise the best per track.
 ///
 /// A track with no source at or above the floor is left out, so a partial album still starts downloading. If nothing
 /// at all can be picked, the rejection says whether the floor was the reason.
-///
-/// `automatic` is automation asking, not the user: it must not clear a failure's rejected sources, and it leaves a
-/// track that is waiting on its retry ladder for the ladder (`enqueue_due_retries`). An exhausted retry is not
-/// waiting — the repair search its last rung asked for is what may hand it a new source.
 fn best_picks(
     release: &Release,
     ctx: &Context,
     only: Option<&[Position]>,
-    below_floor_allowed: bool,
-    verified_only: bool,
-    automatic: bool,
+    taking: Taking,
 ) -> Result<Vec<MixPick>, Rejected> {
+    let automatic = taking == Taking::Automatic;
     if release.sources.is_empty() {
         return Err(Rejected::NothingToDownload(DownloadBlocked::NoSources));
     }
@@ -241,13 +174,11 @@ fn best_picks(
     let selected: Vec<&Position> = release
         .wanted_missing()
         .filter(|track| only.is_none_or(|positions| positions.contains(&track.position)))
+        .filter(|track| !release.is_claimed(&track.position))
         .filter(|track| {
-            release
-                .active_transfers_for(&track.position)
-                .next()
-                .is_none()
+            !automatic
+                || !(waits_for_retry(track, ctx.now) || cannot_file(release, &track.position))
         })
-        .filter(|track| !automatic || !waits_for_retry(track, ctx.now))
         .map(|track| &track.position)
         .collect();
     if selected.is_empty() {
@@ -265,14 +196,14 @@ fn best_picks(
     let ranked = rank_sources(&fresh, ctx.ranking, &ctx.peers);
     let usable: Vec<_> = ranked
         .into_iter()
-        .filter(|candidate| below_floor_allowed || !candidate.below_floor)
+        .filter(|candidate| !candidate.below_floor)
         .collect();
     if usable.is_empty() {
         return Err(Rejected::BelowQualityFloor);
     }
 
     let pick_from = |candidate: &crate::search::RankedSource<'_>, track: &Position| {
-        pick_for(release, candidate, track, verified_only).map(|(pick, _)| pick)
+        pick_for(release, candidate, track, taking != Taking::Unverified).map(|(pick, _)| pick)
     };
 
     // Fewest peers first: the best source that holds every selected track wins the whole album, when every one of
@@ -438,18 +369,21 @@ pub(crate) fn queue_mix(
         if track.outcome.is_filed() {
             continue;
         }
-        if release
-            .active_transfers_for(&pick.position)
-            .next()
-            .is_some()
-        {
+        if release.is_claimed(&pick.position) {
             continue;
         }
         if !source_holds_file(&next, ctx, &pick.peer, &pick.position, &pick.remote_path) {
             return Err(Rejected::NothingToDownload(DownloadBlocked::SourceChanged));
         }
 
-        let transfer_id = TransferId(format!("{}:{}", release.id.0, pick.position.0));
+        let mut transfer_id = TransferId(format!("{}:{}", release.id.0, pick.position.0));
+        // A download that moved to another position with its track keeps the id of the old one.
+        while next.transfers.iter().any(|row| row.id == transfer_id) {
+            transfer_id.0.push('+');
+        }
+        // What is left of an earlier try. The new row takes its id.
+        next.transfers
+            .retain(|transfer| transfer.track != pick.position);
         next.transfers.push(Transfer {
             id: transfer_id.clone(),
             track: pick.position.clone(),
@@ -530,6 +464,10 @@ pub(crate) fn transfer_observed(
         return Err(Rejected::UnknownTransfer(transfer_id.clone()));
     };
 
+    // A report read before the download ended and delivered after it. Taking it would start the row again.
+    if state.is_active() && !release.transfers[index].state.is_active() {
+        return Ok(Decision::unchanged(release));
+    }
     let position = release.transfers[index].track.clone();
     let peer = release.transfers[index].peer.clone();
     let held_path = release.transfers[index].remote_path.clone();
@@ -551,6 +489,15 @@ pub(crate) fn transfer_observed(
     if let TransferState::Failed(reason) = &state
         && reason.should_failover()
     {
+        if release.track(&position).is_none_or(|track| !track.wanted) {
+            // The user said no meanwhile: nobody else is asked, and the peer is not to blame.
+            next.transfers.remove(index);
+            history.push(History::TransferFailed { position, peer });
+            return Ok(Decision {
+                history,
+                ..Decision::unchanged(&next)
+            });
+        }
         if marks_source_rejected(*reason) {
             reject_peer(&mut next, &peer, ctx.now);
         }
@@ -602,6 +549,8 @@ pub(crate) fn transfer_observed(
             {
                 let retry = crate::retry::TrackRetry::after_failure(track.retry, ctx.now);
                 track.retry = Some(retry);
+                // The ladder owns the track's next try now (one wait per track).
+                track.hunt = None;
                 if retry.exhausted() {
                     history.push(History::RetriesExhausted {
                         position: position.clone(),
@@ -645,12 +594,7 @@ pub(crate) fn transfer_observed(
         // A failover reuses the transfer id, so a filing job queued for an earlier source may still be waiting with
         // that source's path. Replace it: the dedupe key is the transfer, and leaving the old job in place would
         // swallow this completion and file nothing.
-        withdraw.push(JobPayload::FileTrack {
-            release: release.id,
-            transfer: transfer_id.clone(),
-            position: position.clone(),
-            remote_path: String::new(),
-        });
+        withdraw.push(Withdraw::FileTrack(transfer_id.clone()));
         jobs.push(JobPayload::FileTrack {
             release: release.id,
             transfer: transfer_id.clone(),
@@ -672,6 +616,42 @@ pub(crate) fn transfer_observed(
         peer_signals,
         history,
     })
+}
+
+/// Takes the active transfers `which` picks off the release, and returns the job that stops them at slskd. The rows go
+/// in the same decision: one left behind would be reported lost and handed to the next peer.
+pub(crate) fn stop_active(
+    next: &mut Release,
+    which: impl Fn(&Transfer) -> bool,
+) -> Option<JobPayload> {
+    let mut stopped = Vec::new();
+    next.transfers.retain(|transfer| {
+        let stop = transfer.state.is_active() && which(transfer);
+        if stop {
+            stopped.push(transfer.id.clone());
+        }
+        !stop
+    });
+    (!stopped.is_empty()).then_some(JobPayload::CancelTransfers {
+        release: next.id,
+        transfers: stopped,
+    })
+}
+
+/// Takes every transfer `which` picks off the release. The active ones are stopped at slskd, and a finished one is not
+/// filed any more.
+pub(crate) fn drop_transfers(
+    next: &mut Release,
+    which: impl Fn(&Transfer) -> bool,
+) -> (Vec<JobPayload>, Vec<Withdraw>) {
+    let jobs = stop_active(next, &which).into_iter().collect();
+    let withdraw = next
+        .transfers
+        .extract_if(.., |transfer| which(transfer))
+        .filter(|transfer| transfer.state == TransferState::Completed)
+        .map(|transfer| Withdraw::FileTrack(transfer.id))
+        .collect();
+    (jobs, withdraw)
 }
 
 /// The user cancelled the active downloads (story 6.2). The transfer rows go and their tracks are missing again, so
@@ -735,24 +715,17 @@ pub(crate) fn cancel_transfer(
     })
 }
 
-/// The user cleared a filed path that is missing or unusable on disk.
+/// The user cleared a filed path that is missing or unusable on disk. A track without a file is what they asked for.
 pub(crate) fn clear_stale_file(
     release: &Release,
     position: &Position,
 ) -> Result<Decision, Rejected> {
-    let Some(track) = release.track(position) else {
-        return Err(Rejected::UnknownTrack(position.clone()));
-    };
-    if !track.outcome.is_filed() {
-        return Err(Rejected::UnknownTrack(position.clone()));
+    let index = track_index(release, position)?;
+    if !release.tracks[index].outcome.is_filed() {
+        return Ok(Decision::unchanged(release));
     }
     let mut next = release.clone();
-    for track in &mut next.tracks {
-        if track.position == *position {
-            track.outcome = TrackOutcome::Missing;
-            break;
-        }
-    }
+    next.tracks[index].outcome = TrackOutcome::Missing;
     Ok(Decision {
         release: next,
         jobs: Vec::new(),
@@ -799,8 +772,9 @@ pub(crate) fn track_repathed(
     })
 }
 
-/// A file the folder already held is this track; no transfer, just the filing.
-pub(crate) fn local_file_filed(
+/// The track holds `file` now: a finished transfer was written into the library, or the folder held it already. That
+/// answers everything under way for the track, so its waits and its transfers go.
+pub(crate) fn filed(
     release: &Release,
     position: &Position,
     file: FileId,
@@ -808,120 +782,56 @@ pub(crate) fn local_file_filed(
     path: &str,
     now: Timestamp,
 ) -> Result<Decision, Rejected> {
-    if release.track(position).is_none() {
-        return Err(Rejected::UnknownTrack(position.clone()));
-    }
-    Ok(filed(release, position, file, album_folder, path, now))
-}
-
-fn filed(
-    release: &Release,
-    position: &Position,
-    file: FileId,
-    album_folder: &str,
-    path: &str,
-    now: Timestamp,
-) -> Decision {
+    let index = track_index(release, position)?;
     let mut next = release.clone();
-    for track in &mut next.tracks {
-        if track.position == *position {
-            track.outcome = TrackOutcome::Filed {
-                file,
-                path: path.to_owned(),
-            };
-            track.hunt = None;
-            break;
-        }
-    }
-    if next.library_folder.is_none() {
-        next.library_folder = Some(album_folder.to_owned());
-    }
+    let track = &mut next.tracks[index];
+    track.outcome = TrackOutcome::Filed {
+        file,
+        path: path.to_owned(),
+    };
+    track.hunt = None;
+    track.retry = None;
+    let (mut jobs, withdraw) = drop_transfers(&mut next, |transfer| transfer.track == *position);
+    next.library_folder
+        .get_or_insert_with(|| album_folder.to_owned());
     // The Library's "Last finished" sort reads this: it moves on every filing, so a release still missing tracks
     // keeps the time its newest file landed rather than the one that completed the album.
     next.last_filed_at = Some(now);
     // The folder just gained a file and can carry its cover now. Waiting for the last wanted track left an album
     // stuck behind one missing track without art indefinitely; a folder pass is idempotent, so it runs on every
     // filing and covers each file as it lands. A job, not a write here: the cover fetches an image and runs ffmpeg.
-    let jobs = if next.library_folder.is_some() {
-        vec![JobPayload::CoverArt {
-            release: release.id,
-        }]
-    } else {
-        Vec::new()
-    };
-    Decision {
-        release: next,
-        jobs,
-        withdraw: Vec::new(),
-        peer_signals: Vec::new(),
-        history: vec![History::TrackFiled {
-            position: position.clone(),
-        }],
-    }
-}
-
-/// A finished transfer was written into the library; the track is filed.
-pub(crate) fn track_filed(
-    release: &Release,
-    transfer_id: &TransferId,
-    position: &Position,
-    file: FileId,
-    album_folder: &str,
-    path: &str,
-    now: Timestamp,
-) -> Result<Decision, Rejected> {
-    let Some(transfer_index) = release
-        .transfers
-        .iter()
-        .position(|transfer| &transfer.id == transfer_id)
-    else {
-        return Err(Rejected::UnknownTransfer(transfer_id.clone()));
-    };
-    let Some(track) = release.track(position) else {
-        return Err(Rejected::UnknownTrack(position.clone()));
-    };
-    if !track.wanted {
-        return Err(Rejected::UnknownTrack(position.clone()));
-    }
-
-    let mut next = release.clone();
-    next.transfers.remove(transfer_index);
-    for track in &mut next.tracks {
-        if track.position == *position {
-            track.outcome = TrackOutcome::Filed {
-                file,
-                path: path.to_owned(),
-            };
-            // A filed track is not searched any more, so it stops waiting too (P8).
-            track.hunt = None;
-            break;
-        }
-    }
-    if next.library_folder.is_none() {
-        next.library_folder = Some(album_folder.to_owned());
-    }
-    // The Library's "Last finished" sort reads this: it moves on every filing, so a release still missing tracks
-    // keeps the time its newest file landed rather than the one that completed the album.
-    next.last_filed_at = Some(now);
-
-    // The folder can carry its cover as soon as it holds this file: no waiting for the album to complete, or one
-    // stalled track leaves the folder artless for as long as the retry takes. The pass is idempotent.
-    let jobs = if next.library_folder.is_some() {
-        vec![JobPayload::CoverArt {
-            release: release.id,
-        }]
-    } else {
-        Vec::new()
-    };
+    jobs.push(JobPayload::CoverArt {
+        release: release.id,
+    });
     Ok(Decision {
         release: next,
         jobs,
-        withdraw: Vec::new(),
+        withdraw,
         peer_signals: Vec::new(),
         history: vec![History::TrackFiled {
             position: position.clone(),
         }],
     })
+}
+
+/// A finished transfer was written into the library. Not refused for a track unticked since its download completed:
+/// the file is in the library already, and a refusal would leave it there without an owner.
+pub(crate) fn track_filed(
+    release: &Release,
+    transfer_id: &TransferId,
+    file: FileId,
+    album_folder: &str,
+    path: &str,
+    now: Timestamp,
+) -> Result<Decision, Rejected> {
+    // The transfer's own position: a new tracklist may have moved the row while the file was being filed.
+    let position = release
+        .transfers
+        .iter()
+        .find(|transfer| &transfer.id == transfer_id)
+        .map(|transfer| &transfer.track)
+        .ok_or_else(|| Rejected::UnknownTransfer(transfer_id.clone()))?;
+    filed(release, position, file, album_folder, path, now)
 }
 
 #[cfg(test)]

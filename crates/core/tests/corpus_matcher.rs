@@ -277,7 +277,7 @@ fn a_curated_offer_downloads_as_its_expectation_says() {
         ) {
             Ok(created) => domain::decide(
                 &created.release,
-                domain::Input::DownloadBest,
+                domain::Input::DownloadBest(domain::Taking::Verified),
                 &domain::Context::default(),
             ),
             Err(error) => Err(error),

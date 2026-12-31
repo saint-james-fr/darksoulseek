@@ -1,7 +1,7 @@
 //! Retrying a failed download (stories 10.1, 10.5). A retry is the user's own click, so it starts the automatic
 //! ladder over instead of waiting for the next rung.
 
-use domain::Input;
+use domain::{Input, Taking};
 
 use crate::App;
 use crate::jobs::Origin;
@@ -26,7 +26,7 @@ impl App {
     /// "Try now" on one release: clear its tracks' waits and queue the best source again. A release whose sources
     /// are all rejected gets them back (the user asked), so one failure never strands a peer for good.
     pub async fn retry_release(&self, release: domain::ReleaseId) -> Result<(), HandleError> {
-        self.handle(release, Input::DownloadBest, Origin::User)
+        self.handle(release, Input::DownloadBest(Taking::Verified), Origin::User)
             .await
     }
 

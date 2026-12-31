@@ -80,8 +80,11 @@ fn a_transfer_that_waited_too_long_moves_to_the_next_source() {
         "the track failed over rather than waiting for ever"
     );
     assert!(
-        w.view(id).summary.rollup.status() != domain::ReleaseStatus::Transferring,
-        "and it is no longer transferring"
+        w.view(id)
+            .active_transfers
+            .iter()
+            .all(|transfer| transfer.peer.0 != "aaa-patient"),
+        "and it no longer waits at that peer"
     );
 }
 

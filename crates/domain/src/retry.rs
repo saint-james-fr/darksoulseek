@@ -47,16 +47,6 @@ impl TrackRetry {
     }
 }
 
-/// The ladder as a table, so the goldens and the code can't drift apart.
-#[must_use]
-pub fn ladder() -> [(u32, std::time::Duration); 5] {
-    let mut table = [(0, std::time::Duration::ZERO); 5];
-    for attempt in 1..=5 {
-        table[usize::try_from(attempt - 1).unwrap_or(0)] = (attempt, TrackRetry::gap(attempt));
-    }
-    table
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -66,13 +56,13 @@ mod tests {
     #[test]
     fn the_ladder_doubles_then_caps_at_a_day() {
         assert_eq!(
-            ladder(),
+            [1, 2, 3, 4, 5].map(TrackRetry::gap),
             [
-                (1, Duration::from_mins(30)),
-                (2, Duration::from_hours(1)),
-                (3, Duration::from_hours(2)),
-                (4, Duration::from_hours(4)),
-                (5, Duration::from_hours(24)),
+                Duration::from_mins(30),
+                Duration::from_hours(1),
+                Duration::from_hours(2),
+                Duration::from_hours(4),
+                Duration::from_hours(24),
             ]
         );
         assert_eq!(

@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::sync::{MutexGuard, PoisonError};
 use std::time::Duration;
 
-use domain::{DiscogsMatch, FetchedRelease, FetchedTrack, Input, Position};
+use domain::{DiscogsMatch, FetchedRelease, FetchedTrack, Input, Position, Taking};
 
 use crate::App;
 use crate::collection::{Discogs, DiscogsError};
@@ -258,12 +258,13 @@ impl App {
                     .await?;
             }
             _ => {
-                let input = if allow_unverified {
-                    Input::DownloadBestUnverified
+                let taking = if allow_unverified {
+                    Taking::Unverified
                 } else {
-                    Input::DownloadBest
+                    Taking::Verified
                 };
-                self.handle(id, input, Origin::User).await?;
+                self.handle(id, Input::DownloadBest(taking), Origin::User)
+                    .await?;
             }
         }
         Ok(id)

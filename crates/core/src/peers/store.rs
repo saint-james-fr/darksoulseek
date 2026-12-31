@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use domain::{PeerFilters, PeerName, PeerSignal, Timestamp};
 use rusqlite::{Connection, OptionalExtension, named_params};
 
-use crate::peers::MAX_SKIP_ACCRUE_MS;
 use crate::store::StoreError;
 
 const PEER_CLOCK: &str = "peer_skip_clock_last_at";
@@ -25,6 +24,8 @@ pub(crate) fn store_now(conn: &Connection) -> Result<Timestamp, StoreError> {
     }
 }
 
+/// Moves every offline skip forward by the time since the last call, and drops the ones that ran out. Time the machine
+/// slept counts: only a command or a finished job calls this, so nothing here can tell sleep from quiet.
 pub(crate) fn accrue_skips(conn: &Connection, now: Timestamp) -> Result<(), StoreError> {
     let stored: Option<String> = conn
         .query_row(
@@ -48,21 +49,16 @@ pub(crate) fn accrue_skips(conn: &Connection, now: Timestamp) -> Result<(), Stor
             column: PEER_CLOCK,
             value: stored,
         })?;
-    let mut at = last.0;
-    while now.0 > at {
-        let step = (now.0 - at).min(MAX_SKIP_ACCRUE_MS.cast_signed());
-        if step == 0 {
-            break;
-        }
+    let passed = now.0 - last.0;
+    if passed > 0 {
         conn.execute(
             "UPDATE peer_offline_skips SET accrued_ms = accrued_ms + ?1",
-            [step],
+            [passed],
         )?;
         conn.execute(
             "DELETE FROM peer_offline_skips WHERE accrued_ms >= window_ms",
             [],
         )?;
-        at += step;
     }
     conn.execute(
         "UPDATE settings SET value = ?1 WHERE key = ?2",
@@ -209,12 +205,31 @@ mod tests {
             3,
             "but the tier stops at three, so a long record cannot sink a peer forever"
         );
-        assert!(filters.has_history(&peer));
         assert_eq!(
             filters.reputation_tier(&PeerName::from("stranger")),
             0,
             "a peer with no record has no tier"
         );
+    }
+
+    #[test]
+    fn an_offline_skip_ends_after_its_window_however_rarely_the_store_is_written() {
+        let conn = open_in_memory().unwrap_or_else(|error| panic!("a store: {error}"));
+        let peer = PeerName::from("offline");
+        accrue_skips(&conn, Timestamp(0)).expect("the clock starts");
+        let skip = PeerSignal::OfflineSkip {
+            peer: peer.clone(),
+            window_ms: 3_600_000,
+        };
+        apply_signals(&conn, Timestamp(0), &[skip]).expect("the signal");
+        let skipped = |conn: &Connection, at: Timestamp| {
+            accrue_skips(conn, at).expect("accrue");
+            let filters = read_peer_filters(conn, at).expect("filters");
+            filters.offline_skipped.contains(&peer)
+        };
+
+        assert!(skipped(&conn, Timestamp(3_599_999)));
+        assert!(!skipped(&conn, Timestamp(3_600_000)));
     }
 
     #[test]

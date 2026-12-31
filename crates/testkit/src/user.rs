@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::{Input, MixPick, PeerName, Position, ReleaseId};
+use domain::{Input, MixPick, PeerName, Position, ReleaseId, Taking};
 use dss_core::Notice;
 use dss_core::clock::Clock;
 use dss_core::jobs::Origin;
@@ -312,7 +312,7 @@ impl User<'_> {
 
     pub fn download_best(self, release: ReleaseId) -> Result<(), HandleError> {
         self.world
-            .handle(release, Input::DownloadBest, Origin::User)
+            .handle(release, Input::DownloadBest(Taking::Verified), Origin::User)
     }
 
     pub fn download_tracks(

@@ -1,9 +1,8 @@
 //! The release page's plan: the best file for each wanted, missing track, above the floor.
 
-use crate::input::MixPick;
 use crate::peer::PeerFilters;
-use crate::release::{Release, Track};
-use crate::search::{RankRules, rank_sources, verified_match};
+use crate::release::Release;
+use crate::search::{RankRules, verified_match};
 use crate::source::SourceFile;
 use crate::values::{PeerName, Position};
 
@@ -36,17 +35,6 @@ pub struct PlanPick {
     pub verified: bool,
 }
 
-impl PlanPick {
-    /// The input that queues this pick.
-    pub fn to_mix_pick(&self) -> MixPick {
-        MixPick {
-            position: self.position.clone(),
-            peer: self.peer.clone(),
-            remote_path: self.remote_path.clone(),
-        }
-    }
-}
-
 /// The release page's plan: the best file for each wanted, missing track, above the floor.
 ///
 /// Per track, not per folder. `DownloadBest` prefers one source that covers everything; the page lets a partial
@@ -59,42 +47,10 @@ pub struct GapPlan {
     pub total_bytes: u64,
 }
 
-/// How the gap plan treats one track on the release page (wanted and not filed).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlanTrackAvailability {
-    Pick,
-    BelowFloor,
-    NoSource,
-}
-
-/// `None` when the track is filed, not wanted, or not part of the plan.
-pub fn plan_track_availability(track: &Track, plan: &GapPlan) -> Option<PlanTrackAvailability> {
-    if !track.wanted || track.outcome.is_filed() {
-        return None;
-    }
-    if plan
-        .picks
-        .iter()
-        .any(|pick| pick.position == track.position)
-    {
-        return Some(PlanTrackAvailability::Pick);
-    }
-    let left = plan
-        .left_out
-        .iter()
-        .find(|left| left.position == track.position)?;
-    Some(match left.reason {
-        LeftOutReason::BelowFloor => PlanTrackAvailability::BelowFloor,
-        LeftOutReason::NoSource => PlanTrackAvailability::NoSource,
-    })
-}
-
-pub fn plan_gaps(release: &Release, rules: RankRules, peers: &PeerFilters) -> GapPlan {
-    let ranked = rank_sources(release, rules, peers);
-    plan_ranked(release, &ranked, rules, peers)
-}
-
-/// The same plan over an already-ranked source list, so a page read ranks once.
+/// The release page's plan: what its Download will queue, over the sources the page already ranked.
+///
+/// Per track, not per folder: the best tier each track can get, with the same suspicion and reputation rules as
+/// `rank_sources`. A track no source at or above the floor holds is left out with its reason.
 pub fn plan_ranked(
     release: &Release,
     ranked: &[crate::search::RankedSource<'_>],
@@ -106,11 +62,7 @@ pub fn plan_ranked(
         if !track.wanted || track.outcome.is_filed() {
             continue;
         }
-        if release
-            .active_transfers_for(&track.position)
-            .next()
-            .is_some()
-        {
+        if release.is_claimed(&track.position) {
             continue;
         }
         let best = ranked
