@@ -556,6 +556,20 @@ fn a_lookup_waits_out_the_gap_between_complete_and_its_answers() {
 }
 
 #[test]
+fn a_lookup_whose_search_broke_says_so() {
+    let mut w = World::new();
+    sharing(&mut w, "flac-full", "flac");
+    w.slskd().break_next_search();
+
+    let error = w.lookup_error("broadcast tender buttons", LookupMode::Release);
+
+    assert!(
+        error.contains("could not finish the search"),
+        "not \"nothing found\": {error}"
+    );
+}
+
+#[test]
 fn a_quiet_search_stops_before_the_whole_window() {
     let mut w = World::new();
     sharing(&mut w, "flac-full", "flac");

@@ -14,7 +14,9 @@ use crate::decision::{
     Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem, Withdraw,
 };
 use crate::input::{MixPick, Taking};
-use crate::release::{FailureReason, Release, Track, TrackOutcome, Transfer, TransferState};
+use crate::release::{
+    Download, FailureReason, Release, Track, TrackOutcome, Transfer, TransferState,
+};
 use crate::search::{rank_sources, verified_match};
 use crate::source::{FoundBy, SourceFile};
 use crate::values::{FileId, PeerName, Position, Timestamp, TransferId};
@@ -583,6 +585,20 @@ pub(crate) fn transfer_observed(
     }
 
     next.transfers[index].state = state.clone();
+    // No other peer would do better, but automation must not ask again on every pass either.
+    if matches!(
+        state,
+        TransferState::Failed(FailureReason::EngineUnreachable)
+    ) && let Some(track) = next
+        .tracks
+        .iter_mut()
+        .find(|track| track.position == position)
+    {
+        track.retry = Some(crate::retry::TrackRetry::after_failure(
+            track.retry,
+            ctx.now,
+        ));
+    }
     if matches!(state, TransferState::Completed) {
         let recorded = next.transfers[index].remote_path.clone();
         let remote_path = if recorded.is_empty() {
@@ -628,13 +644,13 @@ pub(crate) fn stop_active(
     next.transfers.retain(|transfer| {
         let stop = transfer.state.is_active() && which(transfer);
         if stop {
-            stopped.push(transfer.id.clone());
+            stopped.push(transfer.download());
         }
         !stop
     });
     (!stopped.is_empty()).then_some(JobPayload::CancelTransfers {
         release: next.id,
-        transfers: stopped,
+        downloads: stopped,
     })
 }
 
@@ -657,11 +673,11 @@ pub(crate) fn drop_transfers(
 /// The user cancelled the active downloads (story 6.2). The transfer rows go and their tracks are missing again, so
 /// the release can be hunted or downloaded afresh. Files already filed are untouched.
 pub(crate) fn cancel_transfers(release: &Release) -> Result<Decision, Rejected> {
-    let active: Vec<TransferId> = release
+    let active: Vec<Download> = release
         .transfers
         .iter()
         .filter(|transfer| transfer.state.is_active())
-        .map(|transfer| transfer.id.clone())
+        .map(Transfer::download)
         .collect();
     if active.is_empty() {
         return Err(Rejected::NothingToCancel);
@@ -670,12 +686,12 @@ pub(crate) fn cancel_transfers(release: &Release) -> Result<Decision, Rejected> 
     let mut next = release.clone();
     next.download_requested_at = None;
     next.transfers
-        .retain(|transfer| !active.contains(&transfer.id));
+        .retain(|transfer| !transfer.state.is_active());
     Ok(Decision {
         release: next,
         jobs: vec![JobPayload::CancelTransfers {
             release: release.id,
-            transfers: active,
+            downloads: active,
         }],
         withdraw: Vec::new(),
         peer_signals: Vec::new(),
@@ -694,6 +710,7 @@ pub(crate) fn cancel_transfer(
         .next()
         .ok_or(Rejected::NothingToCancel)?;
     let id = target.id.clone();
+    let download = target.download();
     let mut next = release.clone();
     next.transfers.retain(|transfer| transfer.id != id);
     if !next
@@ -707,7 +724,7 @@ pub(crate) fn cancel_transfer(
         release: next,
         jobs: vec![JobPayload::CancelTransfers {
             release: release.id,
-            transfers: vec![id],
+            downloads: vec![download],
         }],
         withdraw: Vec::new(),
         peer_signals: Vec::new(),

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use domain::search::PeerAnswer;
-use domain::{PeerName, Timestamp, TransferId, TransferState};
+use domain::{Download, PeerName, Timestamp, TransferId, TransferState};
 use reqwest::header::{CONTENT_TYPE, HeaderName, HeaderValue};
 use reqwest::{Client, Method, Response, StatusCode, Url};
 use serde::Serialize;
@@ -22,7 +22,6 @@ use super::transfer_state::map_slskd_transfer;
 use super::{
     SearchId, SearchProgress, SearchRequest, ServerStatus, Slskd, SlskdApiKey, SlskdError,
 };
-use crate::transfer::batch_404::{next_misses, should_fail_transfer};
 use domain::FailureReason;
 
 /// slskd is local and answers quickly; a slow answer means it's stuck.
@@ -48,15 +47,9 @@ pub struct HttpSlskd {
     /// returns once the search is under way, so searches still run side by side (the search slot group); only
     /// the starts take turns here. Other clients of an external slskd can still cause a 429.
     starting: Mutex<()>,
-    downloads: Mutex<HashMap<TransferId, TrackedDownload>>,
-}
-
-#[derive(Debug, Clone)]
-struct TrackedDownload {
-    batch_id: String,
-    peer: PeerName,
-    path: String,
-    misses_404: u8,
+    /// The slskd batch of each download this client asked for or found again. Only a shortcut: what is missing here
+    /// is looked up by peer and path. Never locked across a request.
+    downloads: Mutex<HashMap<Download, String>>,
 }
 
 impl HttpSlskd {
@@ -97,9 +90,7 @@ impl HttpSlskd {
     /// already-tracked download; otherwise return the error for the job runner.
     async fn enqueue_error(
         &self,
-        transfer: &TransferId,
-        peer: &PeerName,
-        remote_path: &str,
+        download: &Download,
         error: SlskdError,
     ) -> Result<TransferState, SlskdError> {
         let reason = match &error {
@@ -114,13 +105,10 @@ impl HttpSlskd {
         match enqueue_refusal::classify(reason) {
             EnqueueRefusal::PeerOffline => Ok(TransferState::Failed(FailureReason::PeerOffline)),
             EnqueueRefusal::AlreadyQueued => {
-                match self
-                    .attach_existing_download(transfer, peer, remote_path)
-                    .await
-                {
+                match self.attach_existing_download(download).await {
                     Ok(Some(state)) => Ok(state),
                     // slskd said it already has the file, but we cannot see it — fail over rather than
-                    // invent QueuedAtPeer without a TrackedDownload (monitor would TransferLost).
+                    // invent a QueuedAtPeer the monitor would declare lost.
                     Ok(None) | Err(_) => Ok(TransferState::Failed(FailureReason::TransferLost)),
                 }
             }
@@ -128,39 +116,50 @@ impl HttpSlskd {
         }
     }
 
-    /// Find a live download for this peer+path and start tracking its batch id.
-    async fn attach_existing_download(
+    /// slskd's own row for this file from this peer: the one under way, or else the newest. slskd keeps finished
+    /// rows, so an earlier download of the same file can sit beside the one that runs now.
+    async fn find_download(
         &self,
-        transfer: &TransferId,
         peer: &PeerName,
         remote_path: &str,
-    ) -> Result<Option<TransferState>, SlskdError> {
+    ) -> Result<Option<payload::DownloadTransfer>, SlskdError> {
         let users: Vec<payload::DownloadUser> =
             self.get(&["transfers", "downloads"], "downloads").await?;
-        for user in users {
-            if user.username != peer.0 {
-                continue;
-            }
-            for directory in user.directories {
-                for file in directory.files {
-                    if file.filename != remote_path || file.batch_id.is_empty() {
-                        continue;
-                    }
-                    let state = map_slskd_transfer(&file.state, file.bytes_transferred);
-                    self.downloads.lock().await.insert(
-                        transfer.clone(),
-                        TrackedDownload {
-                            batch_id: file.batch_id,
-                            peer: peer.clone(),
-                            path: remote_path.to_owned(),
-                            misses_404: 0,
-                        },
-                    );
-                    return Ok(Some(state));
-                }
-            }
+        Ok(users
+            .into_iter()
+            .filter(|user| user.username == peer.0)
+            .flat_map(|user| user.directories)
+            .flat_map(|directory| directory.files)
+            .filter(|file| file.filename == remote_path)
+            .max_by(|a, b| {
+                (is_under_way(a), &a.requested_at).cmp(&(is_under_way(b), &b.requested_at))
+            }))
+    }
+
+    /// Finds a download this client did not ask for itself, and starts tracking its batch id: the app restarted, or
+    /// the engine supervisor built a new client, while slskd kept downloading.
+    async fn attach_existing_download(
+        &self,
+        download: &Download,
+    ) -> Result<Option<TransferState>, SlskdError> {
+        let Some(file) = self
+            .find_download(&download.peer, &download.remote_path)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let state = map_slskd_transfer(&file.state, file.bytes_transferred);
+        if !file.batch_id.is_empty() {
+            self.downloads
+                .lock()
+                .await
+                .insert(download.clone(), file.batch_id);
         }
-        Ok(None)
+        Ok(Some(state))
+    }
+
+    async fn batch_of(&self, download: &Download) -> Option<String> {
+        self.downloads.lock().await.get(download).cloned()
     }
 
     fn url(&self, segments: &[&str]) -> Result<Url, SlskdError> {
@@ -347,29 +346,36 @@ impl Slskd for HttpSlskd {
         remote_path: &str,
         size: u64,
     ) -> Result<TransferState, SlskdError> {
-        let retry = {
-            let tracked = self.downloads.lock().await;
-            tracked.get(transfer).cloned()
+        let download = Download {
+            transfer: transfer.clone(),
+            peer: peer.clone(),
+            remote_path: remote_path.to_owned(),
         };
-        // A failover, and a later download of the same track, reuse the transfer id. The tracked batch answers only
-        // for the same file from the same peer, and only while it is still under way; its old verdict says nothing
-        // about a new request.
-        if let Some(existing) = retry
-            && existing.peer == *peer
-            && existing.path == remote_path
-            && let Ok(batch) = self.poll_batch(&existing.batch_id).await
+        // A later download of the same track reuses the transfer id. The tracked batch answers only while it is still
+        // under way; its old verdict says nothing about a new request.
+        if let Some(batch_id) = self.batch_of(&download).await
+            && let Ok(batch) = self.poll_batch(&batch_id).await
             && let Some(row) = batch
                 .transfers
                 .iter()
-                .find(|row| row.filename == existing.path)
-            && let state @ (TransferState::QueuedAtPeer { .. } | TransferState::InProgress { .. }) =
-                map_slskd_transfer(&row.state, row.bytes_transferred)
+                .find(|row| row.filename == remote_path)
+            && is_under_way(row)
         {
-            return Ok(state);
+            return Ok(map_slskd_transfer(&row.state, row.bytes_transferred));
         }
         // A replaced download that kept running would land next to the new one, in the same folder.
-        if let Err(error) = self.cancel_transfer(transfer).await {
-            warn!(%error, transfer = %transfer.0, "could not cancel the replaced download");
+        let replaced: Vec<Download> = self
+            .downloads
+            .lock()
+            .await
+            .keys()
+            .filter(|tracked| tracked.transfer == *transfer)
+            .cloned()
+            .collect();
+        for old in &replaced {
+            if let Err(error) = self.cancel_transfer(old).await {
+                warn!(%error, transfer = %transfer.0, "could not cancel the replaced download");
+            }
         }
         // slskd validates the batch id as a GUID; the app's transfer id is "2875:A1" and is not one. The download
         // folder stays derived from the transfer id, which is how filing finds the file later.
@@ -400,7 +406,7 @@ impl Slskd for HttpSlskd {
         {
             Ok(response) => response,
             // Peer failures are transfer outcomes, not job retries: map once here onto PeerOffline.
-            Err(error) => return self.enqueue_error(transfer, peer, remote_path, error).await,
+            Err(error) => return self.enqueue_error(&download, error).await,
         };
         let body = response
             .bytes()
@@ -421,18 +427,10 @@ impl Slskd for HttpSlskd {
                 ));
             }
             return self
-                .enqueue_error(transfer, peer, remote_path, SlskdError::Refused(why))
+                .enqueue_error(&download, SlskdError::Refused(why))
                 .await;
         }
-        self.downloads.lock().await.insert(
-            transfer.clone(),
-            TrackedDownload {
-                batch_id,
-                peer: peer.clone(),
-                path: remote_path.to_owned(),
-                misses_404: 0,
-            },
-        );
+        self.downloads.lock().await.insert(download, batch_id);
         Ok(TransferState::QueuedAtPeer {
             since: Timestamp(0),
         })
@@ -440,64 +438,70 @@ impl Slskd for HttpSlskd {
 
     async fn poll_transfer(
         &self,
-        transfer: &TransferId,
+        download: &Download,
     ) -> Result<Option<TransferState>, SlskdError> {
-        let mut tracked = self.downloads.lock().await;
-        let Some(row) = tracked.get_mut(transfer) else {
-            return Ok(None);
-        };
-        match self.poll_batch(&row.batch_id).await {
-            Ok(batch) => {
-                row.misses_404 = 0;
-                let Some(file) = batch
-                    .transfers
-                    .iter()
-                    .find(|file| file.filename == row.path)
-                else {
-                    return Ok(None);
-                };
-                Ok(Some(map_slskd_transfer(
-                    &file.state,
-                    file.bytes_transferred,
-                )))
-            }
-            Err(SlskdError::NotFound { .. }) => {
-                row.misses_404 = next_misses(row.misses_404);
-                if should_fail_transfer(row.misses_404) {
-                    Ok(Some(TransferState::Failed(FailureReason::TransferLost)))
-                } else {
-                    Ok(None)
+        if let Some(batch_id) = self.batch_of(download).await {
+            match self.poll_batch(&batch_id).await {
+                Ok(batch) => {
+                    if let Some(file) = batch
+                        .transfers
+                        .iter()
+                        .find(|file| file.filename == download.remote_path)
+                    {
+                        return Ok(Some(map_slskd_transfer(
+                            &file.state,
+                            file.bytes_transferred,
+                        )));
+                    }
                 }
+                Err(SlskdError::NotFound { .. }) => {}
+                Err(error) => return Err(error),
             }
-            Err(error) => Err(error),
         }
+        self.attach_existing_download(download).await
     }
 
-    async fn cancel_transfer(&self, transfer: &TransferId) -> Result<(), SlskdError> {
-        let Some(row) = self.downloads.lock().await.remove(transfer) else {
-            return Ok(());
-        };
+    async fn cancel_transfer(&self, download: &Download) -> Result<(), SlskdError> {
         // slskd cancels one file at a time, by that file's id. It answers 204 to a batch id as well, and does nothing.
-        let batch = match self.poll_batch(&row.batch_id).await {
-            Ok(batch) => batch,
-            // Already gone is the outcome cancel wants.
-            Err(SlskdError::NotFound { .. }) => return Ok(()),
-            Err(error) => return Err(error),
+        let mut files = match self.batch_of(download).await {
+            Some(batch_id) => match self.poll_batch(&batch_id).await {
+                Ok(batch) => batch.transfers,
+                Err(SlskdError::NotFound { .. }) => Vec::new(),
+                Err(error) => return Err(error),
+            },
+            None => Vec::new(),
         };
-        for file in batch.transfers.iter().filter(|file| !file.id.is_empty()) {
+        if files.is_empty() {
+            files.extend(
+                self.find_download(&download.peer, &download.remote_path)
+                    .await?
+                    .filter(is_under_way),
+            );
+        }
+        for file in files.iter().filter(|file| !file.id.is_empty()) {
             match self
                 .send(
                     Method::DELETE,
-                    &["transfers", "downloads", &row.peer.0, &file.id],
+                    &["transfers", "downloads", &download.peer.0, &file.id],
                     None,
                     "cancel a download",
                 )
                 .await
             {
+                // Already gone is the outcome cancel wants.
                 Ok(_) | Err(SlskdError::NotFound { .. }) => {}
                 Err(error) => return Err(error),
             }
         }
+        // Forgotten only now: a retry after an error above still has to find the batch.
+        self.downloads.lock().await.remove(download);
         Ok(())
     }
+}
+
+fn is_under_way(file: &payload::DownloadTransfer) -> bool {
+    matches!(
+        map_slskd_transfer(&file.state, file.bytes_transferred),
+        TransferState::QueuedAtPeer { .. } | TransferState::InProgress { .. }
+    )
 }

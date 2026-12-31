@@ -34,7 +34,7 @@ pub(super) struct SlotGroup {
 }
 
 /// Two searches run at once on slskd; Discogs allows 60 requests a minute, which one run at a time with the
-/// client's pacing respects. Cover art does not need the engine, so it keeps running if slskd is down. Read by the
+/// client's pacing respects. Filing and cover art do not need the engine, so they keep running if slskd is down. Read by the
 /// claim query, so a change here applies to rows already queued.
 pub(super) const SLOT_GROUPS: [SlotGroup; 4] = [
     SlotGroup {
@@ -127,13 +127,19 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
             release,
             transfer,
             peer,
+            remote_path,
             ..
         } => JobMeta {
             slot_group: TRANSFER,
             // slskd rate-limits enqueue calls; one release's files ask for a batch one at a time instead of eight
             // at once, which otherwise comes back "slow down" and retries the whole set.
             serial_key: Some(format!("request-transfers:{}", release.0)),
-            dedupe_key: Some(format!("request-transfer:{}:{}", transfer.0, peer.0)),
+            // The path too: the same peer can hold another copy, and a job left over from the first must not stand in
+            // for the second.
+            dedupe_key: Some(format!(
+                "request-transfer:{}:{}:{remote_path}",
+                transfer.0, peer.0
+            )),
             max_attempts: 5,
         },
         JobPayload::CoverArt { release } => JobMeta {
@@ -147,7 +153,8 @@ pub(super) fn meta(payload: &JobPayload) -> JobMeta {
         JobPayload::FileTrack {
             release, transfer, ..
         } => JobMeta {
-            slot_group: TRANSFER,
+            // The file is on this disk already: filing it needs neither Soulseek nor the automation window.
+            slot_group: FILE,
             // One release's files are tagged one at a time (the same lock the cover pass takes), so a cover pass
             // that runs between two filings cannot race the tag writer.
             serial_key: Some(format!("release-files:{}", release.0)),
@@ -193,7 +200,7 @@ mod tests {
             },
             JobPayload::CancelTransfers {
                 release: ReleaseId(1),
-                transfers: Vec::new(),
+                downloads: Vec::new(),
             },
             JobPayload::RequestTransfers {
                 release: ReleaseId(1),

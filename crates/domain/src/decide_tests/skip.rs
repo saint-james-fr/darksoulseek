@@ -123,7 +123,7 @@ pub(super) fn untick_cancels_the_tracks_active_transfer() {
             d.jobs,
             [JobPayload::CancelTransfers {
                 release: ReleaseId(1),
-                transfers: vec![TransferId::from("t1")],
+                downloads: vec![downloading().transfers[0].download()],
             }]
         );
         assert_eq!(
