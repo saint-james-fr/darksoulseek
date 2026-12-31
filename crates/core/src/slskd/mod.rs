@@ -197,22 +197,25 @@ pub enum SlskdError {
     Malformed(String),
 }
 
-/// slskd's 429 carries no `Retry-After`; it clears once a running search ends.
+/// slskd's 429 carries no `Retry-After`; it clears once the call it is busy with ends.
 const RATE_LIMIT_RETRY: Duration = Duration::from_secs(5);
 /// Logging in again after a dropped link takes slskd a few seconds to a minute.
 const NOT_LOGGED_IN_RETRY: Duration = Duration::from_mins(1);
 const UNREACHABLE_RETRY: Duration = Duration::from_secs(30);
+/// A key that stays wrong shows within one engine poll, and then no job that needs slskd starts at all.
+const UNAUTHORIZED_RETRY: Duration = Duration::from_mins(1);
 
 impl SlskdError {
-    /// How a search job should treat a slskd error. Lost searches and dropped links are retried without spending an
-    /// attempt; configuration and auth failures are not.
+    /// How a job should treat a slskd error. What says nothing about the work itself (slskd is busy, away, logged out or
+    /// refuses the key) is retried without spending an attempt: the same job goes through once slskd is well again.
     pub(crate) fn into_search_job_error(self) -> JobError {
         match self {
-            Self::RateLimited => JobError::retry(RATE_LIMIT_RETRY, self),
+            Self::RateLimited => JobError::retry_refunding(RATE_LIMIT_RETRY, self),
             Self::NotLoggedIn(_) => JobError::retry_refunding(NOT_LOGGED_IN_RETRY, self),
             Self::Unreachable(_) => JobError::retry_refunding(UNREACHABLE_RETRY, self),
+            Self::Unauthorized => JobError::retry_refunding(UNAUTHORIZED_RETRY, self),
             Self::NotFound { .. } => JobError::retry(Duration::from_secs(1), self),
-            Self::Unauthorized | Self::Refused(_) | Self::Malformed(_) => JobError::permanent(self),
+            Self::Refused(_) | Self::Malformed(_) => JobError::permanent(self),
         }
     }
 }
