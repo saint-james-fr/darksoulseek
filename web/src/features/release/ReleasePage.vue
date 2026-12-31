@@ -492,7 +492,9 @@ const removeRow = useMutation({
 });
 
 const confirmRemoveRow = async (track: TrackRow) => {
-  const file = track.filedPath ? `\n\nIts file is deleted and logged, unless another track uses it:\n${track.filedPath}` : "";
+  const file = track.filedPath
+    ? `\n\nIts file is deleted and logged, unless another track uses it:\n${track.filedPath}`
+    : "";
   const confirmed = await confirmAction(
     `Remove “${track.title}” from this release?${file}\n\n` +
       "The tracklist will no longer list it. A Discogs tracklist refresh can add it back if Discogs lists it.",
