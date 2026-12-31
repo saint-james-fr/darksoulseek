@@ -229,7 +229,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     cancelAllDownloads: () => stopped(),
     stopAllAutomation: () => stopped(),
     repointLibraryRoot: () => 0,
-    cancelCleanup: () => undefined,
+    cancelCleanup: () => null,
     listLibraryReports: () => [],
     clearLibraryReports: () => 0,
     saveReportCopy: () => "",

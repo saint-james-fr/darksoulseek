@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use anyhow::Context as _;
 use dss_api::notice::Notice;
+use dss_api::update::UpdateChannel;
 use dss_core::clock::{Clock, SystemClock};
 use dss_core::store::Readers;
 use dss_core::{App, Executor, Notice as CoreNotice};
@@ -187,6 +188,10 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
         engine: Arc::clone(&engine),
         connect: mode::connect(&engine),
         port: Arc::new(PortChecker::new()),
+        build: dss_api::Build {
+            version: handle.package_info().version.to_string(),
+            channel: update_channel(),
+        },
     });
     let executor = Arc::new(Executor::new(
         app.clone(),
@@ -248,6 +253,16 @@ fn start(handle: &AppHandle, data_dir: PathBuf) -> anyhow::Result<()> {
         .unwrap_or_else(PoisonError::into_inner) = Some(supervisor);
     handle.manage(lifecycle);
     Ok(())
+}
+
+/// The download a newer version would be. The desktop is built for macOS and Windows only; another host still gets an
+/// answer.
+fn update_channel() -> UpdateChannel {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", _) => UpdateChannel::DesktopWindowsNsis,
+        ("macos", "x86_64") => UpdateChannel::DesktopMacosX64,
+        _ => UpdateChannel::DesktopMacosAarch64,
+    }
 }
 
 /// Forwards core notices to the webview. A lagging bridge tells the UI to refetch everything.

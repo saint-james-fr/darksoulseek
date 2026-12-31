@@ -11,8 +11,8 @@ PRs run **Check** (parallel **gate** legs + **slskd contract**). Issues: [triage
 | **slskd contract** | `DSS_ALLOW_NETWORK_TESTS=1 just test-contract` | same |
 
 **PRs** use `scripts/check.sh changed` against the PR base (`origin/$GITHUB_BASE_REF...HEAD`), and fail when that diff
-cannot be read. Rust: fmt, `cargo check` of the whole workspace with its tests, clippy on the touched crates, route
-parity, IPC bindings when they can change. Web: types, lint, the site's rules, and the Vitest files that import what the
+cannot be read. Rust: fmt, `cargo check` of the whole workspace with its tests, clippy on the touched crates,
+IPC bindings when they can change. Web: types, lint, the site's rules, and the Vitest files that import what the
 PR changed. **Corpus**, **workspace nextest** and **machete** run only on the **push to `develop`**. Agents still run
 **`just check-changed`** locally, which includes nextest on the touched crates.
 

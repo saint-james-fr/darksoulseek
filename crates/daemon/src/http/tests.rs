@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use domain::{FileId, ReleaseBuilder, ReleaseId, TrackOutcome};
+use dss_api::update::UpdateChannel;
 use dss_core::App;
 use dss_core::clock::SystemClock;
 use dss_core::store::{Readers, Writer, open};
@@ -65,6 +66,10 @@ impl Daemon {
             engine: Arc::new(EngineSlskd::default()),
             connect: HttpConnect,
             port: Arc::new(CheckedPort::new()),
+            build: dss_api::Build {
+                version: "2.1.0".to_owned(),
+                channel: UpdateChannel::ServerGhcr,
+            },
         };
         let ctx = Ctx::new(
             api,

@@ -1,10 +1,8 @@
 //! The danger zone (14.5) and the connections table (14.4): what the app is doing right now, how to stop all of it,
 //! and whether each thing it talks to is actually there.
 
-use dss_core::App;
-use std::path::Path;
-
 use crate::{Api, CommandError};
+use dss_core::App;
 use dss_core::connections::{Connection, Link, connections};
 use dss_core::danger::Stopped;
 use dss_core::engine::LISTEN_PORT;
@@ -118,8 +116,7 @@ pub async fn get_connections<D, S, C>(
     .collect())
 }
 
-/// The build, for a bug report, the Help page's aside and the dev badge. The caller supplies the version: the
-/// desktop reads its package info, the daemon its own crate version.
+/// The build, for a bug report, the Help page's aside and the dev badge.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfoDto {
@@ -141,10 +138,10 @@ pub struct DevInfoDto {
     pub library: String,
 }
 
-pub fn get_app_info(version: &str, data_dir: &Path) -> AppInfoDto {
+pub fn get_app_info<D, S, C>(api: &Api<D, S, C>) -> AppInfoDto {
     AppInfoDto {
-        version: version.to_owned(),
-        data_dir: data_dir.display().to_string(),
+        version: api.build.version.clone(),
+        data_dir: api.paths.data_dir().display().to_string(),
         dev: dev_status(),
     }
 }

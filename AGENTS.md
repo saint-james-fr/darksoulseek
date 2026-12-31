@@ -104,6 +104,7 @@ compile error claims a field or an enum variant that plainly exists in source, t
 | A new rule ("when X, do Y") | `decide` + a table test in `crates/domain` |
 | A new kind of I/O | a `JobPayload` variant + its job in the owning `core` module |
 | A new slskd or Discogs call | the adapter (`core::slskd`, `core::collection`) + a contract test |
+| A new command | a function in `crates/api` + its line in `crates/api/src/commands.rs`: both apps expand that list; then `just bindings` |
 | A new screen | `web/src/features/<name>/` |
 | A user journey test | `crates/core/tests/scenarios/<journey>.rs` with `dss_testkit::World`; a new fake goes in `crates/testkit` |
 | A bug report about real data | a curated offer under `crates/core/tests/fixtures/corpus/offers/`, or a new axis in `crates/core/tests/corpus_download.rs`; run `scripts/check-corpus.sh` |

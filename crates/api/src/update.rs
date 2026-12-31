@@ -7,6 +7,8 @@ use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::{Api, CommandError};
+
 /// Where the latest manifest lives. The app fetches this; the UI never talks to GitHub.
 const MANIFEST_URL: &str =
     "https://github.com/saint-james-fr/darksoulseek/releases/latest/download/dist-manifest.json";
@@ -91,8 +93,8 @@ enum Offer {
 }
 
 /// Soft check against the published manifest. Offline or a bad body → `unknown`, never an error.
-pub async fn check(current: &str, channel: UpdateChannel) -> UpdateCheckDto {
-    check_at(MANIFEST_URL, current, channel).await
+pub async fn check_for_update<D, S, C>(api: &Api<D, S, C>) -> Result<UpdateCheckDto, CommandError> {
+    Ok(check_at(MANIFEST_URL, &api.build.version, api.build.channel).await)
 }
 
 async fn check_at(url: &str, current: &str, channel: UpdateChannel) -> UpdateCheckDto {

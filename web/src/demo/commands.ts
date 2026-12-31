@@ -541,7 +541,7 @@ export const demoCommands = (version: string): Handlers => ({
     dropDoubles(release);
     return null;
   },
-  cancelCleanup: () => undefined,
+  cancelCleanup: () => null,
   deleteFiledTrack: ({ release, position }) => on(release, (each) => unfile(each, position)),
   deleteReleaseFiles: ({ release }) => {
     const owner = find(release);

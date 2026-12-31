@@ -7,9 +7,8 @@ alwaysApply: false
 # `src-tauri`
 
 - Composition root: the only place real adapters are constructed (HTTP clients, filesystem, clock).
-- Commands are thin: parse arguments into typed values, call `dss-api`, which the daemon shares, and return its
-  `CommandError` (`code` + `message` on the wire).
-  No business logic here.
-- Every command and notice type is exported through `tauri-specta`; run `just bindings` after changing one.
+- No command is written here. A command is a function in `dss-api` plus its line in `crates/api/src/commands.rs`; both
+  this shell and the daemon expand that list. It returns `CommandError` (`code` + `message` on the wire).
+- Every command and event type is exported through `tauri-specta`; run `just bindings` after changing one.
 - Secrets never cross IPC; settings reads return booleans for configured secrets.
 - `anyhow` with `.context()` is fine for startup; everything the UI sees is typed.

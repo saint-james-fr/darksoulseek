@@ -5,6 +5,7 @@
 //! inbound port or the data folder.
 
 pub mod auto;
+mod commands;
 pub mod diagnostics;
 pub mod engine;
 mod errors;
@@ -33,6 +34,8 @@ use dss_runtime::Paths;
 use serde::Serialize;
 use specta::Type;
 
+use crate::update::UpdateChannel;
+
 /// What a command needs: the app, its paths, and the clients the shell built.
 #[derive(Debug, Clone)]
 pub struct Api<D, S, C> {
@@ -42,6 +45,14 @@ pub struct Api<D, S, C> {
     pub engine: Arc<S>,
     pub connect: C,
     pub port: Arc<dyn Ports>,
+    pub build: Build,
+}
+
+/// Which app this is: the version the Help page shows, and the download the update check offers.
+#[derive(Debug, Clone)]
+pub struct Build {
+    pub version: String,
+    pub channel: UpdateChannel,
 }
 
 impl<D, S, C> std::ops::Deref for Api<D, S, C> {
