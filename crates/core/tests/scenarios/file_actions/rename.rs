@@ -53,11 +53,11 @@ fn a_rename_cut_short_leaves_the_store_on_a_file_that_is_there() {
 
 #[test]
 fn a_rename_the_store_refuses_puts_the_file_back() {
-    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
-    let old = shelf.filed("A1", "01 wrong.flac", 5);
-    let new = shelf.album.join("Paper Girl.flac");
     // The track lets go of its file once the new name is on the disk. The rename can still win that race; then again.
     for _ in 0..50 {
+        let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+        shelf.filed("A1", "01 wrong.flac", 5);
+        let new = shelf.album.join("Paper Girl.flac");
         let renamed = shelf.world.block_on(async {
             let app = shelf.world.app();
             let links = app.filed_links().await.expect("the links");
@@ -73,11 +73,7 @@ fn a_rename_the_store_refuses_puts_the_file_back() {
             cleared.expect("a filed track");
             renamed
         });
-        let Err(error) = renamed else {
-            fs::rename(&new, &old).expect("back");
-            file_on(&mut shelf.world, shelf.release, "A1", &old);
-            continue;
-        };
+        let Err(error) = renamed else { continue };
         assert!(matches!(error, LocalFileError::Refused(_)), "{error}");
         assert_eq!(shelf.names(), ["01 wrong.flac"]);
         return;
