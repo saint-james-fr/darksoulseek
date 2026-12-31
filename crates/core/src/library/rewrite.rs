@@ -11,7 +11,12 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(unix)]
+use std::time::Duration;
 use std::time::SystemTime;
+
+#[cfg(unix)]
+use crate::engine::process_runs;
 
 use super::fs::sync_file;
 use super::intact::audio_digest;
@@ -149,8 +154,9 @@ impl Drop for Scratch {
     }
 }
 
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
 fn next_id() -> String {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
     format!(
         "{}-{}",
         std::process::id(),
@@ -165,6 +171,62 @@ fn beside(path: &Path) -> PathBuf {
         .map(|extension| format!(".{}", extension.to_string_lossy()))
         .unwrap_or_default();
     path.with_file_name(format!(".dss-{}{extension}", next_id()))
+}
+
+/// How long a scratch file must have been still. Another machine may be writing it on a shared library, and its
+/// processes cannot be seen from here.
+#[cfg(unix)]
+const LEFTOVER_AFTER: Duration = Duration::from_hours(24);
+
+/// Removes the scratch files a killed rewrite left beside the songs of `folder`: they are partial copies, their
+/// originals were never touched. Only files named by [`beside`], whose process is gone.
+#[cfg(unix)]
+pub(super) fn sweep(folder: &Path, now: SystemTime) {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Some((pid, id)) = scratch_name(&entry.file_name().to_string_lossy()) else {
+            continue;
+        };
+        // The time of the last change to the file here: a copy keeps the modification time of the song it came from.
+        let still = entry.metadata().is_ok_and(|meta| {
+            let changed = u64::try_from(meta.ctime()).map(Duration::from_secs);
+            meta.is_file()
+                && changed
+                    .ok()
+                    .and_then(|changed| now.duration_since(SystemTime::UNIX_EPOCH + changed).ok())
+                    .is_some_and(|age| age >= LEFTOVER_AFTER)
+        });
+        // In a container every start has the same pid, so an id this run has not reached is an earlier run's.
+        let runs = if pid == std::process::id() {
+            id < NEXT.load(Ordering::Relaxed)
+        } else {
+            process_runs(pid)
+        };
+        if still && !runs {
+            drop(Scratch::file(entry.path()));
+            tracing::info!(file = %entry.path().display(), "removed what a stopped rewrite left behind");
+        }
+    }
+}
+
+/// ponytail: Windows keeps its leftovers. Add a process check there if anyone reports one.
+#[cfg(not(unix))]
+pub(super) fn sweep(_folder: &Path, _now: SystemTime) {}
+
+/// The process and the number in a name [`beside`] made; `None` for any other name.
+#[cfg(unix)]
+fn scratch_name(name: &str) -> Option<(u32, usize)> {
+    let rest = name.strip_prefix(".dss-")?;
+    let (id, extension) = rest.split_once('.').unwrap_or((rest, "none"));
+    let (pid, number) = id.split_once('-')?;
+    let (pid, number) = (pid.parse().ok()?, number.parse().ok()?);
+    // Written back, so that "+7" or "007" is not taken for a number of ours.
+    (id == format!("{pid}-{number}") && !extension.is_empty() && !extension.contains('.'))
+        .then_some((pid, number))
 }
 
 /// A whole private copy to work on: in the temp folder, or beside the file when that has no room for it.
@@ -317,6 +379,51 @@ mod tests {
 
         fs::write(&path, &PEER_FLAC[..PEER_FLAC.len() / 2]).expect("cut");
         assert!(!evidence.still_holds(&path), "half the file is gone");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_what_a_dead_rewrite_left_is_swept() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let mut ended = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .expect("a process");
+        ended.wait().expect("it ends");
+        let (dead, me) = (ended.id(), std::process::id());
+        let parent = std::os::unix::process::parent_id();
+        let leftovers = [
+            format!(".dss-{dead}-0.flac"),
+            format!(".dss-{dead}-12"),
+            // An earlier run with the same pid, as in a container.
+            format!(".dss-{me}-999999.flac"),
+        ];
+        let kept = [
+            format!(".dss-{parent}-0.flac"),
+            format!(".dss-{dead}-0.flac.part"),
+            format!(".dss-{dead}-0."),
+            format!(".dss-0{dead}-0.flac"),
+            format!(".dss-{dead}.flac"),
+            format!("dss-{dead}-0.flac"),
+            ".dss-notes.flac".to_owned(),
+            "Paper Girl.flac".to_owned(),
+        ];
+        for name in leftovers.iter().chain(&kept) {
+            fs::write(dir.path().join(name), PEER_FLAC).expect("the file");
+        }
+        let folder = dir.path().join(format!(".dss-{dead}-3"));
+        fs::create_dir(&folder).expect("a folder");
+        let there = |name: &String| dir.path().join(name).exists();
+        let written = fs::metadata(dir.path().join(&leftovers[0]))
+            .and_then(|meta| meta.modified())
+            .expect("a time");
+
+        sweep(dir.path(), written + LEFTOVER_AFTER / 2);
+        assert!(leftovers.iter().all(there), "another machine may be on it");
+
+        sweep(dir.path(), written + LEFTOVER_AFTER * 2);
+        assert!(!leftovers.iter().any(there));
+        assert!(kept.iter().all(there) && folder.is_dir());
     }
 
     #[cfg(unix)]

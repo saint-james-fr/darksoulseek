@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
+use super::identity::{file_fold_key, same_file};
+
 #[derive(Debug, Error)]
 pub enum LibraryError {
     #[error("library I/O failed")]
@@ -157,6 +159,35 @@ fn move_across_devices(
     sync_file(&partial)?;
     std::fs::rename(&partial, to)?;
     std::fs::remove_file(from)
+}
+
+/// Gives a file its new name and keeps the old one, so that whoever still knows the old name finds the file. `false`
+/// when it could only be renamed outright and the old name is gone: the volume has no hard links, or it may not tell
+/// the two names apart.
+pub(super) fn add_name(from: &Path, to: &Path) -> io::Result<bool> {
+    if file_fold_key(from) != file_fold_key(to) {
+        match std::fs::hard_link(from, to) {
+            Ok(()) => return Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                // A rename that was cut short left both names.
+                return if same_file(from, to) {
+                    Ok(true)
+                } else {
+                    Err(error)
+                };
+            }
+            Err(_) => {}
+        }
+    }
+    StdLibraryFs.rename(from, to).map(|()| false)
+}
+
+/// The other half of [`add_name`]: drops one of a file's two names. Never the last one.
+pub(super) fn drop_name(name: &Path, kept: &Path) -> io::Result<()> {
+    if !kept.is_file() {
+        return Err(io::Error::from(io::ErrorKind::NotFound));
+    }
+    StdLibraryFs.remove_file(name)
 }
 
 /// Pushes a file's bytes to the disk. Windows flushes only through a handle that may write, so that is the one asked

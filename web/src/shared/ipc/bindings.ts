@@ -142,8 +142,6 @@ export const commands = {
 	 *  open the folder rather than pasting a wall of text.
 	 */
 	writeDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("write_diagnostics", undefined, options),
-	/**  Files a file the folder already holds into the missing track its name points at. */
-	fileLocalFile: (release: number, position: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("file_local_file", { release, position, path }, options),
 	/**
 	 *  Files the files behind `rows` into the missing tracks their names point at, one at a time.
 	 * 
@@ -166,13 +164,11 @@ export const commands = {
 	/**  Hydrates a maintenance session from a saved report (newest on disk when the path is omitted). */
 	loadLibraryMaintenance: (jsonPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceDto>("load_library_maintenance", { jsonPath }, options),
 	/**  Applies the bulk plan from a maintenance report JSON (no second scan). */
-	applyLibraryMaintenance: (jsonPath: string, options: MaintenanceApplyOptions, _options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("apply_library_maintenance", { jsonPath, options }, _options),
+	applyLibraryMaintenance: (jsonPath: string, options: MaintenanceApplyOptions, _options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceAppliedDto>("apply_library_maintenance", { jsonPath, options }, _options),
 	/**  Compares the store's tracklist with the linked Discogs pressing. */
 	checkTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<TracklistCheckDto>("check_tracklist", { release }, options),
 	/**  Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title. */
 	refreshTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("refresh_tracklist", { release }, options),
-	/**  Renames a filed track's file to its title and repoints the store. */
-	renameTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("rename_track", { release, position }, options),
 	/**
 	 *  Renames the files behind `rows`, one at a time, and reports every result.
 	 * 
@@ -342,6 +338,12 @@ export type AppInfoDto = {
 	dev: DevInfoDto | null,
 };
 
+/**  A track of the report, by its place in the catalog. */
+export type AppliedTrackDto = {
+	release: number,
+	position: string,
+};
+
 export type ArtworkSourceDto = "embedded" | "cover_jpg";
 
 export type ArtworkVariantDto = {
@@ -472,6 +474,8 @@ export type CheckDto = {
 export type CommandError = 
 /**  The user can fix it: a field, a missing step, a refused token. */
 { code: "invalid"; message: string } | 
+/**  The matcher doubts the title or the length of a file. The user may still ask for it as it is. */
+{ code: "unverified"; message: string } | 
 /**  Something outside the app (Discogs) didn't answer; trying again later may work. */
 { code: "unavailable"; message: string } | { code: "internal"; message: string };
 
@@ -538,25 +542,6 @@ export type EngineStatusDto = {
 	detail: string,
 	/**  The Soulseek port peers connect to, which the user forwards on their router. */
 	listenPort: number,
-};
-
-/**  What a dry run or an apply did, so the page can say it without opening the report. */
-export type EnrichReportDto = {
-	/**  Releases with something to report. */
-	releases: number,
-	tagChanges: number,
-	deletions: number,
-	/**  Where the markdown report landed; the page lists it with the JSON beside it. */
-	reportPath: string,
-	/**  The same run as JSON, for a script or a model. */
-	jsonPath: string,
-	/**  Set once a real pass ran. */
-	tagged: number,
-	deleted: number,
-	cleared: number,
-	/**  The user stopped the pass before it read the library; nothing was written and no report exists. */
-	canceled: boolean,
-	failed: string[],
 };
 
 export type EnrichmentDto = {
@@ -841,6 +826,23 @@ export type LookupProgress = {
 	/**  How many peers have answered so far: the one live number slskd 0.26 exposes while it searches. */
 	peers: number,
 	files: number,
+};
+
+/**  What a bulk apply did, by name: the page takes exactly these rows off its lists, and a file that failed stays. */
+export type MaintenanceAppliedDto = {
+	/**  The tracks whose file was written. */
+	tagged: AppliedTrackDto[],
+	/**  The copies deleted, by path. */
+	deleted: string[],
+	/**  The tracks that no longer point at a missing or broken file. */
+	cleared: AppliedTrackDto[],
+	/**  Files the plan still wants to tag: refused, or not reached. Every one of them when tagging was not asked for. */
+	tagChangesLeft: number,
+	/**  Copies the plan still wants to delete, counted the same way. */
+	deletionsLeft: number,
+	/**  The user stopped the pass before its end. */
+	canceled: boolean,
+	failed: string[],
 };
 
 /**  Which bulk actions from a saved report may run. */
@@ -1365,7 +1367,6 @@ export type MockCommandHandlers = {
     saveReportCopy: (args: { id: string; format: string; destination: string }) => string | Promise<string>,
     readLibraryReport: (args: { id: string; format: string }) => string | Promise<string>,
     writeDiagnostics: () => string | Promise<string>,
-    fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
     deleteFiledTrack: (args: { release: number; position: string }) => null | Promise<null>,
@@ -1374,10 +1375,9 @@ export type MockCommandHandlers = {
     readLibraryPathLog: (args: { kind: string }) => string | Promise<string>,
     libraryMaintenance: (args: { release: number | null }) => MaintenanceDto | Promise<MaintenanceDto>,
     loadLibraryMaintenance: (args: { jsonPath: string | null }) => MaintenanceDto | Promise<MaintenanceDto>,
-    applyLibraryMaintenance: (args: { jsonPath: string; options: MaintenanceApplyOptions }) => EnrichReportDto | Promise<EnrichReportDto>,
+    applyLibraryMaintenance: (args: { jsonPath: string; options: MaintenanceApplyOptions }) => MaintenanceAppliedDto | Promise<MaintenanceAppliedDto>,
     checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
-    renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
     renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     clearStaleFiled: (args: { release: number; position: string }) => null | Promise<null>,
     adoptOrphanFolder: (args: { folder: string; discogsRelease: number; scope: ScopeDto }) => AdoptOrphanFolderDto | Promise<AdoptOrphanFolderDto>,
@@ -1484,7 +1484,6 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "save_report_copy": return mockCommandHandler(mockHandlers.saveReportCopy, "save_report_copy", args);
             case "read_library_report": return mockCommandHandler(mockHandlers.readLibraryReport, "read_library_report", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
-            case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
             case "delete_filed_track": return mockCommandHandler(mockHandlers.deleteFiledTrack, "delete_filed_track", args);
@@ -1496,7 +1495,6 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "apply_library_maintenance": return mockCommandHandler(mockHandlers.applyLibraryMaintenance, "apply_library_maintenance", args);
             case "check_tracklist": return mockCommandHandler(mockHandlers.checkTracklist, "check_tracklist", args);
             case "refresh_tracklist": return mockCommandHandler(mockHandlers.refreshTracklist, "refresh_tracklist", args);
-            case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
             case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
             case "clear_stale_filed": return mockCommandHandler(mockHandlers.clearStaleFiled, "clear_stale_filed", args);
             case "adopt_orphan_folder": return mockCommandHandler(mockHandlers.adoptOrphanFolder, "adopt_orphan_folder", args);

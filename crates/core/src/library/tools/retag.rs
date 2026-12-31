@@ -1,17 +1,20 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use domain::ReleaseId;
 use rusqlite::Connection;
 
 use super::{FiledTrack, catalog_of};
-use crate::library::report::{FILE_CONCURRENCY, tag_change, tag_snapshot};
+use crate::library::report::{tag_change, tag_snapshot};
+use crate::library::workers::each_file;
 use crate::library::{FileLocks, TagWriter, patch_for_track};
 use crate::store::StoreError;
 
 /// What a retag pass did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Retagged {
-    pub tagged: u32,
+    /// The tracks whose file was written.
+    pub tagged: Vec<(ReleaseId, String)>,
     /// Files that already said exactly what the patch wants, so nothing was written.
     pub unchanged: u32,
     /// The user stopped the pass before it finished.
@@ -42,39 +45,22 @@ pub fn retag(
     canceled: &AtomicBool,
     on_progress: &(dyn Fn(u32, u32) + Sync),
 ) -> Retagged {
-    let next = AtomicUsize::new(0);
-    let finished = AtomicUsize::new(0);
-    let total = u32::try_from(tracks.len()).unwrap_or(u32::MAX);
-    let work = || {
-        let mut mine = Vec::new();
-        while !canceled.load(Ordering::Relaxed) {
-            let Some(track) = tracks.get(next.fetch_add(1, Ordering::Relaxed)) else {
-                break;
-            };
-            mine.push(retag_one(tagger, locks, track));
-            let done = finished.fetch_add(1, Ordering::Relaxed) + 1;
-            on_progress(u32::try_from(done).unwrap_or(u32::MAX), total);
-        }
-        mine
-    };
-    let outcomes: Vec<Outcome> = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..FILE_CONCURRENCY.min(tracks.len()))
-            .map(|_| scope.spawn(work))
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|handle| handle.join().unwrap_or_default())
-            .collect()
-    });
+    let outcomes = each_file(
+        tracks,
+        &|| canceled.load(Ordering::Relaxed),
+        on_progress,
+        |track| retag_one(tagger, locks, track),
+    );
 
     let mut result = Retagged {
         canceled: canceled.load(Ordering::Relaxed),
         ..Retagged::default()
     };
-    for outcome in outcomes {
+    for (track, outcome) in tracks.iter().zip(outcomes) {
+        let Some(outcome) = outcome else { continue };
         match outcome {
             Outcome::Wrote(path, size) => {
-                result.tagged = result.tagged.saturating_add(1);
+                result.tagged.push((track.release, track.position.clone()));
                 result.files.extend(size.map(|size| (path, size)));
             }
             Outcome::Unchanged(path, size) => {

@@ -11,11 +11,30 @@ const MAINTENANCE_BATCH_CHUNK = 25;
 export const maintenanceFilesLabel = (count: number): string =>
   `${String(count)} ${count === 1 ? "file" : "files"}`;
 
-const toBatchRow = (row: { release: number; position: string; path: string }): BatchRowDto => ({
-  release: row.release,
-  position: row.position,
-  path: row.path,
-});
+const toBatchRow = ({ release, position, path }: BatchRowDto): BatchRowDto => ({ release, position, path });
+
+type SendBatch = (rows: BatchRowDto[]) => Promise<BatchResultDto>;
+
+/** Sends a batch, and says when the files moved but other apps cannot be told. */
+const sendBatch = async (rows: readonly BatchRowDto[], send: SendBatch) => {
+  const result = await send(rows.map(toBatchRow));
+  if (result.logError !== null) {
+    notify.warning("The files moved, but the rename log could not be written", {
+      key: "maintenance-rename-log",
+      description: result.logError,
+      duration: "persistent",
+    });
+  }
+  return result;
+};
+
+/** One row's own button: a batch of one, whose refusal is the command's. */
+export const sendRow = async (row: BatchRowDto, send: SendBatch) => {
+  const { failed } = await sendBatch([row], send);
+  if (failed[0] !== undefined) {
+    throw new Error(failed[0].error);
+  }
+};
 
 /** The run the page shows while it lasts. How it ended is a toast, so it is told wherever the user is by then. */
 export type MaintenanceRunState = {
@@ -59,10 +78,7 @@ const finish = <T extends { path: string }>(
 const refusal = (row: { path: string }, reason: string) => `${pathFileName(row.path)}: ${reason}`;
 
 /** Sends the rows in chunks, for the commands that take many at once. */
-export const runMaintenanceBatch = async <T extends { release: number; position: string; path: string }>(
-  run: Run<T>,
-  call: (rows: BatchRowDto[]) => Promise<BatchResultDto>,
-) => {
+export const runMaintenanceBatch = async <T extends BatchRowDto>(run: Run<T>, send: SendBatch) => {
   const { targets, settle, state } = run;
   // One run at a time: a confirmation can be answered after another run began.
   if (state.running.value) {
@@ -80,7 +96,7 @@ export const runMaintenanceBatch = async <T extends { release: number; position:
     const find = (row: { release: number; position: string }) =>
       chunk.find((each) => each.release === row.release && each.position === row.position);
     try {
-      const result = await call(chunk.map(toBatchRow));
+      const result = await sendBatch(chunk, send);
       for (const done of result.done) {
         const row = find(done);
         if (row !== undefined) {
@@ -90,13 +106,6 @@ export const runMaintenanceBatch = async <T extends { release: number; position:
       changed += result.done.length;
       for (const failed of result.failed) {
         refused.push(refusal(find(failed) ?? { path: failed.position }, failed.error));
-      }
-      if (result.logError !== null) {
-        notify.warning("The files moved, but the rename log could not be written", {
-          key: "maintenance-rename-log",
-          description: result.logError,
-          duration: "persistent",
-        });
       }
       advance(run, changed + refused.length);
     } catch (failure) {

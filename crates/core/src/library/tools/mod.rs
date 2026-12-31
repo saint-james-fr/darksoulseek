@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use domain::{FileId, ReleaseId};
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::library::identity::{holds, path_key, strip_root};
 use crate::library::{LibraryFs as _, StdLibraryFs, read_audio};
@@ -65,30 +65,6 @@ impl FiledTrack {
             i64::try_from(meta.len()).ok() == Some(size)
                 && modified.is_some_and(|modified| modified <= at.saturating_add(CLOCK_SKEW_MS))
         })
-    }
-
-    /// What the file says, per this app's own last write.
-    ///
-    /// Only valid when [`Self::already_tagged`] holds. The values come from the same patch the pass would write, so a
-    /// release whose Discogs data has not changed since compares equal and reports nothing.
-    #[must_use]
-    pub fn expected_snapshot(&self) -> super::report::TagSnapshot {
-        let patch = super::tags::patch_for_track(
-            &self.artist,
-            &self.album,
-            &catalog_of(self),
-            &self.position,
-            &self.title,
-        );
-        super::report::TagSnapshot {
-            album: patch.album.clone(),
-            artist: patch.artist.clone(),
-            album_artist: patch.album_artist.clone(),
-            genre: patch.genre.clone(),
-            label: patch.label.clone(),
-            catalog_number: patch.catalog_number.clone(),
-            styles: (!patch.styles.is_empty()).then(|| patch.styles.join("; ")),
-        }
     }
 }
 
@@ -193,7 +169,7 @@ fn keep_rank(path: &Path) -> usize {
 const SAME_LENGTH_CROSS_FORMAT_SECS: u32 = 2;
 
 /// Why a file is a deletion candidate. Reported per file so a deletion can be justified afterwards.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CopyReason {
     /// A lossy file whose track the folder also holds losslessly.
@@ -214,7 +190,7 @@ impl CopyReason {
 }
 
 /// One file the pass would delete, and why.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CopyCandidate {
     pub path: PathBuf,
     /// The file worth keeping.
@@ -231,7 +207,7 @@ pub struct OrphanFolder {
 
 /// A folder holding noticeably more files than the release's index knows about: the signature of the whole album
 /// sitting there twice under two naming conventions. Reported, never acted on by name — the names do not pair.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtraCopyFolder {
     pub folder: PathBuf,
     pub indexed: usize,
@@ -343,9 +319,14 @@ pub fn scan_folder(folder: &Path, known: &[&FiledTrack]) -> FolderScan {
     scan
 }
 
-/// Top-level library folders that hold audio but no filed track points into them.
+/// Top-level library folders that hold audio but no filed track points into them. The list ends early once `stopped`
+/// says so.
 #[must_use]
-pub fn orphan_folders(library: &Path, tracks: &[FiledTrack]) -> Vec<OrphanFolder> {
+pub fn orphan_folders(
+    library: &Path,
+    tracks: &[FiledTrack],
+    stopped: &dyn Fn() -> bool,
+) -> Vec<OrphanFolder> {
     let Ok(entries) = std::fs::read_dir(library) else {
         return Vec::new();
     };
@@ -355,6 +336,9 @@ pub fn orphan_folders(library: &Path, tracks: &[FiledTrack]) -> Vec<OrphanFolder
         .collect();
     let mut out = Vec::new();
     for entry in entries.flatten() {
+        if stopped() {
+            break;
+        }
         if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }

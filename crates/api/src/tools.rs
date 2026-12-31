@@ -1,14 +1,13 @@
 //! Library tools (14.3): maintenance scan payloads, per-row fixes, and tracklist tools.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use domain::{Position, ReleaseId};
 use dss_core::App;
 use dss_core::collection::Discogs;
 use dss_core::library::audit::AuditClass;
-use dss_core::library::health_scan::HealthScanParts;
-use dss_core::library::tools::{FiledTrack, filed_tracks};
+use dss_core::library::report::RunReport;
+use dss_core::library::scan::LibraryScan;
 use dss_core::library::tracklist_check::TracklistError;
 use dss_core::library::{LocalFileError, OrphanAdoptError};
 use dss_runtime::Paths;
@@ -23,8 +22,8 @@ use crate::{Api, CommandError};
 use domain::DiscogsId;
 
 pub use crate::library_maintenance::{
-    MaintenanceApplyOptions, MaintenanceApplyProgress, MaintenanceDto, MaintenanceProgress,
-    apply_library_maintenance, library_maintenance, load_library_maintenance,
+    AppliedTrackDto, MaintenanceAppliedDto, MaintenanceApplyOptions, MaintenanceDto,
+    MaintenanceProgress, apply_library_maintenance, library_maintenance, load_library_maintenance,
 };
 
 /// One filed copy inside a duplicate group.
@@ -57,19 +56,20 @@ pub struct OrphanFolderDto {
     pub paths: Vec<String>,
 }
 
-pub(crate) fn health_dto(
-    delete_log_path: String,
-    (
-        report,
+/// The rows the page shows, and the plan a bulk apply may run. The log paths and the covers are added when the page
+/// asks, because they are not findings.
+pub(crate) fn scan_dtos(scan: LibraryScan) -> (HealthDto, RunReport) {
+    let LibraryScan {
+        audit: report,
         missing_on_disk,
         untracked,
         extra_copies,
-        duplicate_groups,
+        duplicates: duplicate_groups,
         orphan_folders,
-    ): HealthScanParts,
-) -> HealthDto {
+        plan,
+    } = scan;
     let count = |class: AuditClass| u32::try_from(report.count(class)).unwrap_or(u32::MAX);
-    HealthDto {
+    let health = HealthDto {
         summary: HealthSummaryDto {
             filed: u32::try_from(report.filed).unwrap_or(u32::MAX),
             agree: u32::try_from(report.agree).unwrap_or(u32::MAX),
@@ -160,31 +160,9 @@ pub(crate) fn health_dto(
                     .collect(),
             })
             .collect(),
-        delete_log_path,
-        rename_log_path: String::new(),
-        thumbs: Vec::new(),
-    }
-}
-
-pub(crate) async fn filed_for_scope<D, S, C>(
-    app: &Api<D, S, C>,
-    release: Option<u32>,
-) -> Result<(Vec<FiledTrack>, HashMap<ReleaseId, Vec<(String, String)>>), CommandError> {
-    let scoped = release.map(|id| ReleaseId(i64::from(id)));
-    app.read(move |conn| {
-        let tracks = filed_tracks(conn)?;
-        let tracks = match scoped {
-            Some(id) => tracks
-                .into_iter()
-                .filter(|track| track.release == id)
-                .collect(),
-            None => tracks,
-        };
-        let missing = dss_core::library::tools::missing_tracks_by_release(conn)?;
-        Ok::<_, dss_core::store::StoreError>((tracks, missing))
-    })
-    .await
-    .map_err(Into::into)
+        ..HealthDto::default()
+    };
+    (health, plan)
 }
 
 /// Drops one duplicate copy after the user picked which path to keep.
@@ -245,25 +223,6 @@ pub async fn adopt_orphan_folder<D: Discogs, S, C>(
         filed: outcome.filed,
         skipped: outcome.skipped,
     })
-}
-
-/// Renames a filed track's file to its title and repoints the store.
-pub async fn rename_track<D, S, C>(
-    app: &Api<D, S, C>,
-    release: u32,
-    position: String,
-) -> Result<String, CommandError> {
-    let log = rename_log_path(&app.paths);
-    let renamed = app
-        .rename_filed_track(ReleaseId(i64::from(release)), Position(position), &log)
-        .await
-        .map_err(|error| local_error(&error))?;
-    match renamed.log_error {
-        None => Ok(renamed.path.to_string_lossy().into_owned()),
-        Some(error) => Err(CommandError::Internal {
-            message: format!("the file is now {}, but {error}", renamed.path.display()),
-        }),
-    }
 }
 
 /// One row a batch asked to change.
@@ -503,19 +462,6 @@ pub async fn refresh_tracklist<D: Discogs, S, C>(
         .map_err(|error| tracklist_error(&error))
 }
 
-/// Files a file the folder already holds into the missing track its name points at.
-pub async fn file_local_file<D, S, C>(
-    app: &Api<D, S, C>,
-    release: u32,
-    position: String,
-    path: String,
-) -> Result<(), CommandError> {
-    let release_id = ReleaseId(i64::from(release));
-    app.file_local_file(release_id, Position(position), PathBuf::from(path))
-        .await
-        .map_err(|error| local_error(&error))
-}
-
 fn orphan_adopt_error(error: OrphanAdoptError) -> CommandError {
     match error {
         OrphanAdoptError::Manual(manual) => CommandError::Internal {
@@ -532,7 +478,7 @@ fn orphan_adopt_error(error: OrphanAdoptError) -> CommandError {
     }
 }
 
-fn local_error(error: &LocalFileError) -> CommandError {
+pub(crate) fn local_error(error: &LocalFileError) -> CommandError {
     match error {
         LocalFileError::UnknownRelease(_)
         | LocalFileError::UnknownTrack(_)
@@ -597,7 +543,7 @@ pub struct MissingOnDiskDto {
 }
 
 /// The library audit's summary, one count per class.
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthSummaryDto {
     pub filed: u32,
@@ -650,7 +596,7 @@ pub struct ExtraCopyDto {
 }
 
 /// Everything one health scan found.
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthDto {
     pub summary: HealthSummaryDto,
@@ -693,35 +639,13 @@ pub struct TracklistCheckDto {
     pub only_on_discogs: Vec<String>,
 }
 
-/// What a dry run or an apply did, so the page can say it without opening the report.
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct EnrichReportDto {
-    /// Releases with something to report.
-    pub releases: u32,
-    pub tag_changes: u32,
-    pub deletions: u32,
-    /// Where the markdown report landed; the page lists it with the JSON beside it.
-    pub report_path: String,
-    /// The same run as JSON, for a script or a model.
-    pub json_path: String,
-    /// Set once a real pass ran.
-    pub tagged: u32,
-    pub deleted: u32,
-    pub cleared: u32,
-    /// The user stopped the pass before it read the library; nothing was written and no report exists.
-    pub canceled: bool,
-    pub failed: Vec<String>,
-}
-
-/// Where the dry-run report lives: beside the app's other output, not in the music tree and not in the repo.
-/// Where deletions are logged: beside the rename log, append-only.
 /// Where the append-only rename log lives: beside the cleanup report, and the only record an external app (Rekordbox,
 /// a playlist) can follow to find a file that moved.
 pub(crate) fn rename_log_path(paths: &Paths) -> PathBuf {
     paths.data_dir().join(dss_core::library::path_log::RENAMES)
 }
 
+/// Where deletions are logged: beside the rename log, append-only.
 pub(crate) fn delete_log_path(paths: &Paths) -> PathBuf {
     paths.data_dir().join(dss_core::library::path_log::DELETES)
 }

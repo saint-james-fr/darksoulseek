@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
 import { type BatchRowDto, pickSavePath } from "@/shared/ipc";
 
-import { health, maintenance, openLane, scanned } from "./maintenance-page-fixtures";
+import { allDone, health, maintenance, openLane, scanned } from "./maintenance-page-fixtures";
 
 vi.mock("@/shared/ipc/native", () => ({
   openInBrowser: vi.fn(),
@@ -80,9 +80,9 @@ it("stop scan calls cancelCleanup and keeps the hydrated session", async () => {
 
 it("scans, then renames a name and writes a tag", async () => {
   const libraryMaintenance = vi.fn(() => maintenance());
-  const renameTrack = vi.fn(() => "/lib/Album/Paper Girl.flac");
+  const renameTracks = vi.fn(allDone);
   const writeTrackTags = vi.fn(() => null);
-  mockApp({ getSettings: () => onboarded, libraryMaintenance, renameTrack, writeTrackTags });
+  mockApp({ getSettings: () => onboarded, libraryMaintenance, renameTracks, writeTrackTags });
   await renderApp("/library/maintenance");
 
   expect(libraryMaintenance).not.toHaveBeenCalled();
@@ -91,7 +91,9 @@ it("scans, then renames a name and writes a tag", async () => {
   expect(await screen.findByText(/Old Name\.flac/)).toBeTruthy();
 
   await userEvent.click(screen.getByRole("button", { name: "Rename" }));
-  expect(renameTrack).toHaveBeenCalledWith({ release: 1, position: "A1" });
+  expect(renameTracks).toHaveBeenCalledWith({
+    rows: [{ release: 1, position: "A1", path: "/lib/Album/Old Name.flac" }],
+  });
   expect(await screen.findByRole("status", { name: "Done" })).toBeTruthy();
   await waitFor(() => {
     expect(screen.queryByText(/Old Name\.flac/)).toBeNull();
@@ -106,9 +108,10 @@ it("scans, then renames a name and writes a tag", async () => {
   expect(libraryMaintenance).toHaveBeenCalledTimes(1);
 
   await openLane(/Duplicates/);
-  const copies = await screen.findByRole("list", { name: /Duplicate copies/ });
-  expect(within(copies).getByText("Paper Girl")).toBeTruthy();
-  expect(copies.textContent).toContain("2 copies");
+  expect(await screen.findByRole("heading", { name: "Duplicate copies" })).toBeTruthy();
+  // The row, not the <ul>: tests stub TransitionGroup, which renders the tag only in the browser.
+  const group = (await screen.findByRole("button", { name: "Review copies" })).closest("li");
+  expect(group?.textContent).toContain("Paper Girl2 copies");
 });
 
 it("scoped route scans on mount and does not full-hub hydrate", async () => {
@@ -137,15 +140,7 @@ it("scans one release when the release page links here, and widens on request", 
 
 it("renames every name mismatch in one go, and never rescans for it", async () => {
   const libraryMaintenance = vi.fn(() => maintenance());
-  const renameTracks = vi.fn((args: { rows: BatchRowDto[] }) => ({
-    done: args.rows.map((row) => ({
-      release: row.release,
-      position: row.position,
-      path: "/lib/Album/Paper Girl.flac",
-    })),
-    failed: [],
-    logError: null,
-  }));
+  const renameTracks = vi.fn(allDone);
   vi.spyOn(window, "confirm").mockReturnValue(true);
   mockApp({ getSettings: () => onboarded, libraryMaintenance, renameTracks });
   await renderApp("/library/maintenance");
@@ -204,19 +199,17 @@ it("clears a broken filed path and removes the row without rescanning", async ()
 
 it("files a missing-on-disk file and deletes an untracked one", async () => {
   const libraryMaintenance = vi.fn(() => maintenance());
-  const fileLocalFile = vi.fn(() => null);
+  const fileTracks = vi.fn(allDone);
   const deleteUntracked = vi.fn(() => null);
   vi.spyOn(window, "confirm").mockReturnValue(true);
-  mockApp({ getSettings: () => onboarded, libraryMaintenance, fileLocalFile, deleteUntracked });
+  mockApp({ getSettings: () => onboarded, libraryMaintenance, fileTracks, deleteUntracked });
   await renderApp("/library/maintenance");
 
   await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
   await openLane(/Rescue missing/);
   await userEvent.click(await screen.findByRole("button", { name: "Link to catalog" }));
-  expect(fileLocalFile).toHaveBeenCalledWith({
-    release: 1,
-    position: "A3",
-    path: "/lib/Album/03 Three.flac",
+  expect(fileTracks).toHaveBeenCalledWith({
+    rows: [{ release: 1, position: "A3", path: "/lib/Album/03 Three.flac" }],
   });
 
   await openLane(/Untracked/);
@@ -359,6 +352,40 @@ it("reports what dropping duplicate copies did", async () => {
   expect(toastRegion().queryByRole("alert")).toBeNull();
 });
 
+it("keeps the row a single rename or link refused, and says why", async () => {
+  const no = ({ rows }: { rows: BatchRowDto[] }) => ({
+    done: [],
+    failed: rows.map(({ release, position }) => ({
+      release,
+      position,
+      error: `track ${position} is already filed on another file`,
+    })),
+    logError: null,
+  });
+  await scanned({ renameTracks: no, fileTracks: no });
+  await openLane(/Names & tags/);
+  await userEvent.click(await screen.findByRole("button", { name: "Rename" }));
+  expect(await refusal()).toContain("Could not rename Old Name.flactrack A1 is already filed");
+  expect(screen.getByRole("button", { name: "Rename" })).toBeTruthy();
+
+  await openLane(/Rescue missing/);
+  await userEvent.click(await screen.findByRole("button", { name: "Link to catalog" }));
+  await toastRegion().findByText("Could not link 03 Three.flac");
+  expect(screen.getByRole("button", { name: "Link to catalog" })).toBeTruthy();
+});
+
+it("takes a renamed row away even when other apps could not be told", async () => {
+  await scanned({ renameTracks: (sent) => ({ ...allDone(sent), logError: "the disk is full" }) });
+  await openLane(/Names & tags/);
+  await userEvent.click(await screen.findByRole("button", { name: "Rename" }));
+
+  const toast = await toastRegion().findByRole("group", { name: /the rename log could not be written/ });
+  expect(toast.textContent).toContain("the disk is full");
+  await waitFor(() => {
+    expect(screen.queryByText(/Old Name\.flac/)).toBeNull();
+  });
+});
+
 it("goes on after a refused row in a bulk run, counts both, and leaves the refused row ticked", async () => {
   const writeTrackTags = vi.fn(({ position }: { position: string }) => {
     if (position === "A2") {
@@ -457,7 +484,7 @@ it("gives Stop back when the scan could not be stopped", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
 
   expect(await refusal()).toContain("Could not stop the scanthe engine is gone");
-  expect(screen.getByRole("button", { name: "Stop" }).getAttribute("aria-busy")).not.toBe("true");
+  expect(screen.getByRole("button", { name: "Stop" }).getAttribute("aria-disabled")).not.toBe("true");
 });
 
 it("tells a scan that ends behind another page, and leads back", async () => {
@@ -511,14 +538,11 @@ it("says what a bulk apply changed and what it could not", async () => {
   await scanned({
     libraryMaintenance: () => ({ ...maintenance(), tagChanges: 1, deletions: 2 }),
     applyLibraryMaintenance: () => ({
-      releases: 1,
-      tagChanges: 1,
-      deletions: 2,
-      reportPath: "",
-      jsonPath: "",
-      tagged: 1,
-      deleted: 1,
-      cleared: 0,
+      tagged: [{ release: 1, position: "A2" }],
+      deleted: ["/lib/Album/a.flac"],
+      cleared: [],
+      tagChangesLeft: 0,
+      deletionsLeft: 1,
       canceled: false,
       failed: ["/lib/Album/b.flac: permission denied"],
     }),

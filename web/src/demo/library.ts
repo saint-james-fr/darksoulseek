@@ -1,5 +1,11 @@
 /** The demo's Maintenance page: a scan with a few honest findings, and fixes that make them go away. */
-import { events, type HealthRowDto, type MaintenanceDto } from "@/shared/ipc";
+import {
+  events,
+  type HealthRowDto,
+  type MaintenanceAppliedDto,
+  type MaintenanceApplyOptions,
+  type MaintenanceDto,
+} from "@/shared/ipc";
 
 import { coverOf } from "./catalog";
 import { folderOf, now, world, type DemoRelease } from "./world";
@@ -142,30 +148,28 @@ export const dropDoubles = (release?: number) => {
   doubles = doubles.filter(({ slug }) => release !== undefined && bySlug(slug).id !== release);
 };
 
-export const applyAll = (options: { retag?: boolean; deleteCopies?: boolean; clearStaleRefs?: boolean }) => {
-  const settled = (name: string) => findings.filter((finding) => finding.class === name).length;
+export const applyAll = (options: MaintenanceApplyOptions): MaintenanceAppliedDto => {
+  const settle = (name: string, asked = false) => {
+    const done = asked ? findings.filter((finding) => finding.class === name).map(rowOf) : [];
+    for (const { release, position } of done) {
+      fix(release, position);
+    }
+    return done.map(({ release, position }) => ({ release, position }));
+  };
+  const copies = scanResult().health.duplicates.flatMap((group) => group.copyPaths?.slice(1) ?? []);
   const report = {
-    releases: new Set(findings.map((finding) => finding.slug)).size,
-    tagChanges: settled("tag_wrong"),
-    deletions: doubles.length,
-    reportPath: "/Music/maintenance.md",
-    jsonPath: "/Music/maintenance.json",
-    tagged: options.retag ? settled("tag_wrong") : 0,
-    deleted: options.deleteCopies ? doubles.length : 0,
-    cleared: options.clearStaleRefs ? settled("missing_file") : 0,
+    tagged: settle("tag_wrong", options.retag),
+    deleted: options.deleteCopies ? copies.map((copy) => copy.path) : [],
+    cleared: settle("missing_file", options.clearStaleRefs),
     canceled: false,
     failed: [],
   };
-  findings = findings.filter(
-    (finding) =>
-      !(options.retag && finding.class === "tag_wrong") &&
-      !(options.clearStaleRefs && finding.class === "missing_file"),
-  );
   if (options.deleteCopies) {
     dropDoubles();
   }
+  const { tagChanges, deletions } = scanResult();
   void events.maintenanceProgress.emit({ op: "apply", phase: "done", done: 1, total: 1, status: "done" });
-  return report;
+  return { ...report, tagChangesLeft: tagChanges, deletionsLeft: deletions };
 };
 
 export const renameLog = () => `at\tfrom\tto\n${new Date(now()).toISOString()}\t(demo)\t(demo)\n`;

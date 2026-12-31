@@ -301,7 +301,7 @@ fn report_json(kept: &Path, copy: &Path, gone: &Path) -> String {
             "missingOnDisk": [], "untracked": [], "extraCopies": [], "duplicates": [], "deleteLogPath": "",
         },
         "plan": { "releases": [{
-            "changes": [{ "path": kept }],
+            "changes": [{ "path": kept, "fields": [] }],
             "candidates": [{ "path": copy, "kept": kept, "why": "lossy_copy" }],
         }]},
     })
@@ -431,6 +431,13 @@ fn each_command_error_keeps_its_status_and_its_code() {
             },
             StatusCode::BAD_REQUEST,
             "invalid",
+        ),
+        (
+            CommandError::Unverified {
+                message: message.clone(),
+            },
+            StatusCode::BAD_REQUEST,
+            "unverified",
         ),
         (
             CommandError::Unavailable {
