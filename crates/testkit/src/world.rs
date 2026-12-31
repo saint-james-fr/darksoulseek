@@ -21,6 +21,7 @@ use dss_core::store::{StoreError, Writer, open_in_memory};
 use dss_core::transfer::tick as transfer_monitor_tick;
 
 mod manual;
+mod side_by_side;
 use dss_core::{App, Executor, Notice};
 use rusqlite::Connection;
 use rusqlite::OptionalExtension as _;
@@ -474,18 +475,6 @@ impl World {
             ran.push(payload);
         }
         ran
-    }
-
-    /// Runs two due jobs beside each other, as the queue does for two releases.
-    pub fn run_two_at_once(&mut self) {
-        let (one, two) = self
-            .runtime
-            .block_on(async { tokio::join!(self.runner.run_one(), self.runner.run_one()) });
-        assert!(
-            one.expect("job runner").is_some() && two.expect("job runner").is_some(),
-            "two jobs were due"
-        );
-        drop(self.drain_notices());
     }
 
     /// One transfer monitor tick. Returns how many transfers changed.
