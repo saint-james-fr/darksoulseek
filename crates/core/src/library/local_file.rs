@@ -21,6 +21,7 @@ use crate::release::store::{load_release, next_file_id};
 use crate::settings::read_settings;
 use crate::store::StoreError;
 
+use super::fs::{add_name, drop_name};
 use super::unlink::{filed_rows, library_is_there};
 
 #[derive(Debug, thiserror::Error)]
@@ -229,7 +230,8 @@ impl App {
                 log_error: None,
             });
         };
-        move_file(&from, &to).await?;
+        // Both names exist until the store knows the new one: whenever the app dies, the store's name is a file.
+        let both = on_disk(&from, &to, add_name).await?;
         let stored = self
             .handle(
                 release,
@@ -242,8 +244,16 @@ impl App {
             .await;
         if let Err(error) = stored {
             // The store still says the old name, so the file goes back to it.
-            move_file(&to, &from).await?;
+            if both {
+                on_disk(&to, &from, drop_name).await?;
+            } else {
+                on_disk(&to, &from, |to, from| StdLibraryFs.rename(to, from)).await?;
+            }
             return Err(LocalFileError::Refused(error.to_string()));
+        }
+        // The track has its new name either way; an old name that stays is a copy the next scan lists.
+        if both && let Err(error) = on_disk(&from, &to, drop_name).await {
+            tracing::warn!(%error, "a renamed file kept its old name as well");
         }
         let log_error = path_log::log_rename(log, self.clock().now().0, &from, &to)
             .err()
@@ -316,9 +326,14 @@ fn free_name(from: &Path, title: &str, others: &[PathBuf]) -> Option<PathBuf> {
     (path_key(&to) != path_key(from)).then_some(to)
 }
 
-async fn move_file(from: &Path, to: &Path) -> Result<(), LocalFileError> {
+/// One step of a rename, off the async threads.
+async fn on_disk<T: Send + 'static>(
+    from: &Path,
+    to: &Path,
+    step: impl FnOnce(&Path, &Path) -> std::io::Result<T> + Send + 'static,
+) -> Result<T, LocalFileError> {
     let (source, target) = (from.to_path_buf(), to.to_path_buf());
-    tokio::task::spawn_blocking(move || StdLibraryFs.rename(&source, &target))
+    tokio::task::spawn_blocking(move || step(&source, &target))
         .await
         .map_err(|error| LocalFileError::Blocking(error.to_string()))?
         .map_err(|error| LocalFileError::Rename {

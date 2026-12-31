@@ -549,6 +549,42 @@ fn a_rename_moves_the_file_tells_the_store_and_is_logged() {
 }
 
 #[test]
+fn a_rename_cut_short_leaves_the_store_on_a_file_that_is_there() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+    shelf.filed("A1", "01 wrong.flac", 5);
+    let new = shelf.album.join("Paper Girl.flac");
+
+    // The app dies as soon as the new name is on the disk.
+    shelf.world.block_on(async {
+        let app = shelf.world.app();
+        let on_disk = async {
+            while !new.exists() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            biased;
+            () = on_disk => {}
+            _ = app.rename_filed_track(shelf.release, at("A1"), &shelf.log) => {}
+        }
+    });
+
+    let filed = shelf.filed_at("A1").expect("still filed");
+    assert!(filed.is_file(), "the store points at {}", filed.display());
+}
+
+#[test]
+fn a_rename_that_was_cut_short_is_finished_by_the_next_one() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+    let old = shelf.filed("A1", "01 wrong.flac", 5);
+    let new = shelf.album.join("Paper Girl.flac");
+    fs::hard_link(&old, &new).expect("both names, as a killed rename leaves them");
+
+    assert_eq!(shelf.rename("A1").expect("renamed"), new);
+    assert_eq!(shelf.names(), ["Paper Girl.flac"]);
+}
+
+#[test]
 fn a_rename_never_takes_a_name_that_is_in_use() {
     let mut shelf = Shelf::new(&[("A1", "Paper Girl"), ("B1", "Paper Girl")]);
     let first = shelf.filed("A1", "Paper Girl.flac", 5);
