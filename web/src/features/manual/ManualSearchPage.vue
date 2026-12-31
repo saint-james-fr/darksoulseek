@@ -33,7 +33,7 @@ import UiTextField from "@/shared/ui/UiTextField.vue";
 
 import ManualResultRow from "./ManualResultRow.vue";
 import { canSearch, catalogLine, deepLinkFromQuery, wordsOf } from "./manual-search";
-import { manualState } from "./manual-store";
+import { manualState, resetManualState } from "./manual-store";
 
 const state = manualState;
 const fields = state.fields;
@@ -135,30 +135,18 @@ const emptyBody = computed(() => {
 /** Anything worth clearing: typed words, a linked release, or answers on screen. */
 const hasSomething = computed(() => canSearch(fields) || state.linked !== null || state.result !== null);
 
-/** Back to the empty page, and any search still running is ignored when it lands. */
-const clearAll = () => {
-  state.requestId = "";
-  fields.artist = "";
-  fields.title = "";
-  fields.track = "";
-  state.linked = null;
+/** Drops the answer on screen: it is no longer what the fields say. */
+const dropAnswer = () => {
   state.result = null;
   state.error = "";
-  state.searching = false;
-  state.expanded = null;
   state.downloads = {};
-  state.peers = 0;
+  state.expanded = null;
 };
 
-/** Editing any field means the search on screen is no longer what the fields say: drop it, link and all. */
+/** Editing any field unlinks the release as well: the words are the user's again. */
 const edited = () => {
   state.linked = null;
-  state.error = "";
-  if (state.result !== null) {
-    state.result = null;
-    state.downloads = {};
-    state.expanded = null;
-  }
+  dropAnswer();
 };
 
 /** Picking a Discogs hit: the fields become its credit, and the next search is judged against its tracklist. */
@@ -166,10 +154,7 @@ const link = (match: MatchDto) => {
   state.linked = match;
   fields.artist = match.artist;
   fields.title = match.title;
-  state.result = null;
-  state.downloads = {};
-  state.expanded = null;
-  state.error = "";
+  dropAnswer();
 };
 
 const newRequest = (): string =>
@@ -200,17 +185,7 @@ const applyDeepLink = (startRun = true) => {
     return;
   }
   appliedLink.value = key;
-  state.requestId = "";
-  state.searching = false;
-  state.fields.artist = link.fields.artist;
-  state.fields.title = link.fields.title;
-  state.fields.track = link.fields.track;
-  state.linked = null;
-  state.result = null;
-  state.error = "";
-  state.expanded = null;
-  state.downloads = {};
-  state.peers = 0;
+  resetManualState(link.fields);
   if (link.run) {
     if (startRun) {
       void run();
@@ -227,10 +202,7 @@ const run = async () => {
   const request = newRequest();
   state.requestId = request;
   state.searching = true;
-  state.error = "";
-  state.result = null;
-  state.downloads = {};
-  state.expanded = null;
+  dropAnswer();
   state.peers = 0;
   try {
     const found = await commands.lookupSoulseek(
@@ -346,7 +318,7 @@ onBeforeUnmount(() => {
       description="Search Soulseek by artist, release or track, then take a folder."
     >
       <template #status>
-        <UiButton v-if="hasSomething" variant="plain" size="sm" @click="clearAll">Clear</UiButton>
+        <UiButton v-if="hasSomething" variant="plain" size="sm" @click="resetManualState()">Clear</UiButton>
       </template>
     </UiPageHeader>
 

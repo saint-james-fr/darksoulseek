@@ -63,8 +63,6 @@ const artwork = useReleaseArtwork(
   () => hasFiledTracks.value,
 );
 
-const showArtworkPanel = computed(() => hasFiledTracks.value);
-
 const artworkError = computed(() =>
   artwork.isError.value && artwork.error.value ? errorMessage(artwork.error.value) : undefined,
 );
@@ -662,8 +660,6 @@ const actions = computed((): ReleaseAction[] => {
   });
 });
 
-const menuActions = computed(() => actions.value);
-
 const searchAlternatives = useMutation({
   mutationFn: () => commands.searchDiscogs(alternativesFor.value, 10),
   ...refusal("search-discogs", () => "search Discogs"),
@@ -754,7 +750,7 @@ const applyMetadata = useMutation({
         :primary="primary"
         :primary-icon="primaryIcon"
         :primary-busy="primaryBusy"
-        :menu="menuActions"
+        :menu="actions"
         :discogs-url="view.discogsUrl ?? undefined"
         @primary="runPrimary"
         @open-discogs="openLink(view.discogsUrl ?? '')"
@@ -858,7 +854,7 @@ const applyMetadata = useMutation({
       />
 
       <ReleaseArtworkPanel
-        v-if="showArtworkPanel"
+        v-if="hasFiledTracks"
         :release-id="releaseId"
         :scan="artwork.data.value"
         :loading="artwork.isPending.value && artwork.data.value === undefined"

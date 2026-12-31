@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 
-import { releaseKeys } from "@/app/queries";
+import { handlingQuery, releaseKeys } from "@/app/queries";
 import { commands, type HandlingRow } from "@/shared/ipc";
 import { failureToast } from "@/shared/failure-toast";
 import { notify } from "@/shared/notify";
@@ -29,12 +29,12 @@ import { HANDLING_EMPTY, handlingLine } from "./handling-text";
 const client = useQueryClient();
 const density = useDensity();
 
-const handling = useQuery({ queryKey: ["handling"] as const, queryFn: () => commands.getHandling() });
+const handling = useQuery(handlingQuery);
 
 const rows = computed(() => handling.data.value ?? []);
 
 const refresh = () => {
-  void client.invalidateQueries({ queryKey: ["handling"] });
+  void client.invalidateQueries({ queryKey: handlingQuery.queryKey });
   void client.invalidateQueries({ queryKey: releaseKeys.lists() });
 };
 const nameOf = (row: HandlingRow) => `${row.artist} — ${row.title}`;

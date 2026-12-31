@@ -1,7 +1,5 @@
 import type { HandlingRow } from "@/shared/ipc";
-
-/** How many automatic tries a track gets before it asks for a person (story 10.2). */
-export const MAX_ATTEMPTS = 5;
+import { MAX_ATTEMPTS } from "@/shared/transfer-text";
 
 /** "Attempt 2 of 5 · next try in 25 min": what Handling says about one failing track. */
 export const handlingLine = (row: HandlingRow, now: number = Date.now()) =>

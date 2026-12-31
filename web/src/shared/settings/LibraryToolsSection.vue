@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
+import { libraryReportsQuery } from "@/app/queries";
 import { commands, confirmAction, type ReportFileDto } from "@/shared/ipc";
 import { failureToast } from "@/shared/failure-toast";
 import { notify } from "@/shared/notify";
@@ -17,10 +18,7 @@ import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
 const client = useQueryClient();
 
-const reports = useQuery({
-  queryKey: ["library-reports"] as const,
-  queryFn: () => commands.listLibraryReports(),
-});
+const reports = useQuery(libraryReportsQuery);
 
 const maintenanceReports = computed((): ReportFileDto[] =>
   (reports.data.value ?? []).filter((report) => report.kind === "maintenance"),
@@ -31,7 +29,7 @@ const clear = useMutation({
   ...failureToast(() => ({ key: REPORTS_TOAST, title: "Could not clear the reports" })),
   onSuccess: (cleared) => {
     notify.success(`Cleared ${plural(cleared, "report", "reports")}`, { key: REPORTS_TOAST });
-    void client.invalidateQueries({ queryKey: ["library-reports"] });
+    void client.invalidateQueries({ queryKey: libraryReportsQuery.queryKey });
   },
 });
 
