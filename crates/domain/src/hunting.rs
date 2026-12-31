@@ -31,13 +31,13 @@ pub(crate) fn all_searches(release: &Release) -> Vec<Withdraw> {
         .collect()
 }
 
-pub(crate) fn stop_hunt(release: &Release, ctx: &Context) -> Decision {
+pub(crate) fn stop_hunt(release: &Release, pause: bool, ctx: &Context) -> Decision {
     if !release.is_hunting() {
         return Decision::unchanged(release);
     }
     let mut next = release.clone();
     next.hunt = HuntState::NotHunted;
-    next.hunt_paused_at = Some(ctx.now);
+    next.hunt_paused_at = pause.then_some(ctx.now);
     Decision {
         release: next,
         jobs: Vec::new(),

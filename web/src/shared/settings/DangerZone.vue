@@ -107,7 +107,7 @@ const busy = computed(
     <UiSettingsGroup v-if="view">
       <UiSettingsRow
         label="Clear search queue"
-        description="Cancels waiting searches and returns hunting releases to not hunted."
+        description="Cancels waiting searches and pauses every hunting release. Auto leaves them alone until you hunt them again."
         hint="Sources already discovered are preserved, so re-hunting later does not lose them."
       >
         <template #meta>
@@ -165,7 +165,7 @@ const busy = computed(
 
       <UiSettingsRow
         label="Stop all automation"
-        description="Turns off both Auto search and Auto download and clears the search queue in one step."
+        description="Turns off both Auto search and Auto download and clears the search queue in one step. Turning Auto back on resumes the hunts."
         :hint="`Currently: Auto search ${view.autoSearch ? 'on' : 'off'} · Auto download ${view.autoTransfer ? 'on' : 'off'}.`"
       >
         <div v-if="confirming !== 'automation'" class="auto-stop">

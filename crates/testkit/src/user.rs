@@ -170,7 +170,8 @@ impl User<'_> {
     }
 
     pub fn stop_hunt(self, release: ReleaseId) -> Result<(), HandleError> {
-        self.world.handle(release, Input::StopHunt, Origin::User)
+        self.world
+            .handle(release, Input::StopHunt { pause: true }, Origin::User)
     }
 
     /// Never hunt this release, until [`unskip`](Self::unskip).

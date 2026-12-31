@@ -43,7 +43,7 @@ fn stopping_a_hunt_withdraws_its_queued_search() {
 }
 
 #[test]
-fn a_release_with_nothing_wanted_cannot_be_hunted() {
+fn a_bare_hunt_leaves_a_skipped_release_alone() {
     let mut w = World::new();
     let id = w.sync(&release(7, "Stereolab - Dots and Loops", &["A1"]));
     w.user().untick(id, "A1").unwrap();
@@ -57,8 +57,8 @@ fn a_release_with_nothing_wanted_cannot_be_hunted() {
     assert_eq!(w.run_until_idle(), []);
 }
 
-/// The library's "Hunt selected" is allowed to mean "I want this release": it wants every track first, then
-/// sends the ordinary hunt. The domain still refuses a bare hunt of a nothing-wanted release, above.
+/// The library's "Hunt selected" is allowed to mean "I want this release": it unskips the release,
+/// which wants every track. The domain still refuses a bare hunt of a skipped release, above.
 #[test]
 fn hunting_a_nothing_wanted_selection_wants_it_first() {
     let mut w = World::new();
