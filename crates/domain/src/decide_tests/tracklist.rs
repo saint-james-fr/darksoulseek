@@ -507,3 +507,107 @@ fn a_renamed_title_keeps_the_file_at_its_position() {
 
     assert_eq!(rows(&after), ["1 Foo Fighters <- 1", "2 Bar"]);
 }
+
+fn refresh(release: &Release, tracks: &[(&str, &str)]) -> Release {
+    let input = Input::ReleaseFetched(Box::new(pressing(tracks)));
+    decide(release, input, &now_ctx()).unwrap().release
+}
+
+/// Two "Untitled" before and after, and only the places moved: the first one stays the first one.
+#[test]
+fn a_repeated_title_keeps_its_order_when_a_track_is_put_before_it() {
+    let release = listing(&[("1", "Untitled"), ("2", "Untitled")], &["1"]);
+
+    let after = refresh(
+        &release,
+        &[("1", "Intro"), ("2", "Untitled"), ("3", "Untitled")],
+    );
+
+    assert_eq!(rows(&after), ["1 Intro", "2 Untitled <- 1", "3 Untitled"]);
+}
+
+#[test]
+fn a_repeated_title_listed_in_another_order_stays_at_its_position() {
+    let release = listing(&[("1", "Untitled"), ("2", "Untitled")], &["1"]);
+
+    let after = refresh(&release, &[("2", "Untitled"), ("1", "Untitled")]);
+
+    assert_eq!(rows(&after), ["2 Untitled", "1 Untitled <- 1"]);
+}
+
+#[test]
+fn a_tracklist_that_lists_a_title_once_keeps_the_row_with_the_file() {
+    let release = listing(&[("1", "Untitled"), ("2", "Untitled")], &["2"]);
+
+    let input = Input::TracklistReplaced(Box::new(pressing(&[("1", "Untitled")])));
+    let after = decide(&release, input, &now_ctx()).unwrap().release;
+
+    assert_eq!(rows(&after), ["1 Untitled <- 2"]);
+}
+
+#[test]
+fn a_running_download_is_kept_before_an_idle_row_of_its_title() {
+    let mut release = listing(&[("1", "Untitled"), ("2", "Untitled")], &[]);
+    release.transfers.push(crate::release::Transfer {
+        id: "1:1".into(),
+        track: "2".into(),
+        peer: "alice".into(),
+        remote_path: "a\\untitled.flac".into(),
+        state: TransferState::Requested,
+    });
+
+    let after = re_pick(&release, &[("A1", "Untitled")]).release;
+
+    assert_eq!(after.transfers.len(), 1);
+    assert_eq!(after.transfers[0].track, "A1".into());
+}
+
+#[test]
+fn a_second_track_of_one_title_leaves_the_first_ones_file() {
+    let release = listing(&[("1", "Untitled")], &["1"]);
+
+    let after = refresh(&release, &[("1", "Untitled"), ("2", "Untitled")]);
+
+    assert_eq!(rows(&after), ["1 Untitled <- 1", "2 Untitled"]);
+}
+
+/// Neither is a corrected title: the old one is listed elsewhere, or the new one is another row's.
+#[test]
+fn a_file_does_not_become_another_song_at_its_position() {
+    let release = listing(&[("1", "Untitled")], &["1"]);
+    let after = refresh(
+        &release,
+        &[("1", "Intro"), ("2", "Untitled"), ("3", "Untitled")],
+    );
+    assert_eq!(
+        rows(&after),
+        ["1 Intro", "2 Untitled", "3 Untitled", "1+ Untitled <- 1"]
+    );
+
+    let release = listing(&[("1", "Foo"), ("2", "Untitled")], &["1"]);
+    let after = refresh(&release, &[("1", "Untitled"), ("2", "Untitled")]);
+    assert_eq!(rows(&after), ["1 Untitled", "2 Untitled", "1+ Foo <- 1"]);
+}
+
+#[test]
+fn a_row_that_moves_aside_takes_a_position_no_other_row_has() {
+    let release = listing(&[("1", "Foo"), ("1+", "Bar")], &["1", "1+"]);
+
+    let after = refresh(&release, &[("1", "Bar"), ("2", "Baz")]);
+
+    assert_eq!(rows(&after), ["1 Bar <- 1+", "2 Baz", "1++ Foo <- 1"]);
+}
+
+#[test]
+fn a_title_the_user_turned_off_stays_off_when_it_cannot_be_told_from_a_new_one() {
+    let mut release = listing(&[("1", "Untitled"), ("2", "Foo")], &[]);
+    release.tracks[0].wanted = false;
+
+    let after = refresh(
+        &release,
+        &[("A1", "Untitled"), ("A2", "Foo"), ("B1", "Untitled")],
+    );
+
+    let wanted: Vec<bool> = after.tracks.iter().map(|track| track.wanted).collect();
+    assert_eq!(wanted, [false, true, false]);
+}

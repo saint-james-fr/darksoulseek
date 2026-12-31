@@ -257,8 +257,8 @@ impl MergedTracklist {
 ///
 /// A title says more than a position, since two pressings may name their positions alike and order them differently. It
 /// has to be unambiguous though. A repeated title ("Untitled") is matched in order when both lists have it as often, and
-/// when there are more rows than places the ones with something to lose go first. With more places than rows, any match
-/// is a guess: `guess` allows it.
+/// when there are more rows than places the ones with something to lose go first. With more places than rows, a row stays
+/// at its position when the title is listed there, and any other match is a guess: `guess` allows it.
 fn same_songs(release: &Release, incoming: &[FetchedTrack], guess: bool) -> Vec<Option<usize>> {
     let title_key = crate::search::normalize_for_match;
     let old = &release.tracks;
@@ -269,22 +269,40 @@ fn same_songs(release: &Release, incoming: &[FetchedTrack], guess: bool) -> Vec<
             .position(|row| row.position == incoming[index].position)
     };
 
-    let mut matched: Vec<Option<usize>> = (0..incoming.len())
-        .map(|index| at_position(index).filter(|row| old_titles[*row] == new_titles[index]))
+    let mut matched: Vec<Option<usize>> = vec![None; incoming.len()];
+    let titles: HashSet<&String> = new_titles
+        .iter()
+        .filter(|title| !title.is_empty())
         .collect();
-    for title in new_titles.iter().filter(|title| !title.is_empty()) {
-        let places: Vec<usize> = (0..incoming.len())
-            .filter(|index| matched[*index].is_none() && new_titles[*index] == *title)
+    for title in titles {
+        let mut places: Vec<usize> = (0..incoming.len())
+            .filter(|index| new_titles[*index] == *title)
             .collect();
         let mut rows: Vec<usize> = (0..old.len())
-            .filter(|row| !matched.contains(&Some(*row)) && old_titles[*row] == *title)
+            .filter(|row| old_titles[*row] == *title)
             .collect();
-        if rows.len() < places.len() && !guess {
-            continue;
+        let stays = |index: usize| at_position(index).filter(|row| rows.contains(row));
+        let staying: Vec<(usize, usize)> = places
+            .iter()
+            .filter_map(|index| Some((*index, stays(*index)?)))
+            .collect();
+        if rows.len() < places.len() || staying.len() == rows.len() {
+            for (place, row) in staying {
+                matched[place] = Some(row);
+                places.retain(|index| *index != place);
+                rows.retain(|index| *index != row);
+            }
+            if !guess {
+                continue;
+            }
         }
         rows.sort_by_key(|row| {
             let row = &old[*row];
-            (!row.outcome.is_filed(), !release.is_claimed(&row.position))
+            (
+                !row.outcome.is_filed(),
+                !release.is_claimed(&row.position),
+                incoming.iter().all(|track| track.position != row.position),
+            )
         });
         rows.truncate(places.len());
         rows.sort_unstable();
@@ -316,6 +334,19 @@ fn merge_tracklist(
     let matched = same_songs(next, incoming, !keep_unlisted);
     let old = std::mem::take(&mut next.tracks);
 
+    // A song nobody could tell from its namesakes is a new row, but one the user had turned off stays off.
+    let title_key = crate::search::normalize_for_match;
+    let unwanted = |title: &str| {
+        let mut unmatched = old
+            .iter()
+            .enumerate()
+            .filter(|(index, row)| {
+                !matched.contains(&Some(*index)) && title_key(&row.title) == title_key(title)
+            })
+            .peekable();
+        unmatched.peek().is_some() && unmatched.all(|(_, row)| !row.wanted)
+    };
+
     let mut moved: Vec<(Position, Position)> = Vec::new();
     for (track, row) in incoming.iter().zip(&matched) {
         let row = row.map_or_else(
@@ -323,7 +354,7 @@ fn merge_tracklist(
                 position: track.position.clone(),
                 title: String::new(),
                 duration: None,
-                wanted: true,
+                wanted: !unwanted(&track.title),
                 outcome: TrackOutcome::Missing,
                 query_memory: None,
                 hunt: None,
