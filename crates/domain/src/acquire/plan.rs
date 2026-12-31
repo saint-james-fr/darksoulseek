@@ -2,7 +2,7 @@
 
 use crate::input::MixPick;
 use crate::peer::PeerFilters;
-use crate::release::{Release, Track};
+use crate::release::Release;
 use crate::search::{RankRules, rank_sources, verified_match};
 use crate::source::SourceFile;
 use crate::values::{PeerName, Position};
@@ -57,36 +57,6 @@ pub struct GapPlan {
     pub picks: Vec<PlanPick>,
     pub left_out: Vec<LeftOut>,
     pub total_bytes: u64,
-}
-
-/// How the gap plan treats one track on the release page (wanted and not filed).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlanTrackAvailability {
-    Pick,
-    BelowFloor,
-    NoSource,
-}
-
-/// `None` when the track is filed, not wanted, or not part of the plan.
-pub fn plan_track_availability(track: &Track, plan: &GapPlan) -> Option<PlanTrackAvailability> {
-    if !track.wanted || track.outcome.is_filed() {
-        return None;
-    }
-    if plan
-        .picks
-        .iter()
-        .any(|pick| pick.position == track.position)
-    {
-        return Some(PlanTrackAvailability::Pick);
-    }
-    let left = plan
-        .left_out
-        .iter()
-        .find(|left| left.position == track.position)?;
-    Some(match left.reason {
-        LeftOutReason::BelowFloor => PlanTrackAvailability::BelowFloor,
-        LeftOutReason::NoSource => PlanTrackAvailability::NoSource,
-    })
 }
 
 pub fn plan_gaps(release: &Release, rules: RankRules, peers: &PeerFilters) -> GapPlan {
