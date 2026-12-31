@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 268e51aa72f50c71991b33f2b0e55ffdde8e1517b138a158a525e18ff460488f # shrinks to start = Release { id: ReleaseId(1), discogs: Some(DiscogsId(42)), catalog: Catalog { artist: "Artist", title: "Album", year: None, genres: [], styles: [], label: None, catalog_number: None, format: None, cover_url: None, thumb_url: None }, scope: Collection, added_at: None, tracklist_fetched: true, hunt: NotHunted, skipped_at: None, hunt_paused_at: None, tracks: [Track { position: Position("P5"), title: "Track P5", duration: None, wanted: false, outcome: Missing, query_memory: None, hunt: None, retry: None }], transfers: [], sources: [], last_search: None, query_memory: None, library_folder: None, last_filed_at: None, download_requested_at: None }, steps = [Input(HuntRelease)]

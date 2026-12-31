@@ -331,7 +331,7 @@ fn tracklist_strategy() -> impl Strategy<Value = Input> {
 /// What the user clicks and what automation asks, about the whole release or one track.
 fn command_strategy() -> impl Strategy<Value = Input> {
     prop_oneof![
-        Just(Input::StopHunt),
+        any::<bool>().prop_map(|pause| Input::StopHunt { pause }),
         Just(Input::HuntRelease),
         Just(Input::HuntRelease),
         Just(Input::SkipRelease),
@@ -518,7 +518,8 @@ fn check_no_lost_transfer(
     Ok(())
 }
 
-/// Only what is asked for by name forgets a filed file, and only the user changes a tick.
+/// Only what is asked for by name forgets a filed file, and only the user changes a tick. The one exception: a hunt of
+/// a release with nothing ticked that nobody skipped wants all of it.
 fn check_users_choices(
     input: &Input,
     before: &Release,
@@ -535,7 +536,9 @@ fn check_users_choices(
     let ticks = matches!(
         input,
         Input::SetTrackWanted { .. } | Input::SkipRelease | Input::UnskipRelease
-    );
+    ) || (matches!(input, Input::HuntRelease)
+        && before.skipped_at.is_none()
+        && before.tracks.iter().all(|track| !track.wanted));
     for old in &before.tracks {
         let same_song = after.tracks.iter().filter(|new| new.title == old.title);
         // Its title is gone and its position has one nobody had before: Discogs corrected the title.

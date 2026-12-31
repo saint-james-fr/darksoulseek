@@ -29,7 +29,7 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
             hunting,
             paused,
         } => undo_skip(release, &wanted, hunting, paused, ctx),
-        Input::StopHunt => Ok(stop_hunt(release, ctx)),
+        Input::StopHunt { pause } => Ok(stop_hunt(release, pause, ctx)),
         Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
         Input::SearchTrackNow { position } => search_track_now(release, &position),
         Input::SearchDue { position } => search_due(release, &position, ctx),
@@ -779,11 +779,17 @@ fn hunt(release: &Release, ctx: &Context) -> Result<Decision, Rejected> {
     if release.is_hunting() {
         return Ok(Decision::unchanged(release));
     }
-    if release.wanted_missing().next().is_none() {
-        return Err(Rejected::NothingToHunt);
-    }
 
     let mut next = release.clone();
+    // Not wanting a release is Skipped. Nothing ticked without a skip is nobody's choice, so the hunt wants it all.
+    if next.skipped_at.is_none() && next.tracks.iter().all(|track| !track.wanted) {
+        for track in &mut next.tracks {
+            track.wanted = true;
+        }
+    }
+    if next.wanted_missing().next().is_none() {
+        return Err(Rejected::NothingToHunt);
+    }
     next.hunt = HuntState::Hunting { since: ctx.now };
     next.hunt_paused_at = None;
     next.skipped_at = None;

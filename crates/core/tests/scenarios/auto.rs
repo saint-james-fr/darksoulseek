@@ -294,6 +294,57 @@ fn auto_leaves_a_stopped_hunt_alone() {
     assert!(!resumed.releases.contains(&id), "it is already hunting");
 }
 
+/// Auto and a manual Hunt agree on a release with nothing ticked that nobody skipped: it is wanted, all of it.
+#[test]
+fn auto_hunts_an_unskipped_release_with_nothing_ticked() {
+    let mut w = World::new();
+    w.user().save_preferences(stages(true, false)).unwrap();
+    let id = w.sync(&tender_buttons());
+    w.user().untick(id, "2").unwrap();
+    // The only ticked row goes: nothing is ticked any more, and the user never said no to the release.
+    w.block_on(
+        w.app()
+            .remove_track(id, "1".into(), std::path::Path::new("/nonexistent")),
+    )
+    .unwrap();
+    assert!(w.view(id).tracks.iter().all(|track| !track.wanted));
+
+    let pass = w.auto_pass(&HEALTHY);
+
+    assert_eq!(pass.releases, [id]);
+    assert!(w.view(id).tracks.iter().all(|track| track.wanted));
+}
+
+/// "Stop all automation" is about Auto, not about each release: turning the stages back on picks the hunts up again.
+#[test]
+fn auto_resumes_the_hunts_stopped_with_all_automation() {
+    let mut w = World::new();
+    w.user().save_preferences(stages(true, false)).unwrap();
+    let id = w.sync(&tender_buttons());
+    w.auto_pass(&HEALTHY);
+    w.run_until_idle();
+    w.user().stop_automation(false).unwrap();
+    assert_eq!(w.view(id).summary.rollup.status(), ReleaseStatus::NotHunted);
+
+    w.user().save_preferences(stages(true, false)).unwrap();
+    let pass = w.auto_pass(&HEALTHY);
+
+    assert_eq!(pass.releases, [id]);
+}
+
+/// Clearing the queue with Auto still on has to stick, or the next pass would refill it.
+#[test]
+fn auto_leaves_a_cleared_search_queue_alone() {
+    let mut w = World::new();
+    w.user().save_preferences(stages(true, false)).unwrap();
+    let id = w.sync(&tender_buttons());
+    w.auto_pass(&HEALTHY);
+    w.run_until_idle();
+    w.user().clear_hunts().unwrap();
+
+    assert!(!w.auto_pass(&HEALTHY).releases.contains(&id));
+}
+
 /// A skipped release is never Auto's business, even when its tracks are still missing.
 #[test]
 fn auto_leaves_a_skipped_release_alone() {

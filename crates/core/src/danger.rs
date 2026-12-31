@@ -37,10 +37,11 @@ impl Stopped {
 
 impl App {
     /// "Clear search queue": every release that is hunting stops hunting, and its queued searches are withdrawn.
-    /// Sources already found are kept, so hunting it again costs no new search.
+    /// Sources already found are kept, so hunting it again costs no new search. Each one is paused: with Auto still
+    /// on, the next pass would otherwise refill the queue just cleared.
     pub async fn clear_hunts(&self) -> Result<Stopped, StoreError> {
         let ids = self.read(hunting_releases).await?;
-        Ok(self.stop_hunts(ids).await)
+        Ok(self.stop_hunts(ids, true).await)
     }
 
     /// "Cancel all downloads": every release with a transfer in flight has it cancelled on slskd and its tracks put
@@ -51,11 +52,10 @@ impl App {
     }
 
     /// "Stop all automation": the automatic stages off, the search queue cleared, and the downloads cancelled when
-    /// the user asked for that in the same step.
+    /// the user asked for that in the same step. The hunts are not paused, so turning Auto back on resumes them; the
+    /// stages go off first, or a pass could restart a hunt while the rest are being cleared.
     pub async fn stop_automation(&self, cancel_downloads: bool) -> Result<Stopped, SettingsError> {
-        let ids = self.read(hunting_releases).await?;
-        let mut stopped = self.stop_hunts(ids).await;
-
+        let mut stopped = Stopped::default();
         let current = self.read(crate::settings::current_settings).await?;
         let wanted = Preferences {
             auto_search: false,
@@ -67,6 +67,11 @@ impl App {
             stopped.automation_off = true;
         }
 
+        let ids = self.read(hunting_releases).await?;
+        let cleared = self.stop_hunts(ids, false).await;
+        stopped.hunts = cleared.hunts;
+        stopped.failures = cleared.failures;
+
         if cancel_downloads {
             let ids = self.read(downloading_releases).await?;
             let cancelled = self.cancel_transfers_for(ids).await;
@@ -76,10 +81,13 @@ impl App {
         Ok(stopped)
     }
 
-    async fn stop_hunts(&self, ids: Vec<domain::ReleaseId>) -> Stopped {
+    async fn stop_hunts(&self, ids: Vec<domain::ReleaseId>, pause: bool) -> Stopped {
         let mut stopped = Stopped::default();
         for id in ids {
-            match self.handle(id, Input::StopHunt, Origin::User).await {
+            match self
+                .handle(id, Input::StopHunt { pause }, Origin::User)
+                .await
+            {
                 Ok(()) => stopped.hunts = stopped.hunts.saturating_add(1),
                 // Already not hunting: another pass cleared it first, which is the same outcome.
                 Err(HandleError::Rejected(_) | HandleError::UnknownRelease(_)) => {}

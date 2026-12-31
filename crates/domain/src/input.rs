@@ -28,9 +28,11 @@ pub enum Input {
         hunting: bool,
         paused: bool,
     },
-    /// Pause this release's hunt: queued searches are withdrawn, sources already found are kept, and Auto leaves it
-    /// alone until a manual Hunt.
-    StopHunt,
+    /// End this release's hunt: queued searches are withdrawn and sources already found are kept. With `pause`, Auto
+    /// leaves it alone until a manual Hunt; without, Auto may hunt it again.
+    StopHunt {
+        pause: bool,
+    },
     SearchFinished(Box<FinishedSearch>),
     /// The user asked for one missing track to be searched now, whatever its wait (P8). Never refused: the
     /// search is queued at user priority, which also skips the schedule window.
