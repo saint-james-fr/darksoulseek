@@ -22,16 +22,22 @@ const AUTO_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 /// One background task. Boxed so a shell can hand a mixed list to [`supervise`].
 pub type Task = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 
-/// Runs every task until each one returns, which on shutdown means after the cancel token fired. A task that panics
-/// is logged and does not take the others down.
-pub async fn supervise(tasks: Vec<Task>) {
+/// Runs every task until each one returns, which on shutdown means after `cancel` fired.
+///
+/// One that ends before that, by returning or by a panic, is logged and does not take the others down, but the app is
+/// now missing a part it cannot work without: `died` fires, so a shell that something restarts can stop.
+pub async fn supervise(tasks: Vec<Task>, cancel: CancellationToken, died: CancellationToken) {
     let mut set = JoinSet::new();
     for task in tasks {
         set.spawn(task);
     }
     while let Some(done) = set.join_next().await {
-        if let Err(failure) = done {
+        if let Err(failure) = &done {
             error!(%failure, "a background task stopped");
+        }
+        if !cancel.is_cancelled() {
+            error!("a background task ended while the app was running");
+            died.cancel();
         }
     }
 }
@@ -120,7 +126,8 @@ mod tests {
             task(cancel.clone(), Arc::clone(&done)),
         ];
 
-        let supervisor = tokio::spawn(supervise(tasks));
+        let died = CancellationToken::new();
+        let supervisor = tokio::spawn(supervise(tasks, cancel.clone(), died.clone()));
         cancel.cancel();
         supervisor.await.expect("the supervisor joins cleanly");
 
@@ -129,5 +136,26 @@ mod tests {
             2,
             "both tasks finished before it returned"
         );
+        assert!(!died.is_cancelled(), "a shutdown is not a death");
+    }
+
+    #[tokio::test]
+    async fn a_task_that_ends_early_is_reported_and_leaves_the_others_running() {
+        for early in [
+            Box::pin(async {}) as Task,
+            Box::pin(async { std::iter::empty::<()>().next().expect("a bug") }) as Task,
+        ] {
+            let cancel = CancellationToken::new();
+            let died = CancellationToken::new();
+            let steady = cancel.clone();
+            let tasks: Vec<Task> = vec![early, Box::pin(async move { steady.cancelled().await })];
+
+            let supervisor = tokio::spawn(supervise(tasks, cancel.clone(), died.clone()));
+            died.cancelled().await;
+
+            assert!(!supervisor.is_finished(), "the other task still runs");
+            cancel.cancel();
+            supervisor.await.expect("the supervisor joins cleanly");
+        }
     }
 }

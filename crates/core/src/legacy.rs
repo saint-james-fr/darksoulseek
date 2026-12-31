@@ -18,14 +18,14 @@ use domain::{Catalog, DiscogsId, Position, ReleaseId, Scope, Timestamp};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::settings::{Change, onboarding_done_change, soulseek_username_change};
+use crate::settings::{ONBOARDING_DONE, SOULSEEK_USERNAME};
 use crate::store::StoreError;
 
 pub mod env;
 
 pub use env::{
     folders_from_env, legacy_env_path, legacy_folder, legacy_secret, parse_env,
-    read_legacy_account, read_legacy_discogs_token, secrets_from_env, soulseek_username_from_env,
+    read_legacy_discogs_token, secrets_from_env, soulseek_username_from_env,
 };
 
 /// What an import did, so the caller can tell the user rather than guessing.
@@ -343,20 +343,6 @@ fn legacy_flag(value: &str) -> Option<String> {
     }
 }
 
-/// The old app's tier names, in this app's spelling. `mp3_320` is this app's `Mp3High`.
-#[must_use]
-pub fn tier_name(legacy: &str) -> Option<&'static str> {
-    match legacy {
-        "wav" => Some("wav"),
-        "flac" => Some("flac"),
-        "alac" => Some("alac"),
-        "mp3_320" => Some("mp3_high"),
-        "mp3_low" => Some("mp3_low"),
-        "other" => Some("other"),
-        _ => None,
-    }
-}
-
 /// Whether a legacy status says the release is fully on disk. Used only to decide what to *check* after import; the
 /// status itself is never copied.
 #[must_use]
@@ -510,29 +496,6 @@ pub fn status(legacy_db: &Path) -> Result<LegacyStatus, StoreError> {
     })
 }
 
-/// What the old app knows that is not in a table, and that the rebuild needs to keep so the import lands the user
-/// where they left off rather than in onboarding with no account.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LegacyAccount {
-    /// The bundled slskd's login; `None` when the old app never had one.
-    pub soulseek_username: Option<String>,
-}
-
-/// Writes the account the import carries over, after the releases and settings are in. Onboarding is marked done
-/// only when there is a username to be done *with*: the password arrived through the keychain (`migrate_secrets`), but
-/// a username is what the app would otherwise ask for again.
-pub fn adopt_account(conn: &mut Connection, account: &LegacyAccount) -> Result<(), StoreError> {
-    let Some(username) = account
-        .soulseek_username
-        .as_deref()
-        .filter(|u| !u.is_empty())
-    else {
-        return Ok(());
-    };
-    let changes: Vec<Change> = vec![soulseek_username_change(username), onboarding_done_change()];
-    crate::settings::write_changes(conn, &changes)
-}
-
 /// Runs the import against an open legacy database and this app's writer.
 ///
 /// One transaction per release, so a collection of thousands does not hold a write lock for minutes and a failure at
@@ -611,116 +574,9 @@ pub fn import_into(writer: &mut Connection, legacy: &Connection) -> Result<Impor
         imported.releases = imported.releases.saturating_add(1);
     }
 
-    write_settings(writer, &settings)?;
+    crate::settings::fill(writer, &settings)?;
     imported.settings = settings.iter().map(|(key, _)| *key).collect();
     Ok(imported)
-}
-
-/// Gives a store the import already filled its Discogs tracklists, for releases whose file names were all it had.
-///
-/// Before the import read the `tracklist` column it invented a release's tracks from its file names, which count the
-/// files rather than the release — 2,032 records but only 322 "in library". The stored tracklists are the same data
-/// the old app had, so this re-runs the release part of the import for releases that are still file names only. A
-/// release with a fetched tracklist is left alone: Discogs' answer outranks both. Nothing on disk moves, and a store
-/// the import already built correctly has nothing to do.
-pub fn replay_tracklists(
-    writer: &mut Connection,
-    legacy: &Connection,
-) -> Result<Imported, StoreError> {
-    let releases = read_legacy(legacy)?;
-    let mut imported = Imported::default();
-    for release in &releases {
-        if release.tracklist.is_empty() {
-            continue;
-        }
-        let Some(id) = existing(release, writer)? else {
-            continue;
-        };
-        let tx = writer.transaction()?;
-        let Some(mut before) = crate::release::store::load_release(&tx, id)? else {
-            continue;
-        };
-        // The repair writes tracks and the rollup. The header row is written from what is stored rather than from
-        // this read, so nothing the app is in the middle of (a transfer, a last search) is rolled back.
-        before.transfers.clear();
-        before.sources.clear();
-        before.last_search = None;
-        before.query_memory = None;
-        // The import marks a guessed tracklist `tracklist_fetched` to satisfy the store's invariant, so that flag does
-        // not mean "real titles", and a guess that happens to have the right number of tracks still carries file
-        // names. Only equal titles say there is nothing left to replay.
-        let already_real = before.tracks.len() == release.tracklist.len()
-            && before
-                .tracks
-                .iter()
-                .zip(&release.tracklist)
-                .all(|(stored, catalog)| stored.title == catalog.title);
-        if already_real {
-            imported.skipped = imported.skipped.saturating_add(1);
-            continue;
-        }
-        let mut built = before.clone();
-        built.catalog = legacy_catalog(release);
-        // Same as import: the old app had no file id. Fresh unique ids keep every filed row distinguishable.
-        let mut next_file = crate::release::store::next_file_id(&tx)?.0;
-        built.tracks = release
-            .tracklist
-            .iter()
-            .enumerate()
-            .map(|(index, track)| domain::Track {
-                position: position_of(track),
-                title: track.title.clone(),
-                duration: None,
-                wanted: true,
-                outcome: filed_by_position(release, index).map_or(
-                    domain::TrackOutcome::Missing,
-                    |path| {
-                        let file = domain::FileId(next_file);
-                        next_file = next_file.saturating_add(1);
-                        domain::TrackOutcome::Filed {
-                            file,
-                            path: path.clone(),
-                        }
-                    },
-                ),
-                query_memory: None,
-                hunt: None,
-                retry: None,
-            })
-            .collect();
-        // A hunt with nothing missing has no work, which the domain refuses: a release that came out complete goes
-        // back to never hunted, whether the file-name tracklist already made it complete or this tracklist did. One
-        // that still has missing tracks keeps its hunt, so a re-run changes nothing.
-        if domain::Rollup::of(&built).status() == domain::ReleaseStatus::Complete {
-            built.hunt = domain::HuntState::NotHunted;
-        }
-        crate::release::store::save_release(&tx, Some(&before), &built)?;
-        tx.commit()?;
-        imported.releases = imported.releases.saturating_add(1);
-    }
-    Ok(imported)
-}
-
-/// Writes the settings that have an equivalent here, leaving any this app does not know.
-fn write_settings(
-    conn: &mut Connection,
-    settings: &[(&'static str, String)],
-) -> Result<(), StoreError> {
-    if settings.is_empty() {
-        return Ok(());
-    }
-    let tx = conn.transaction()?;
-    {
-        let mut statement = tx.prepare_cached(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
-                               ON CONFLICT (key) DO NOTHING",
-        )?;
-        for (key, value) in settings {
-            statement.execute((key, value))?;
-        }
-    }
-    tx.commit()?;
-    Ok(())
 }
 
 impl crate::App {
@@ -733,19 +589,6 @@ impl crate::App {
             .call(move |conn| {
                 let source = crate::store::open_read_only(&legacy)?;
                 import_into(conn, &source)
-            })
-            .await
-            .map_err(StoreError::from)?
-    }
-
-    /// Repairs a store the import already filled from file names, using the old app's stored tracklists. See
-    /// `replay_tracklists`. Read-only on the legacy database, like the import.
-    pub async fn replay_legacy_tracklists(&self, legacy: &Path) -> Result<Imported, StoreError> {
-        let legacy = legacy.to_path_buf();
-        self.writer()
-            .call(move |conn| {
-                let source = crate::store::open_read_only(&legacy)?;
-                replay_tracklists(conn, &source)
             })
             .await
             .map_err(StoreError::from)?
@@ -792,18 +635,20 @@ impl crate::App {
             Some(token) => self.adopt_discogs_token(token, secrets).await?,
             None => secrets,
         };
-        let account = LegacyAccount {
-            soulseek_username: env_body.as_deref().and_then(soulseek_username_from_env),
-        };
         let folders_written = folders.len();
+        let mut rows = folders;
+        // Onboarding is done only when there is an account to be done *with*: without one, setup still has to ask.
+        if let Some(username) = env_body.as_deref().and_then(soulseek_username_from_env) {
+            rows.push((SOULSEEK_USERNAME, username));
+            rows.push((ONBOARDING_DONE, "1".to_owned()));
+        }
         self.writer()
-            .call(move |conn| {
-                adopt_account(conn, &account)?;
-                // After the account, because `adopt_account` owns the onboarding row.
-                crate::settings::write_folders(conn, &folders)
-            })
+            .call(move |conn| crate::settings::fill(conn, &rows))
             .await
             .map_err(StoreError::from)??;
+        // The engine and every client read the settings when told to, not on their own.
+        self.announcer().settings_changed();
+        self.engine_settings_changed();
         Ok(ImportOutcome {
             imported,
             secrets,
@@ -859,12 +704,21 @@ impl crate::App {
     /// many arrived without ever naming a value.
     ///
     /// Nothing is written for a secret this app already holds: a user who has already set up the rebuild must not have
-    /// their token replaced by an older one from `.env`.
+    /// their token replaced by an older one from `.env`. The Soulseek password also stays behind when this app is set
+    /// up with another username: it belongs to the old one.
     pub async fn migrate_secrets(
         &self,
         legacy_env: &str,
     ) -> Result<Vec<&'static str>, crate::secrets::SecretError> {
-        let found = secrets_from_env(legacy_env);
+        let mut found = secrets_from_env(legacy_env);
+        let username = self
+            .read(crate::settings::read_settings)
+            .await
+            .map_err(|error| crate::secrets::SecretError(error.to_string()))?
+            .soulseek_username;
+        if username.is_some() && username != soulseek_username_from_env(legacy_env) {
+            found.retain(|(key, _)| *key != crate::secrets::SecretKey::SoulseekPassword);
+        }
         self.with_secrets(move |secrets| {
             let mut written = Vec::new();
             for (key, value) in found {

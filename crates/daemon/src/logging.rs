@@ -5,7 +5,6 @@
 use std::io::Write as _;
 use std::path::Path;
 
-use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::writer::MakeWriterExt as _;
 
@@ -16,13 +15,7 @@ pub(crate) fn init(data_dir: Option<&Path>) {
         tracing_subscriber::fmt().with_env_filter(filter).init();
         return;
     };
-    match RollingFileAppender::builder()
-        .rotation(Rotation::DAILY)
-        .max_log_files(7)
-        .filename_prefix("darksoulseek")
-        .filename_suffix("log")
-        .build(dir)
-    {
+    match dss_runtime::log_file::open(dir) {
         Ok(appender) => {
             tracing_subscriber::fmt()
                 .with_env_filter(filter)
@@ -34,17 +27,5 @@ pub(crate) fn init(data_dir: Option<&Path>) {
             tracing_subscriber::fmt().with_env_filter(filter).init();
             let _written = writeln!(std::io::stderr(), "could not open the log file: {error}");
         }
-    }
-}
-
-/// The line an operator reads first when a container misbehaves.
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_file_names_are_rotated_and_bounded() {
-        let builder = super::RollingFileAppender::builder()
-            .rotation(super::Rotation::DAILY)
-            .max_log_files(7);
-        assert!(builder.build(tempfile::tempdir().unwrap().path()).is_ok());
     }
 }

@@ -37,6 +37,8 @@ pub enum StoreError {
     ReadPanicked(String),
     #[error("unsupported path: {0}")]
     Unsupported(String),
+    #[error("the database is damaged: {0}")]
+    Damaged(String),
 }
 
 /// `?,?,…` for an `IN` clause over `count` values. Callers bind the values positionally.
@@ -108,6 +110,24 @@ pub fn snapshot(path: &Path, dest: &Path) -> Result<(), StoreError> {
         .ok_or_else(|| StoreError::Unsupported("a Unicode backup path".to_owned()))?;
     conn.execute("VACUUM INTO ?1", [dest])?;
     Ok(())
+}
+
+/// Refuses a database `SQLite` finds damaged, or whose schema this build does not know. Opens it read-only.
+pub fn verify(path: &Path) -> Result<(), StoreError> {
+    let conn = open_read_only(path)?;
+    let found: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if found > LATEST_VERSION {
+        return Err(StoreError::NewerSchema {
+            found,
+            known: LATEST_VERSION,
+        });
+    }
+    let verdict: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+    if verdict == "ok" {
+        Ok(())
+    } else {
+        Err(StoreError::Damaged(verdict))
+    }
 }
 
 #[cfg(test)]

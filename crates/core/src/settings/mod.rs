@@ -1,5 +1,5 @@
-//! Typed settings in the `settings` table, read at use time so a change applies without a restart; secrets in
-//! the keychain. The onboarding commands live here.
+//! Typed settings in the `settings` table, read at use time so a change applies without a restart; secrets
+//! behind their own port (`crate::secrets`). The onboarding commands live here.
 
 pub mod auto_scope;
 mod soulseek;
@@ -10,40 +10,31 @@ use std::path::{Path, PathBuf};
 use domain::search::TierOrder;
 use domain::{JobPayload, QualityTier, Schedule};
 
-pub(crate) use self::store::{
-    Change, onboarding_done_change, read_ranking, read_schedule, read_settings,
-    soulseek_username_change,
+use self::store::{
+    Change, FollowUp, discogs_change, folder_changes, onboarding_done_change, preference_changes,
+    schedule_change,
 };
-use self::store::{FollowUp, discogs_change, folder_changes, preference_changes, schedule_change};
+pub(crate) use self::store::{
+    ONBOARDING_DONE, SOULSEEK_USERNAME, read_ranking, read_schedule, read_settings,
+};
 
 /// The saved automation window, for the testkit and the settings page.
 pub fn stored_schedule(conn: &rusqlite::Connection) -> Result<Schedule, StoreError> {
     read_schedule(conn)
 }
 
-/// Writes settings rows outside a command's own save (the legacy import adopts the old account through this).
-pub(crate) fn write_changes(
+/// What the legacy import read, written only where this app has nothing: a value the user already set here must not
+/// be replaced by an older one, the same rule the secrets follow.
+pub(crate) fn fill(
     conn: &mut rusqlite::Connection,
-    changes: &[Change],
+    rows: &[(&'static str, String)],
 ) -> Result<(), StoreError> {
-    store::write(conn, changes, None).map(drop)
-}
-
-/// The folder paths the legacy import read from the old `.env`, written only where this app has none: a folder the
-/// user already set here must not be replaced by an older one, the same rule the secrets follow.
-pub(crate) fn write_folders(
-    conn: &mut rusqlite::Connection,
-    folders: &[(&'static str, String)],
-) -> Result<(), StoreError> {
-    if folders.is_empty() {
-        return Ok(());
-    }
     let tx = conn.transaction()?;
     {
         let mut statement = tx.prepare_cached(
             "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO NOTHING",
         )?;
-        for (key, value) in folders {
+        for (key, value) in rows {
             statement.execute((key, value))?;
         }
     }

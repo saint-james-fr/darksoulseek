@@ -9,7 +9,7 @@ When the user asks to **build**, **release**, **package**, or **ship** the deskt
 
 1. Run **`just verify-release`** first (or ensure it passed in the same session). It runs `just check`, benches, the slskd contract suite (when allowed), symbol checks, and advisories.
 2. Desktop bundle: `web/node_modules/.bin/tauri build` after `scripts/fetch-slskd.sh` for the target (see `AGENTS.md`).
-3. Packaged smoke: `npx tsx scripts/verify-packaged-boot.ts` on the built `.app` (macOS).
+3. Packaged smoke: `node scripts/verify-packaged-boot.ts` on the built `.app` (macOS).
 4. Do **not** install to `/Applications` or copy archives until those steps pass.
 
 The legacy Electron release flow (`yarn dist:mac`) no longer exists on `main`; use the Tauri paths above.

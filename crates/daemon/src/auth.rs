@@ -1,12 +1,12 @@
 //! The daemon's account: one username and password, hashed on disk, and sessions held in memory.
 //!
-//! There is no user table and no email: this is one person's tool on one person's box. The first account is created
-//! from the browser on first run (or by `darksoulseekd passwd` before the port is published); after that the login
-//! page only signs in. Sessions die with the process, so a restart logs every browser out.
+//! There is no user table and no email: this is one person's tool on one person's box. The first account comes from
+//! `--bootstrap-admin` or `darksoulseekd passwd`, never from the network. A file that is there but cannot be read is an
+//! error everywhere, not "no account yet". Sessions die with the process, so a restart logs every browser out.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::io::Write as _;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -57,17 +57,24 @@ pub(crate) enum Login {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Status {
-    pub configured: bool,
     pub username: Option<String>,
     /// True while the account is still the deployed `admin`/`admin` bootstrap, so the UI can refuse the app.
     pub default_account: bool,
 }
 
+/// A signed-in browser. It holds the hash it signed in with, so a password changed by any process ends it.
+#[derive(Debug)]
+struct Session {
+    expiry: Instant,
+    hash: String,
+}
+
 #[derive(Debug)]
 pub(crate) struct Auth {
     path: PathBuf,
-    sessions: Mutex<HashMap<String, Instant>>,
-    failures: Mutex<Vec<Instant>>,
+    sessions: Mutex<HashMap<String, Session>>,
+    /// Wrong passwords by where they came from, so a stranger's guesses never lock the owner out.
+    failures: Mutex<HashMap<IpAddr, Vec<Instant>>>,
 }
 
 impl Auth {
@@ -75,23 +82,21 @@ impl Auth {
         Self {
             path: data_dir.join(FILE),
             sessions: Mutex::new(HashMap::new()),
-            failures: Mutex::new(Vec::new()),
+            failures: Mutex::new(HashMap::new()),
         }
     }
 
-    /// Whether an account exists at all. The daemon refuses to serve without one.
-    pub(crate) fn is_configured(&self) -> bool {
-        self.read().ok().flatten().is_some()
+    /// Whether an account exists at all. The daemon refuses to serve without one, or with one it cannot read.
+    pub(crate) fn is_configured(&self) -> anyhow::Result<bool> {
+        Ok(self.read()?.is_some())
     }
 
-    pub(crate) fn status(&self) -> Status {
-        let account = self.read().ok().flatten();
-        let default_account = account.as_ref().is_some_and(|account| account.default);
-        Status {
-            configured: account.is_some(),
+    pub(crate) fn status(&self) -> anyhow::Result<Status> {
+        let account = self.read()?;
+        Ok(Status {
+            default_account: account.as_ref().is_some_and(|account| account.default),
             username: account.map(|account| account.username),
-            default_account,
-        }
+        })
     }
 
     /// The deployed first start: `admin`/`admin`, flagged so the UI can force a real account before the app loads.
@@ -106,14 +111,8 @@ impl Auth {
 
     /// Whether this password matches the stored account. Used by the authenticated change-credentials route.
     pub(crate) fn verify_current(&self, password: &str) -> anyhow::Result<bool> {
-        let Some(account) = self.read()? else {
-            return Ok(false);
-        };
-        let parsed = PasswordHash::new(&account.hash)
-            .map_err(|error| anyhow::anyhow!("the stored password hash is unreadable: {error}"))?;
-        Ok(Argon2::default()
-            .verify_password(password.as_bytes(), &parsed)
-            .is_ok())
+        self.read()?
+            .map_or(Ok(false), |account| matches(&account, password))
     }
 
     /// Creates or replaces the account. Every session ends: a new password signs everyone out. The account is no
@@ -139,18 +138,8 @@ impl Auth {
             hash,
             default,
         })?;
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            options.mode(0o600);
-        }
-        let mut file = options
-            .open(&self.path)
+        dss_runtime::private_file::write(&self.path, &stored)
             .with_context(|| format!("writing {}", self.path.display()))?;
-        file.write_all(&stored)
-            .context("writing the account file")?;
         self.sessions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -162,30 +151,45 @@ impl Auth {
         Ok(())
     }
 
-    pub(crate) fn login(&self, username: &str, password: &str) -> anyhow::Result<Login> {
-        if self.throttled() {
+    pub(crate) fn login(
+        &self,
+        from: IpAddr,
+        username: &str,
+        password: &str,
+    ) -> anyhow::Result<Login> {
+        let from = network_of(from);
+        if self.throttled(from) {
             return Ok(Login::Throttled);
         }
-        if !self.verify(username, password)? {
-            self.record_failure();
+        let Some(hash) = self.verify(username, password)? else {
+            self.record_failure(from);
             return Ok(Login::WrongPassword);
-        }
-        Ok(Login::Accepted(self.mint()?))
+        };
+        Ok(Login::Accepted(self.mint(hash)?))
     }
 
-    /// Whether this token names a live session.
+    /// The live session this token names, as whether it belongs to the default account. `None` is "sign in first".
     #[expect(
         clippy::disallowed_methods,
         reason = "session expiry is wall-clock time, and the daemon has no clock port"
     )]
-    pub(crate) fn valid(&self, token: &str) -> bool {
+    pub(crate) fn session(&self, token: &str) -> anyhow::Result<Option<bool>> {
         let now = Instant::now();
-        let mut sessions = self
-            .sessions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        sessions.retain(|_, expiry| *expiry > now);
-        sessions.contains_key(token)
+        let hash = {
+            let mut sessions = self
+                .sessions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            sessions.retain(|_, session| session.expiry > now);
+            match sessions.get(token) {
+                Some(session) => session.hash.clone(),
+                None => return Ok(None),
+            }
+        };
+        Ok(self
+            .read()?
+            .filter(|account| account.hash == hash)
+            .map(|account| account.default))
     }
 
     pub(crate) fn logout(&self, token: &str) {
@@ -206,14 +210,18 @@ impl Auth {
             }
         };
         let text = text.trim();
-        if text.is_empty() {
-            return Ok(None);
-        }
+        anyhow::ensure!(
+            !text.is_empty(),
+            "{} is empty; set the account again with `darksoulseekd passwd`",
+            self.path.display()
+        );
         if text.starts_with('{') {
-            return Ok(Some(
-                serde_json::from_str(text)
-                    .with_context(|| format!("parsing {}", self.path.display()))?,
-            ));
+            return Ok(Some(serde_json::from_str(text).with_context(|| {
+                format!(
+                    "parsing {}; set the account again with `darksoulseekd passwd`",
+                    self.path.display()
+                )
+            })?));
         }
         Ok(Some(Stored {
             username: DEFAULT_USERNAME.to_owned(),
@@ -222,42 +230,47 @@ impl Auth {
         }))
     }
 
-    fn verify(&self, username: &str, password: &str) -> anyhow::Result<bool> {
+    /// The account's hash when the name and the password both match.
+    fn verify(&self, username: &str, password: &str) -> anyhow::Result<Option<String>> {
         let Some(account) = self.read()? else {
-            return Ok(false);
+            return Ok(None);
         };
-        if account.username != username.trim() {
-            return Ok(false);
-        }
-        let parsed = PasswordHash::new(&account.hash)
-            .map_err(|error| anyhow::anyhow!("the stored password hash is unreadable: {error}"))?;
-        Ok(Argon2::default()
-            .verify_password(password.as_bytes(), &parsed)
-            .is_ok())
+        Ok(
+            (account.username == username.trim() && matches(&account, password)?)
+                .then_some(account.hash),
+        )
     }
 
     #[expect(
         clippy::disallowed_methods,
         reason = "attempt throttling is wall-clock time, and the daemon has no clock port"
     )]
-    fn throttled(&self) -> bool {
+    fn throttled(&self, from: IpAddr) -> bool {
         let now = Instant::now();
         let mut failures = self
             .failures
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        failures.retain(|at| now.duration_since(*at) < FAILURE_WINDOW);
-        failures.len() >= FAILURE_LIMIT
+        // Every address is pruned here, so the map holds five minutes of failures and nothing older.
+        failures.retain(|_, attempts| {
+            attempts.retain(|at| now.duration_since(*at) < FAILURE_WINDOW);
+            !attempts.is_empty()
+        });
+        failures
+            .get(&from)
+            .is_some_and(|attempts| attempts.len() >= FAILURE_LIMIT)
     }
 
     #[expect(
         clippy::disallowed_methods,
         reason = "attempt throttling is wall-clock time, and the daemon has no clock port"
     )]
-    fn record_failure(&self) {
+    fn record_failure(&self, from: IpAddr) {
         self.failures
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(from)
+            .or_default()
             .push(Instant::now());
     }
 
@@ -265,7 +278,7 @@ impl Auth {
         clippy::disallowed_methods,
         reason = "session expiry is wall-clock time, and the daemon has no clock port"
     )]
-    fn mint(&self) -> anyhow::Result<String> {
+    fn mint(&self, hash: String) -> anyhow::Result<String> {
         let mut bytes = [0_u8; 32];
         getrandom::fill(&mut bytes)
             .map_err(|error| anyhow::anyhow!("the OS failed to supply randomness: {error}"))?;
@@ -276,14 +289,38 @@ impl Auth {
         self.sessions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(token.clone(), Instant::now() + SESSION_TTL);
+            .insert(
+                token.clone(),
+                Session {
+                    expiry: Instant::now() + SESSION_TTL,
+                    hash,
+                },
+            );
         Ok(token)
+    }
+}
+
+fn matches(account: &Stored, password: &str) -> anyhow::Result<bool> {
+    let parsed = PasswordHash::new(&account.hash)
+        .map_err(|error| anyhow::anyhow!("the stored password hash is unreadable: {error}"))?;
+    Ok(Argon2::default()
+        .verify_password(password.as_bytes(), &parsed)
+        .is_ok())
+}
+
+/// One household is one source of guesses: an IPv6 machine picks any address of its /64, so the /64 is what counts.
+fn network_of(address: IpAddr) -> IpAddr {
+    match address.to_canonical() {
+        IpAddr::V4(address) => address.into(),
+        IpAddr::V6(address) => std::net::Ipv6Addr::from_bits(address.to_bits() >> 64 << 64).into(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const HOME: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
 
     fn auth() -> (tempfile::TempDir, Auth) {
         let dir = tempfile::tempdir().unwrap();
@@ -301,15 +338,18 @@ mod tests {
     #[test]
     fn an_account_is_hashed_and_signs_in() {
         let (_dir, auth) = auth();
-        assert!(!auth.is_configured());
+        assert!(!auth.is_configured().unwrap());
         auth.set_account("admin", "correct horse").unwrap();
-        assert!(auth.is_configured());
-        assert_eq!(auth.status().username.as_deref(), Some("admin"));
+        assert!(auth.is_configured().unwrap());
+        assert_eq!(auth.status().unwrap().username.as_deref(), Some("admin"));
 
-        accepted(auth.login("admin", "correct horse").unwrap());
-        assert_eq!(auth.login("admin", "wrong").unwrap(), Login::WrongPassword);
+        accepted(auth.login(HOME, "admin", "correct horse").unwrap());
         assert_eq!(
-            auth.login("someone", "correct horse").unwrap(),
+            auth.login(HOME, "admin", "wrong").unwrap(),
+            Login::WrongPassword
+        );
+        assert_eq!(
+            auth.login(HOME, "someone", "correct horse").unwrap(),
             Login::WrongPassword,
             "the name is part of the credential"
         );
@@ -319,19 +359,19 @@ mod tests {
     fn a_session_lives_until_it_is_dropped() {
         let (_dir, auth) = auth();
         auth.set_account("admin", "long enough").unwrap();
-        let token = accepted(auth.login("admin", "long enough").unwrap());
-        assert!(auth.valid(&token));
+        let token = accepted(auth.login(HOME, "admin", "long enough").unwrap());
+        assert_eq!(auth.session(&token).unwrap(), Some(false));
         auth.logout(&token);
-        assert!(!auth.valid(&token));
+        assert_eq!(auth.session(&token).unwrap(), None);
     }
 
     #[test]
     fn a_new_password_ends_every_session() {
         let (_dir, auth) = auth();
         auth.set_account("admin", "long enough").unwrap();
-        let token = accepted(auth.login("admin", "long enough").unwrap());
+        let token = accepted(auth.login(HOME, "admin", "long enough").unwrap());
         auth.set_account("admin", "another one").unwrap();
-        assert!(!auth.valid(&token));
+        assert_eq!(auth.session(&token).unwrap(), None);
     }
 
     #[test]
@@ -339,10 +379,13 @@ mod tests {
         let (_dir, auth) = auth();
         auth.set_account("admin", "long enough").unwrap();
         for _ in 0..FAILURE_LIMIT {
-            assert_eq!(auth.login("admin", "wrong").unwrap(), Login::WrongPassword);
+            assert_eq!(
+                auth.login(HOME, "admin", "wrong").unwrap(),
+                Login::WrongPassword
+            );
         }
         assert_eq!(
-            auth.login("admin", "long enough").unwrap(),
+            auth.login(HOME, "admin", "long enough").unwrap(),
             Login::Throttled
         );
     }
@@ -360,18 +403,17 @@ mod tests {
         let (_dir, auth) = auth();
         auth.bootstrap_admin().unwrap();
         assert!(auth.set_account("admin", "admin").is_err());
-        assert!(auth.status().default_account);
+        assert!(auth.status().unwrap().default_account);
     }
 
     #[test]
     fn a_bootstrap_account_is_admin_and_flagged_for_the_forced_change() {
         let (_dir, auth) = auth();
         assert!(auth.bootstrap_admin().unwrap());
-        let status = auth.status();
-        assert!(status.configured);
+        let status = auth.status().unwrap();
         assert!(status.default_account);
         assert_eq!(status.username.as_deref(), Some("admin"));
-        accepted(auth.login("admin", "admin").unwrap());
+        accepted(auth.login(HOME, "admin", "admin").unwrap());
         assert!(
             !auth.bootstrap_admin().unwrap(),
             "an existing account is never overwritten"
@@ -383,15 +425,18 @@ mod tests {
         let (_dir, auth) = auth();
         auth.bootstrap_admin().unwrap();
         for _ in 0..FAILURE_LIMIT {
-            assert_eq!(auth.login("admin", "wrong").unwrap(), Login::WrongPassword);
+            assert_eq!(
+                auth.login(HOME, "admin", "wrong").unwrap(),
+                Login::WrongPassword
+            );
         }
         auth.set_account("maxence", "new password").unwrap();
-        let status = auth.status();
+        let status = auth.status().unwrap();
         assert!(!status.default_account);
         assert_eq!(status.username.as_deref(), Some("maxence"));
         assert!(auth.verify_current("new password").unwrap());
         assert!(!auth.verify_current("admin").unwrap());
-        accepted(auth.login("maxence", "new password").unwrap());
+        accepted(auth.login(HOME, "maxence", "new password").unwrap());
     }
 
     #[expect(
@@ -409,8 +454,71 @@ mod tests {
         std::fs::write(dir.path().join(FILE), hash).unwrap();
         let auth = Auth::new(dir.path());
 
-        assert!(auth.is_configured());
-        assert_eq!(auth.status().username.as_deref(), Some("admin"));
-        accepted(auth.login("admin", "old").unwrap());
+        assert!(auth.is_configured().unwrap());
+        assert_eq!(auth.status().unwrap().username.as_deref(), Some("admin"));
+        accepted(auth.login(HOME, "admin", "old").unwrap());
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test damages the file the way an interrupted write did"
+    )]
+    #[test]
+    fn a_damaged_account_file_is_an_error_and_never_a_free_seat() {
+        for damaged in ["", "  \n", "{", r#"{"username":"owner"}"#] {
+            let (dir, auth) = auth();
+            auth.set_account("owner", "long enough").unwrap();
+            let token = accepted(auth.login(HOME, "owner", "long enough").unwrap());
+            std::fs::write(dir.path().join(FILE), damaged).unwrap();
+
+            assert!(auth.is_configured().is_err(), "{damaged:?}");
+            assert!(auth.status().is_err(), "{damaged:?}");
+            assert!(auth.login(HOME, "owner", "long enough").is_err());
+            assert!(auth.session(&token).is_err(), "{damaged:?}");
+            assert!(auth.bootstrap_admin().is_err(), "{damaged:?}");
+            assert_eq!(
+                std::fs::read_to_string(dir.path().join(FILE)).unwrap(),
+                damaged,
+                "no admin/admin was written over it"
+            );
+
+            // The way out needs the machine itself.
+            auth.set_account("owner", "a new start").unwrap();
+            accepted(auth.login(HOME, "owner", "a new start").unwrap());
+        }
+    }
+
+    #[test]
+    fn a_password_set_by_another_process_ends_the_sessions() {
+        let (dir, auth) = auth();
+        auth.set_account("owner", "long enough").unwrap();
+        let token = accepted(auth.login(HOME, "owner", "long enough").unwrap());
+
+        // `darksoulseekd passwd` beside the running daemon.
+        Auth::new(dir.path())
+            .set_account("owner", "another one")
+            .unwrap();
+
+        assert_eq!(auth.session(&token).unwrap(), None);
+    }
+
+    #[test]
+    fn a_stranger_guessing_does_not_lock_the_owner_out() {
+        let (_dir, auth) = auth();
+        auth.set_account("owner", "long enough").unwrap();
+        let stranger = |last: u32| -> IpAddr { format!("2001:db8::{last:x}").parse().unwrap() };
+        for last in 0..5 {
+            assert_eq!(
+                auth.login(stranger(last), "owner", "guess").unwrap(),
+                Login::WrongPassword
+            );
+        }
+
+        assert_eq!(
+            auth.login(stranger(99), "owner", "long enough").unwrap(),
+            Login::Throttled,
+            "another address of the same network is the same guesser"
+        );
+        accepted(auth.login(HOME, "owner", "long enough").unwrap());
     }
 }

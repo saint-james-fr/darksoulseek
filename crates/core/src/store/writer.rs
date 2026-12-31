@@ -63,6 +63,14 @@ impl Writer {
             .map_err(|_| WriterError::Stopped)?
             .map_err(WriterError::Panicked)
     }
+
+    /// Folds the write-ahead log into the database, after every write queued before it. For the end of a run: a store
+    /// left as one file can be copied or replaced by hand.
+    pub async fn checkpoint(&self) -> Result<(), super::StoreError> {
+        self.call(|conn| conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())))
+            .await??;
+        Ok(())
+    }
 }
 
 /// A request that opened a transaction without `rusqlite::Transaction` (or panicked mid-way) must not leave

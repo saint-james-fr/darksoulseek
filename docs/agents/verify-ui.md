@@ -29,8 +29,8 @@ fixtures include `?lane=dupes` for the inspector sheet). `#/setup?audit-onboardi
 done, so the setup screen can be audited without resetting the harness. `?audit-update=desktop` or
 `=container` on any route shows the update mark and its panel.
 
-The browser-only account screens are there too (`src/audit-auth.ts`): `#/login`, with `?audit-login=first`, `=new` or
-`=ended` for the first start, the sign-up form and an ended session; `#/account` for the first-start setup; `#/profile`
+The browser-only account screens are there too (`src/audit-auth.ts`): `#/login`, with `?audit-login=first` or `=ended`
+for the first start and an ended session; `#/account` for the first-start setup; `#/profile`
 for Settings → Profile. Type `wrong`, `throttled` or `down` as the password to see each refusal; the account's current
 password is `admin`.
 

@@ -76,7 +76,8 @@ if sudo test -f "$data_dir/app.db"; then
     exit 1
 fi
 
-old_root="$(sqlite3 "$seed/app.db" "select value from settings where key='folders.library'")"
+# Ready to stand inside '…' in SQL: no trailing slash, and a quote in a folder name doubled.
+old_root="$(sqlite3 "$seed/app.db" "select replace(rtrim(value, '/'), '''', '''''') from settings where key='folders.library'")"
 if [[ -z "$old_root" ]]; then
     echo "the source store names no folders.library" >&2
     exit 1
@@ -84,14 +85,14 @@ fi
 
 sudo install -d -o 1000 -g 1000 -m 700 "$data_dir" "$data_dir/slskd" "$remote_dir"
 
-# substr rather than LIKE: a path is a literal prefix, not a pattern.
+# substr rather than LIKE: a path is a literal prefix, not a pattern. The slash keeps /Music apart from /Music-old.
 sqlite3 "$seed/app.db" <<SQL
 UPDATE tracks
    SET filed_path = '/library' || substr(filed_path, length('$old_root') + 1)
- WHERE substr(filed_path, 1, length('$old_root')) = '$old_root';
+ WHERE substr(filed_path || '/', 1, length('$old_root/')) = '$old_root/';
 UPDATE releases
    SET library_path = '/library' || substr(library_path, length('$old_root') + 1)
- WHERE substr(library_path, 1, length('$old_root')) = '$old_root';
+ WHERE substr(library_path || '/', 1, length('$old_root/')) = '$old_root/';
 -- Desktop stores often filed tracks without a release library_path claim; derive it.
 UPDATE releases
 SET library_path = (
@@ -130,9 +131,9 @@ UPDATE settings SET value = 'http://slskd:5030/' WHERE key = 'engine.external_ur
 INSERT OR REPLACE INTO settings (key, value) VALUES ('engine.mode', 'external');
 SQL
 
-old="$(sqlite3 "$seed/app.db" "select count(*) from tracks where substr(filed_path, 1, length('$old_root')) = '$old_root'")"
+old="$(sqlite3 "$seed/app.db" "select count(*) from tracks where substr(filed_path || '/', 1, length('$old_root/')) = '$old_root/'")"
 moved="$(sqlite3 "$seed/app.db" "select count(*) from tracks where filed_path like '/library/%'")"
-old_releases="$(sqlite3 "$seed/app.db" "select count(*) from releases where substr(library_path, 1, length('$old_root')) = '$old_root'")"
+old_releases="$(sqlite3 "$seed/app.db" "select count(*) from releases where substr(library_path || '/', 1, length('$old_root/')) = '$old_root/'")"
 moved_releases="$(sqlite3 "$seed/app.db" "select count(*) from releases where library_path like '/library/%'")"
 folders="$(sqlite3 "$seed/app.db" "select key || '=' || value from settings where key like 'folders.%' order by key")"
 engine="$(sqlite3 "$seed/app.db" "select value from settings where key='engine.external_url'")"

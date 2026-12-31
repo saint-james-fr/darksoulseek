@@ -5,7 +5,6 @@ mod admin;
 mod args;
 mod assets;
 mod auth;
-mod backup;
 mod cidr;
 mod events;
 mod health;
@@ -14,7 +13,7 @@ mod logging;
 mod port;
 mod serve;
 
-use dss_runtime::Paths;
+use dss_runtime::{Paths, Posture, backup, posture};
 
 #[expect(
     clippy::print_stdout,
@@ -37,6 +36,18 @@ fn main() -> anyhow::Result<()> {
             let root = dest.unwrap_or_else(|| data_dir.join("backups"));
             let folder = backup::write(&paths.db(), &root, "backup")?;
             println!("wrote {}", folder.display());
+            Ok(())
+        }
+        Ok(args::Mode::Restore { data_dir, snapshot }) => {
+            // Held until the swap is done, and refused while a daemon runs.
+            let owner = posture::claim(&data_dir, Posture::Daemon)?;
+            let replaced = backup::restore(&owner, &data_dir, &snapshot)?;
+            println!(
+                "restored {} (schema v{}); what it replaced is in {}",
+                snapshot.display(),
+                dss_core::store::schema_version(&Paths::daemon(&data_dir).db())?,
+                replaced.display()
+            );
             Ok(())
         }
         Ok(args::Mode::Migrate { data_dir }) => {

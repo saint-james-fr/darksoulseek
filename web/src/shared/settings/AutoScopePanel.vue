@@ -22,7 +22,6 @@ const letterOptions: SelectOption<string>[] = [
 const facets = useQuery(railCountsQuery);
 
 const empty = (): AutoScopeDto => ({
-  status: null,
   genres: [],
   styles: [],
   decade: null,
@@ -32,7 +31,7 @@ const empty = (): AutoScopeDto => ({
 });
 
 const copy = (value: AutoScopeDto | null): AutoScopeDto =>
-  value === null ? empty() : { ...value, status: null, genres: [...value.genres], styles: [...value.styles] };
+  value === null ? empty() : { ...value, genres: [...value.genres], styles: [...value.styles] };
 
 /** The fields are always on screen; hiding them behind an "Edit" click made the page look like it had no filters. */
 const { draft: edited, edit } = useAutosave<AutoScopeDto>(

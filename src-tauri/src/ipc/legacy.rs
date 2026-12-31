@@ -17,7 +17,7 @@ pub(super) async fn get_legacy_status(
     dss_api::legacy::get_legacy_status(&api)
 }
 
-/// Imports today's app: releases, settings, the `.env`'s secrets to the keychain, and the account, so the app opens
+/// Imports today's app: releases, settings, the `.env`'s secrets, and the account, so the app opens
 /// on the migrated collection instead of on onboarding.
 #[tauri::command]
 #[specta::specta]

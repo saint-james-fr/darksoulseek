@@ -81,7 +81,11 @@ jobs:
           else
             publish="${INPUT_PUBLISH:-false}"
             if [[ "$publish" == "true" ]]; then
-              git rev-parse --verify "$tag^{commit}" >/dev/null
+              tagged="$(git rev-parse --verify "refs/tags/$tag^{commit}")"
+              if [[ "$tagged" != "$(git rev-parse HEAD)" ]]; then
+                echo "$tag names $tagged, but this run builds $(git rev-parse HEAD): start it with tag=$tag" >&2
+                exit 1
+              fi
             fi
           fi
           prerelease=false
@@ -381,6 +385,9 @@ jobs:
 
       - name: build linux/amd64
         run: docker buildx build --platform linux/amd64 -f deploy/Dockerfile -t "$IMAGE:${{ needs.prepare.outputs.version }}" --load .
+
+      - name: smoke the image
+        run: IMAGE="$IMAGE:${{ needs.prepare.outputs.version }}" deploy/smoke-image.sh
 
       - name: push
         if: needs.prepare.outputs.publish == 'true'
