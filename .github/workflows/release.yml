@@ -232,6 +232,13 @@ jobs:
         if: runner.os == 'Windows'
         run: cargo nextest run -p dss-core --test engine_sidecar_windows --run-ignored all --no-tests=fail
 
+      # Filing a download on another drive: the temp folder is on C:, the runner's work folder on D:.
+      - name: Windows move between two drives
+        if: runner.os == 'Windows'
+        env:
+          DSS_OTHER_VOLUME: ${{ runner.temp }}
+        run: cargo nextest run -p dss-core --lib --run-ignored only a_file_moves_between_two_volumes --no-tests=fail
+
       - name: build desktop bundles
         env:
           BUNDLES: ${{ matrix.bundles }}

@@ -8,7 +8,7 @@ use crate::library::guard::guard_disk;
 use crate::library::{
     LibraryError, LibraryFs, TagWriter, VolumeSpace, file_into_library_for_transfer,
 };
-use crate::release::store::{claimed_library_folders, load_release, next_file_id};
+use crate::release::store::{claimed_library_paths, load_release, next_file_id};
 use crate::settings::read_settings;
 use crate::store::StoreError;
 use crate::volumes::{VolumeOffline, Volumes, folders_listable};
@@ -47,11 +47,13 @@ pub async fn run_file_track(
     let remote_path = remote_path.clone();
     let position = position.clone();
 
+    // The user's own actions on this release's files wait their turn, and so does this one.
+    let _files = app.file_locks().hold(release_id).await;
     let (release_row, folders, disk_space, claimed) = app
         .read(move |conn| {
             let release_row = load_release(conn, release_id)?;
             let settings = read_settings(conn)?;
-            let claimed = claimed_library_folders(conn, release_id)?;
+            let claimed = claimed_library_paths(conn, release_id)?;
             Ok::<_, StoreError>((release_row, settings.folders, settings.disk_space, claimed))
         })
         .await

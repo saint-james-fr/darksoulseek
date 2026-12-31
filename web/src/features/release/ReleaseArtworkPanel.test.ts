@@ -16,8 +16,8 @@ const scan: ScanReleaseArtworkDto = {
       thumbBase64: "YQ==",
       previewBase64: "YQ==",
       mime: "image/jpeg",
-      width: 480,
-      height: 480,
+      width: 1400,
+      height: 1380,
       sources: ["embedded"],
       positions: ["A1", "A2"],
     },
@@ -26,8 +26,8 @@ const scan: ScanReleaseArtworkDto = {
       thumbBase64: "Yg==",
       previewBase64: "Yg==",
       mime: "image/jpeg",
-      width: 480,
-      height: 480,
+      width: null,
+      height: null,
       sources: ["cover_jpg"],
       positions: [],
     },
@@ -55,6 +55,11 @@ const renderPanel = (overrides?: { scan?: ScanReleaseArtworkDto | undefined; loa
     global: { plugins: [[VueQueryPlugin, { queryClient }]] },
   });
 };
+
+it("shows the size of a picture only when it is known", () => {
+  renderPanel();
+  expect(screen.getAllByText(/^\d+×\d+$/).map((size) => size.textContent)).toEqual(["1400×1380"]);
+});
 
 it("shows loading status and skeleton while the scan runs", () => {
   renderPanel({ loading: true, scan: undefined });

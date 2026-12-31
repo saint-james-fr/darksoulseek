@@ -25,6 +25,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["process"] }
 tokio-util.workspace = true
 tracing.workspace = true
+unicode-normalization = "0.1"
 
 # The bundled slskd's Windows watchdog: a kill-on-close job object (no shell, no process groups).
 [target.'cfg(windows)'.dependencies]

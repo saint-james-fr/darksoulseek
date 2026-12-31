@@ -9,8 +9,7 @@ use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::LazyLock;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use domain::{Position, ReleaseId};
@@ -18,12 +17,14 @@ use domain::{Position, ReleaseId};
 use crate::App;
 use crate::store::StoreError;
 
+use super::cover::is_image_bytes;
+
 const MAX_EMBED_BYTES: usize = 4 * 1024 * 1024;
 const COVER_FILE: &str = "cover.jpg";
 const SCAN_BUDGET: Duration = Duration::from_secs(8);
 
-static DISK_CACHE: LazyLock<Mutex<HashMap<ReleaseId, (String, ScanReleaseArtwork)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+/// The last release read, so applying a cover does not read its files again. One entry: it holds whole pictures.
+static LAST_SCAN: Mutex<Option<(ReleaseId, String, ScanReleaseArtwork)>> = Mutex::new(None);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArtworkSource {
@@ -37,6 +38,8 @@ pub struct ArtworkVariant {
     pub picture_bytes: Vec<u8>,
     pub thumb_jpeg: Vec<u8>,
     pub preview_jpeg: Vec<u8>,
+    /// Width and height of the picture itself, when its header says.
+    pub size: Option<(u32, u32)>,
     pub sources: Vec<ArtworkSource>,
     pub positions: Vec<String>,
 }
@@ -154,15 +157,17 @@ fn scan_with_cache(
     total: u32,
 ) -> ScanReleaseArtwork {
     let key = disk_cache_key(folder, filed);
-    if let Ok(cache) = DISK_CACHE.lock()
-        && let Some((cached_key, scan)) = cache.get(&release)
-        && cached_key == &key
+    let last = || LAST_SCAN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((of, cached_key, scan)) = &*last()
+        && *of == release
+        && *cached_key == key
     {
         return scan.clone();
     }
-    let scan = scan_on_disk(folder, filed, total);
-    if let Ok(mut cache) = DISK_CACHE.lock() {
-        cache.insert(release, (key, scan.clone()));
+    let (scan, complete) = scan_on_disk(folder, filed, total, SCAN_BUDGET);
+    // A scan that ran out of time is shown but not kept, so the next look reads the rest.
+    if complete {
+        *last() = Some((release, key, scan.clone()));
     }
     scan
 }
@@ -194,13 +199,21 @@ fn disk_cache_key(folder: &str, filed: &[(Position, PathBuf)]) -> String {
     format!("{:016x}-{stamp}", hasher.finish())
 }
 
-fn scan_on_disk(folder: &str, filed: &[(Position, PathBuf)], total: u32) -> ScanReleaseArtwork {
+/// Reads the pictures, and says whether `budget` was enough to read them all.
+fn scan_on_disk(
+    folder: &str,
+    filed: &[(Position, PathBuf)],
+    total: u32,
+    budget: Duration,
+) -> (ScanReleaseArtwork, bool) {
     let started = Instant::now();
     let mut by_bytes: HashMap<Vec<u8>, (Vec<ArtworkSource>, Vec<String>)> = HashMap::new();
     let mut scanned = 0_u32;
+    let mut complete = true;
 
     for (position, path) in filed {
-        if started.elapsed() > SCAN_BUDGET {
+        if started.elapsed() > budget {
+            complete = false;
             break;
         }
         if !path.is_file() {
@@ -212,7 +225,7 @@ fn scan_on_disk(folder: &str, filed: &[(Position, PathBuf)], total: u32) -> Scan
         }
     }
 
-    if started.elapsed() <= SCAN_BUDGET {
+    if complete {
         let cover = Path::new(folder).join(COVER_FILE);
         if cover.is_file()
             && let Ok(bytes) = std::fs::read(&cover)
@@ -229,6 +242,7 @@ fn scan_on_disk(folder: &str, filed: &[(Position, PathBuf)], total: u32) -> Scan
             let preview = resize_jpeg(&bytes, 480)?;
             Some(ArtworkVariant {
                 fingerprint: fingerprint(&bytes),
+                size: picture_size(&bytes),
                 picture_bytes: bytes,
                 thumb_jpeg: thumb,
                 preview_jpeg: preview,
@@ -239,11 +253,21 @@ fn scan_on_disk(folder: &str, filed: &[(Position, PathBuf)], total: u32) -> Scan
         .collect();
     variants.sort_by_key(|variant| std::cmp::Reverse(variant.positions.len()));
 
-    ScanReleaseArtwork {
+    let scan = ScanReleaseArtwork {
         variants,
         scanned_tracks: scanned,
         total_tracks: total,
-    }
+    };
+    (scan, complete)
+}
+
+fn picture_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    use lofty::picture::PictureInformation;
+    PictureInformation::from_jpeg(bytes)
+        .or_else(|_| PictureInformation::from_png(bytes))
+        .ok()
+        .map(|picture| (picture.width, picture.height))
+        .filter(|(width, height)| *width > 0 && *height > 0)
 }
 
 fn merge_variant(
@@ -267,15 +291,7 @@ fn fingerprint(bytes: &[u8]) -> String {
     format!("{:016x}", hasher.finish())
 }
 
-fn is_image_bytes(bytes: &[u8]) -> bool {
-    bytes.len() >= 4
-        && ((bytes[0] == 0xFF && bytes[1] == 0xD8)
-            || bytes.starts_with(b"\x89PNG")
-            || bytes.starts_with(b"GIF8")
-            || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP"))
-}
-
-fn embedded_cover_bytes(path: &Path) -> Option<Vec<u8>> {
+pub(super) fn embedded_cover_bytes(path: &Path) -> Option<Vec<u8>> {
     use lofty::config::ParseOptions;
     use lofty::file::TaggedFileExt;
     use lofty::picture::PictureType;
@@ -362,6 +378,45 @@ mod tests {
     }
 
     #[test]
+    fn a_scan_that_ran_out_of_time_is_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().to_string_lossy().into_owned();
+        let filed = [(Position("1".into()), dir.path().join("1.flac"))];
+        std::fs::write(&filed[0].1, b"no picture").unwrap();
+
+        let (scan, complete) = scan_on_disk(&folder, &filed, 1, Duration::ZERO);
+        assert_eq!((scan.scanned_tracks, complete), (0, false));
+        let (scan, complete) = scan_on_disk(&folder, &filed, 1, SCAN_BUDGET);
+        assert_eq!((scan.scanned_tracks, complete), (1, true));
+
+        scan_with_cache(ReleaseId(1), &folder, &filed, 1);
+        scan_with_cache(ReleaseId(2), &folder, &filed, 1);
+        let last = LAST_SCAN.lock().unwrap();
+        assert_eq!(
+            last.as_ref().map(|(release, ..)| *release),
+            Some(ReleaseId(2))
+        );
+    }
+
+    #[test]
+    fn a_picture_says_its_real_size() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["cover.jpg", "cover.png"] {
+            let path = dir.path().join(name);
+            let made = Command::new(super::super::ffmpeg::binary())
+                .args(["-v", "error", "-f", "lavfi", "-i", "color=c=red:s=1200x900"])
+                .args(["-frames:v", "1"])
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(made.success());
+            let bytes = std::fs::read(&path).unwrap();
+            assert_eq!(picture_size(&bytes), Some((1200, 900)), "{name}");
+        }
+        assert_eq!(picture_size(b"GIF89a not measured"), None);
+    }
+
+    #[test]
     fn fingerprint_is_stable() {
         let a = fingerprint(b"same");
         let b = fingerprint(b"same");
@@ -377,6 +432,7 @@ mod tests {
                 picture_bytes: bytes.clone(),
                 thumb_jpeg: bytes.clone(),
                 preview_jpeg: bytes,
+                size: None,
                 sources: vec![ArtworkSource::Embedded],
                 positions: vec!["1".into()],
             }],

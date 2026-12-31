@@ -263,7 +263,9 @@ const clearHover = () => {
           </button>
           <figcaption>
             {{ sourceLabel(variant) }}
-            <span class="tile-size">{{ variant.width }}×{{ variant.height }}</span>
+            <span v-if="variant.width && variant.height" class="tile-size"
+              >{{ variant.width }}×{{ variant.height }}</span
+            >
           </figcaption>
         </figure>
       </div>
