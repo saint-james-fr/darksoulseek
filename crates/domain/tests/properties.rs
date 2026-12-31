@@ -306,18 +306,22 @@ fn check_job(job: &JobPayload, before: &Release, after: &Release) -> Result<(), 
                 "P9: file job for filed track {position:?}"
             );
         }
-        JobPayload::CancelTransfers { transfers, .. } => {
-            for id in transfers {
-                let transfer = before.transfers.iter().find(|t| &t.id == id);
+        JobPayload::CancelTransfers { downloads, .. } => {
+            for download in downloads {
+                let transfer = before.transfers.iter().find(|t| t.download() == *download);
                 prop_assert!(
                     transfer.is_some_and(|t| t.state.is_active()),
                     "cancelled transfer {:?} that wasn't active",
-                    id
+                    download
                 );
                 let unwanted = transfer
                     .and_then(|t| after.track(&t.track))
                     .is_some_and(|track| !track.wanted);
-                prop_assert!(unwanted, "cancelled transfer {:?} of a wanted track", id);
+                prop_assert!(
+                    unwanted,
+                    "cancelled transfer {:?} of a wanted track",
+                    download
+                );
             }
         }
     }

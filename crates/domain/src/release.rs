@@ -146,6 +146,25 @@ pub struct Transfer {
     pub state: TransferState,
 }
 
+/// A transfer as slskd can find it. The transfer id is ours, and a failover reuses it: only with the peer and the
+/// peer's path does it name one download, also for an app that restarted since it asked for it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Download {
+    pub transfer: TransferId,
+    pub peer: PeerName,
+    pub remote_path: String,
+}
+
+impl Transfer {
+    pub fn download(&self) -> Download {
+        Download {
+            transfer: self.id.clone(),
+            peer: self.peer.clone(),
+            remote_path: self.remote_path.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransferState {
     Requested,

@@ -10,7 +10,7 @@ use crate::hunting::{
     retries_exhausted, search_finished, search_jobs, search_track_now, stop_hunt,
 };
 use crate::input::{FetchedRelease, FetchedTrack, Input, ListedRelease, PickedFolder};
-use crate::release::{HuntState, Release, Scope, Track, TrackOutcome, TransferState};
+use crate::release::{HuntState, Release, Scope, Track, TrackOutcome, Transfer, TransferState};
 use crate::source::{FoundBy, Source};
 use crate::values::{DiscogsId, Position};
 
@@ -456,12 +456,12 @@ fn set_track_wanted(
     if !wanted {
         let active: Vec<_> = release
             .active_transfers_for(position)
-            .map(|transfer| transfer.id.clone())
+            .map(Transfer::download)
             .collect();
         if !active.is_empty() {
             jobs.push(JobPayload::CancelTransfers {
                 release: release.id,
-                transfers: active,
+                downloads: active,
             });
         }
     }
@@ -708,14 +708,14 @@ fn skip_release(release: &Release, ctx: &Context) -> Decision {
         .transfers
         .iter()
         .filter(|transfer| transfer.state.is_active())
-        .map(|transfer| transfer.id.clone())
+        .map(Transfer::download)
         .collect();
     let jobs = if transfers.is_empty() {
         Vec::new()
     } else {
         vec![JobPayload::CancelTransfers {
             release: release.id,
-            transfers,
+            downloads: transfers,
         }]
     };
     Decision {

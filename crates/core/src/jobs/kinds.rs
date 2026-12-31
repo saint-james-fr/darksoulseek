@@ -172,7 +172,7 @@ mod tests {
             },
             JobPayload::CancelTransfers {
                 release: ReleaseId(1),
-                transfers: Vec::new(),
+                downloads: Vec::new(),
             },
             JobPayload::RequestTransfers {
                 release: ReleaseId(1),

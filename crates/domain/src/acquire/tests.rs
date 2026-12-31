@@ -422,7 +422,7 @@ pub(crate) fn cancelling_stops_the_active_transfers() {
         decision.jobs,
         [JobPayload::CancelTransfers {
             release: release.id,
-            transfers: vec![TransferId::from("t1")],
+            downloads: vec![release.transfers[0].download()],
         }],
         "only the running transfer is cancelled"
     );
@@ -934,7 +934,7 @@ pub(crate) fn cancelling_one_transfer_keeps_its_siblings_running() {
         decision.jobs,
         [JobPayload::CancelTransfers {
             release: release.id,
-            transfers: vec![TransferId("1:1".into())]
+            downloads: vec![release.transfers[0].download()]
         }]
     );
     assert!(

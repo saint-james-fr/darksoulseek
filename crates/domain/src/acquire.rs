@@ -15,7 +15,7 @@ use signal::{marks_source_rejected, peer_signals_for_failure};
 use crate::Rejected;
 use crate::decision::{Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem};
 use crate::input::MixPick;
-use crate::release::{Release, Track, TrackOutcome, Transfer, TransferState};
+use crate::release::{Download, Release, Track, TrackOutcome, Transfer, TransferState};
 use crate::search::{rank_sources, verified_match};
 use crate::source::{FoundBy, SourceFile};
 use crate::values::{FileId, PeerName, Position, Timestamp, TransferId};
@@ -677,11 +677,11 @@ pub(crate) fn transfer_observed(
 /// The user cancelled the active downloads (story 6.2). The transfer rows go and their tracks are missing again, so
 /// the release can be hunted or downloaded afresh. Files already filed are untouched.
 pub(crate) fn cancel_transfers(release: &Release) -> Result<Decision, Rejected> {
-    let active: Vec<TransferId> = release
+    let active: Vec<Download> = release
         .transfers
         .iter()
         .filter(|transfer| transfer.state.is_active())
-        .map(|transfer| transfer.id.clone())
+        .map(Transfer::download)
         .collect();
     if active.is_empty() {
         return Err(Rejected::NothingToCancel);
@@ -690,12 +690,12 @@ pub(crate) fn cancel_transfers(release: &Release) -> Result<Decision, Rejected> 
     let mut next = release.clone();
     next.download_requested_at = None;
     next.transfers
-        .retain(|transfer| !active.contains(&transfer.id));
+        .retain(|transfer| !transfer.state.is_active());
     Ok(Decision {
         release: next,
         jobs: vec![JobPayload::CancelTransfers {
             release: release.id,
-            transfers: active,
+            downloads: active,
         }],
         withdraw: Vec::new(),
         peer_signals: Vec::new(),
@@ -714,6 +714,7 @@ pub(crate) fn cancel_transfer(
         .next()
         .ok_or(Rejected::NothingToCancel)?;
     let id = target.id.clone();
+    let download = target.download();
     let mut next = release.clone();
     next.transfers.retain(|transfer| transfer.id != id);
     if !next
@@ -727,7 +728,7 @@ pub(crate) fn cancel_transfer(
         release: next,
         jobs: vec![JobPayload::CancelTransfers {
             release: release.id,
-            transfers: vec![id],
+            downloads: vec![download],
         }],
         withdraw: Vec::new(),
         peer_signals: Vec::new(),

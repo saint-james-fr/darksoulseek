@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use domain::search::{PeerAnswer, SharedFile, fold};
-use domain::{FailureReason, PeerName, Timestamp, TransferId, TransferState};
+use domain::{Download, FailureReason, PeerName, Timestamp, TransferId, TransferState};
 use dss_core::engine::{Connect, Url};
 use dss_core::slskd::{
     SearchId, SearchProgress, SearchRequest, ServerStatus, Slskd, SlskdApiKey, SlskdError,
@@ -276,7 +276,7 @@ struct FakeSlskdState {
     poll_pause: Duration,
     polls_in_flight: usize,
     max_polls_in_flight: usize,
-    downloads: HashMap<TransferId, FakeDownload>,
+    downloads: HashMap<Download, FakeDownload>,
 }
 
 #[derive(Debug)]
@@ -519,10 +519,15 @@ impl FakeSlskd {
     }
 
     /// Registers a download slskd will report on without a `request_download` call (monitor unit tests).
-    pub fn register_deferred(&self, transfer: &TransferId, _peer: &PeerName, _remote_path: &str) {
-        self.state()
-            .downloads
-            .insert(transfer.clone(), FakeDownload::new());
+    pub fn register_deferred(&self, transfer: &TransferId, peer: &PeerName, remote_path: &str) {
+        self.state().downloads.insert(
+            Download {
+                transfer: transfer.clone(),
+                peer: peer.clone(),
+                remote_path: remote_path.to_owned(),
+            },
+            FakeDownload::new(),
+        );
     }
 
     /// Registered downloads never leave slskd's "Requested" state.
@@ -788,7 +793,12 @@ impl Slskd for FakeSlskd {
             return Ok(TransferState::Failed(FailureReason::QueueTimeout));
         }
         if state.deferred_transfers {
-            if let Some(download) = state.downloads.get_mut(transfer) {
+            let asked = Download {
+                transfer: transfer.clone(),
+                peer: peer.clone(),
+                remote_path: remote_path.to_owned(),
+            };
+            if let Some(download) = state.downloads.get_mut(&asked) {
                 if download.sent_terminal {
                     self.write_download(remote_path, size);
                     return Ok(TransferState::Completed);
@@ -797,9 +807,7 @@ impl Slskd for FakeSlskd {
                     since: Timestamp(0),
                 });
             }
-            state
-                .downloads
-                .insert(transfer.clone(), FakeDownload::new());
+            state.downloads.insert(asked, FakeDownload::new());
             return Ok(TransferState::QueuedAtPeer {
                 since: Timestamp(0),
             });
@@ -815,10 +823,10 @@ impl Slskd for FakeSlskd {
     )]
     async fn poll_transfer(
         &self,
-        transfer: &TransferId,
+        download: &Download,
     ) -> Result<Option<TransferState>, SlskdError> {
         let pause = {
-            let mut state = self.begin(format!("poll transfer {}", transfer.0))?;
+            let mut state = self.begin(format!("poll transfer {}", download.transfer.0))?;
             state.polls_in_flight = state.polls_in_flight.saturating_add(1);
             state.max_polls_in_flight = state.max_polls_in_flight.max(state.polls_in_flight);
             state.poll_pause
@@ -831,7 +839,7 @@ impl Slskd for FakeSlskd {
         state.polls_in_flight = state.polls_in_flight.saturating_sub(1);
         let polls_to_complete = state.transfer_polls_to_complete;
         let stay_requested = state.transfers_stay_requested;
-        let Some(download) = state.downloads.get_mut(transfer) else {
+        let Some(download) = state.downloads.get_mut(download) else {
             return Ok(None);
         };
         if stay_requested {
@@ -848,9 +856,9 @@ impl Slskd for FakeSlskd {
     }
 
     /// Cancel drops the download: slskd stops tracking it, so polling afterwards finds nothing.
-    async fn cancel_transfer(&self, transfer: &TransferId) -> Result<(), SlskdError> {
-        let mut state = self.begin(format!("cancel transfer {}", transfer.0))?;
-        state.downloads.remove(transfer);
+    async fn cancel_transfer(&self, download: &Download) -> Result<(), SlskdError> {
+        let mut state = self.begin(format!("cancel transfer {}", download.transfer.0))?;
+        state.downloads.remove(download);
         Ok(())
     }
 }

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::peer::{PeerFilters, PeerSignal};
-use crate::release::{Release, Scope};
+use crate::release::{Download, Release, Scope};
 use crate::search::RankRules;
 use crate::values::{DiscogsId, Position, ReleaseId, Timestamp, TransferId};
 
@@ -62,7 +62,10 @@ pub enum JobPayload {
     },
     CancelTransfers {
         release: ReleaseId,
-        transfers: Vec<TransferId>,
+        /// Jobs queued before this field existed named transfer ids only and decode as an empty list: after the
+        /// upgrade nothing could tell slskd which downloads they meant.
+        #[serde(default)]
+        downloads: Vec<Download>,
     },
     /// Ask slskd to download one remote file for an existing transfer row.
     RequestTransfers {

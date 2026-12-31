@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use domain::{JobPayload, ReleaseId, Timestamp, TransferId};
+use domain::{JobPayload, ReleaseId, Timestamp};
 use dss_core::jobs::{Claim, Gates, JobError, JobId, Origin, Window};
 use dss_core::store::open_in_memory;
 use dss_core::testing::{claim, enqueue, finish, release, renew, save_release};
@@ -26,7 +26,11 @@ fn search(release: i64) -> JobPayload {
 fn cancel(release: i64) -> JobPayload {
     JobPayload::CancelTransfers {
         release: ReleaseId(release),
-        transfers: vec![TransferId::from("t")],
+        downloads: vec![domain::Download {
+            transfer: "t".into(),
+            peer: "peer".into(),
+            remote_path: "a.flac".into(),
+        }],
     }
 }
 

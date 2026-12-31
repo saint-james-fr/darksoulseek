@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::search::PeerAnswer;
-use domain::{PeerName, TransferId, TransferState};
+use domain::{Download, PeerName, TransferId, TransferState};
 
 pub use self::http::HttpSlskd;
 use crate::jobs::{JobError, JobId};
@@ -54,17 +54,18 @@ pub trait Slskd: Send + Sync + 'static {
         size: u64,
     ) -> impl Future<Output = Result<TransferState, SlskdError>> + Send;
 
-    /// slskd's latest state for a download the app asked for. `None` when slskd is not tracking it (finished or lost).
+    /// slskd's latest state for a download the app asked for, also one asked for by an earlier run of the app. `None`
+    /// when slskd does not know it.
     fn poll_transfer(
         &self,
-        transfer: &TransferId,
+        download: &Download,
     ) -> impl Future<Output = Result<Option<TransferState>, SlskdError>> + Send;
 
     /// Drops a download the app queued (story 6.2's cancel). Deleting one slskd no longer tracks is fine: the point
-    /// is that nothing keeps downloading.
+    /// is that nothing keeps downloading. After an error the call can be repeated.
     fn cancel_transfer(
         &self,
-        transfer: &TransferId,
+        download: &Download,
     ) -> impl Future<Output = Result<(), SlskdError>> + Send;
 }
 
@@ -105,13 +106,13 @@ impl<S: Slskd> Slskd for Arc<S> {
 
     async fn poll_transfer(
         &self,
-        transfer: &TransferId,
+        download: &Download,
     ) -> Result<Option<TransferState>, SlskdError> {
-        S::poll_transfer(self, transfer).await
+        S::poll_transfer(self, download).await
     }
 
-    async fn cancel_transfer(&self, transfer: &TransferId) -> Result<(), SlskdError> {
-        S::cancel_transfer(self, transfer).await
+    async fn cancel_transfer(&self, download: &Download) -> Result<(), SlskdError> {
+        S::cancel_transfer(self, download).await
     }
 }
 

@@ -30,6 +30,14 @@ fn slskd(server: &MockServer) -> HttpSlskd {
     HttpSlskd::new(Url::parse(&server.uri()).unwrap(), &SlskdApiKey::new(KEY)).unwrap()
 }
 
+fn download(transfer: &domain::TransferId, remote_path: &str) -> domain::Download {
+    domain::Download {
+        transfer: transfer.clone(),
+        peer: "peer".into(),
+        remote_path: remote_path.to_owned(),
+    }
+}
+
 fn id() -> SearchId {
     SearchId::new(JobId(7), 1, 0)
 }
@@ -520,7 +528,10 @@ async fn already_in_progress_attaches_the_existing_batch() {
         "attach returns the listed row's state"
     );
     assert_eq!(
-        slskd.poll_transfer(&transfer).await.unwrap(),
+        slskd
+            .poll_transfer(&download(&transfer, remote_path))
+            .await
+            .unwrap(),
         Some(domain::TransferState::InProgress { bytes: 150 }),
         "TrackedDownload must be set so the monitor can poll"
     );
@@ -604,14 +615,21 @@ async fn enqueue_and_poll_a_download_batch() {
         Some("rebuild-transfer-1")
     );
 
-    let polled = slskd.poll_transfer(&transfer).await.unwrap().unwrap();
+    let polled = slskd
+        .poll_transfer(&download(&transfer, remote_path))
+        .await
+        .unwrap()
+        .unwrap();
     assert!(matches!(
         polled,
         domain::TransferState::InProgress { bytes: 1024 }
     ));
 
     // slskd cancels a file by the file's own id; given the batch's, it answers 204 and keeps downloading.
-    slskd.cancel_transfer(&transfer).await.unwrap();
+    slskd
+        .cancel_transfer(&download(&transfer, remote_path))
+        .await
+        .unwrap();
     let requests = server.received_requests().await.unwrap();
     let delete = requests
         .iter()
@@ -662,4 +680,253 @@ async fn a_failover_asks_the_next_peer_instead_of_repeating_the_old_failure() {
             "{peer} was not asked: {state:?}"
         );
     }
+}
+
+const TRACK: &str = "Music\\peer\\Album\\01.flac";
+
+/// slskd as a new client finds it after a restart: `rows` are its downloads, and every batch holds the live one.
+#[expect(clippy::disallowed_types, reason = "the stub's untyped slskd rows")]
+async fn engine_that_kept_downloading(rows: serde_json::Value) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v0/transfers/downloads"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!([{
+                "username": "peer",
+                "directories": [{ "files": rows }]
+            }])),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v0/transfers/downloads/batches/live"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                serde_json::json!({ "transfers": [row("live", "InProgress", 150)] }),
+            ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    server
+}
+
+#[expect(clippy::disallowed_types, reason = "the stub's untyped slskd rows")]
+fn row(batch: &str, state: &str, bytes: u64) -> serde_json::Value {
+    serde_json::json!({
+        "id": format!("file-{batch}"),
+        "batchId": batch,
+        "filename": TRACK,
+        "state": state,
+        "bytesTransferred": bytes,
+        "requestedAt": if batch == "live" { "2026-01-01T00:00:00" } else { "2026-01-02T00:00:00" },
+    })
+}
+
+async fn deleted(server: &MockServer) -> Vec<String> {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|request| request.method == wiremock::http::Method::DELETE)
+        .map(|request| request.url.path().rsplit('/').next().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_new_client_finds_the_download_that_kept_running() {
+    let server = engine_that_kept_downloading(serde_json::json!([
+        row("live", "InProgress", 99),
+        row("old", "Completed, Cancelled", 3),
+    ]))
+    .await;
+    let slskd = slskd(&server);
+    let wanted = download(&"1:A1".into(), TRACK);
+
+    assert_eq!(
+        slskd.poll_transfer(&wanted).await.unwrap(),
+        Some(domain::TransferState::InProgress { bytes: 99 }),
+        "the one under way, not a finished row of the same file"
+    );
+    assert_eq!(
+        slskd.poll_transfer(&wanted).await.unwrap(),
+        Some(domain::TransferState::InProgress { bytes: 150 }),
+        "the next poll reads its batch"
+    );
+    assert_eq!(
+        slskd
+            .poll_transfer(&download(&"1:A1".into(), "Music\\peer\\other.flac"))
+            .await
+            .unwrap(),
+        None,
+        "a file slskd does not have stays unknown"
+    );
+}
+
+#[tokio::test]
+async fn a_new_client_cancels_the_download_that_kept_running() {
+    let server = engine_that_kept_downloading(serde_json::json!([
+        row("live", "InProgress", 99),
+        row("old", "Completed, Succeeded", 100),
+    ]))
+    .await;
+
+    slskd(&server)
+        .cancel_transfer(&download(&"1:A1".into(), TRACK))
+        .await
+        .unwrap();
+
+    assert_eq!(deleted(&server).await, ["file-live"]);
+}
+
+#[tokio::test]
+async fn a_cancel_that_failed_still_reaches_slskd_when_it_is_retried() {
+    let server = MockServer::start().await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(500))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "batch": { "transfers": [] }, "failures": []
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(wiremock::matchers::path_regex("/batches/"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "transfers": [row("live", "InProgress", 7)] })),
+        )
+        .mount(&server)
+        .await;
+    let slskd = slskd(&server);
+    let running = download(&"1:A1".into(), TRACK);
+    slskd
+        .request_download(&running.transfer, &running.peer, TRACK, 1)
+        .await
+        .unwrap();
+
+    slskd.cancel_transfer(&running).await.unwrap_err();
+    slskd.cancel_transfer(&running).await.unwrap();
+
+    assert_eq!(deleted(&server).await, ["file-live", "file-live"]);
+}
+
+#[tokio::test]
+async fn a_slow_poll_does_not_hold_up_the_others() {
+    let server = MockServer::start().await;
+    for (batch, delay) in [("slow", 20), ("fast", 0)] {
+        let filename = format!("{batch}.flac");
+        let file =
+            serde_json::json!({ "batchId": batch, "filename": filename, "state": "InProgress" });
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v0/transfers/downloads/batches/{batch}")))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(Duration::from_secs(delay))
+                    .set_body_json(serde_json::json!({ "transfers": [file] })),
+            )
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/api/v0/transfers/downloads"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!([{
+                "username": "peer",
+                "directories": [{ "files": [
+                    { "batchId": "slow", "filename": "slow.flac", "state": "InProgress" },
+                    { "batchId": "fast", "filename": "fast.flac", "state": "InProgress" },
+                ] }]
+            }])),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(404).set_body_string("Already in progress"))
+        .mount(&server)
+        .await;
+    let slskd = slskd(&server);
+    for name in ["slow", "fast"] {
+        slskd
+            .request_download(&name.into(), &"peer".into(), &format!("{name}.flac"), 1)
+            .await
+            .unwrap();
+    }
+
+    let (slow, fast) = (
+        download(&"slow".into(), "slow.flac"),
+        download(&"fast".into(), "fast.flac"),
+    );
+    tokio::select! {
+        biased;
+        _ = slskd.poll_transfer(&slow) => panic!("the fast poll waited for the slow one"),
+        polled = slskd.poll_transfer(&fast) => {
+            assert_eq!(polled.unwrap(), Some(domain::TransferState::InProgress { bytes: 0 }));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_restart_of_the_app_or_the_engine_keeps_a_running_download() {
+    use dss_core::jobs::Origin;
+    use dss_core::testing::{load_release, save_release, with_connection};
+    use std::sync::Arc;
+
+    let server =
+        engine_that_kept_downloading(serde_json::json!([row("live", "InProgress", 99)])).await;
+    let (writer, _thread) =
+        dss_core::store::Writer::spawn(dss_core::store::open_in_memory().unwrap()).unwrap();
+    let clock = Arc::new(dss_core::clock::ManualClock::new(domain::Timestamp(0)));
+    let app = dss_core::App::new(
+        writer,
+        Arc::clone(&clock) as Arc<dyn dss_core::clock::Clock>,
+        Arc::new(dss_testkit::MemorySecrets::default()),
+    );
+    let mut release = domain::ReleaseBuilder::new(domain::ReleaseId(1))
+        .tracks(&["A1"])
+        .transfer(
+            "1:A1",
+            "A1",
+            "peer",
+            domain::TransferState::InProgress { bytes: 5 },
+        )
+        .source("peer", &["A1"])
+        .source("someone-else", &["A1"])
+        .build()
+        .unwrap();
+    TRACK.clone_into(&mut release.transfers[0].remote_path);
+    with_connection(&app, move |conn| {
+        save_release(conn, None, &release).unwrap();
+    })
+    .await;
+
+    // Each tick has a client that never asked for this download, well past the time an unknown one is given up.
+    for _ in 0..7 {
+        dss_core::transfer::tick(&app, &slskd(&server), Origin::Background)
+            .await
+            .unwrap();
+        clock.advance(Duration::from_secs(5));
+    }
+
+    let release = with_connection(&app, |conn| {
+        load_release(conn, domain::ReleaseId(1)).unwrap().unwrap()
+    })
+    .await;
+    assert_eq!(release.transfers[0].peer.0, "peer");
+    assert_eq!(
+        release.transfers[0].state,
+        domain::TransferState::InProgress { bytes: 99 }
+    );
+    assert_eq!(deleted(&server).await, [""; 0]);
 }

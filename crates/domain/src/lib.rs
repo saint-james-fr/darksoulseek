@@ -50,8 +50,8 @@ pub use peer::{PeerFilters, PeerSignal};
 pub use primary_action::{PrimaryAction, PrimaryKind, primary_action};
 pub use quality::QualityTier;
 pub use release::{
-    Catalog, FailureReason, HuntState, InvariantViolation, Release, Scope, Track, TrackHunt,
-    TrackOutcome, Transfer, TransferState,
+    Catalog, Download, FailureReason, HuntState, InvariantViolation, Release, Scope, Track,
+    TrackHunt, TrackOutcome, Transfer, TransferState,
 };
 pub use retry::{TrackRetry, ladder as retry_ladder};
 pub use rollup::{ReleaseStatus, Rollup, TrackProgress};
