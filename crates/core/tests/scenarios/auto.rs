@@ -459,3 +459,32 @@ fn auto_does_not_redo_a_download_the_retry_ladder_is_waiting_on() {
         "nothing was re-queued"
     );
 }
+
+/// An unplugged drive can leave the folder it was mounted on. Nothing can be filed there, so nothing is downloaded for it.
+#[test]
+fn automation_pauses_while_the_library_drive_is_unplugged() {
+    let mut w = World::new();
+    w.user().save_preferences(stages(false, true)).unwrap();
+    sharing_tender_buttons(&mut w);
+    let id = w.sync(&tender_buttons());
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    assert!(
+        w.live_auto().volumes_readable(),
+        "a library that never held a file is only new"
+    );
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+
+    w.set_library_plugged(false);
+    let facts = w.live_auto();
+    let away = w.auto_pass(&facts);
+    assert_eq!(away.paused, Some(Paused::VolumeOffline));
+    assert_eq!(w.view(id).summary.rollup.active_transfers, 0);
+
+    w.set_library_plugged(true);
+    let facts = w.live_auto();
+    w.auto_pass(&facts);
+    w.run_until_idle();
+    assert_eq!(w.view(id).summary.rollup.filed, 2);
+}

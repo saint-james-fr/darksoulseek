@@ -9,6 +9,7 @@ use dss_core::App;
 use dss_core::auto_hunt::LiveAuto;
 use dss_core::collection::Discogs;
 use dss_core::jobs::{Origin, RunnerConfig};
+use dss_core::library::StdLibraryFs;
 use dss_core::slskd::Slskd;
 use dss_core::transfer::{POLL_INTERVAL, tick as transfer_monitor_tick};
 use tokio::task::JoinSet;
@@ -91,14 +92,14 @@ pub async fn run_auto(app: App, cancel: CancellationToken) {
         tokio::select! {
             () = cancel.cancelled() => return,
             _ = interval.tick() => {
-                let settings = match app.read(dss_core::settings::current_settings).await {
-                    Ok(settings) => settings,
+                let facts = match LiveAuto::read(&app, &StdLibraryFs).await {
+                    Ok(facts) => facts,
                     Err(failure) => {
                         warn!(%failure, "reading settings for the auto stages failed");
                         continue;
                     }
                 };
-                if let Err(failure) = app.auto_pass(&LiveAuto::new(settings)).await {
+                if let Err(failure) = app.auto_pass(&facts).await {
                     warn!(%failure, "an auto pass failed");
                 }
             }

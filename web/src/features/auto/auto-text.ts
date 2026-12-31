@@ -7,7 +7,7 @@ export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as con
 export const pausedText: Record<PausedDto, string> = {
   both_stages_off: "Both stages are off. Turn automation on to let the app start work on its own.",
   disk_full: "Free disk space is below the guard's floor. Downloads wait until there is room.",
-  volume_offline: "A library folder cannot be read. Automation resumes when it is back.",
+  volume_offline: "A folder cannot be read, or the library folder is empty. Automation resumes when its files are back. If you emptied the library yourself, put any file in it.",
 };
 
 /** A time of day from minutes: "01:00". */

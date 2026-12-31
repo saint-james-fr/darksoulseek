@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{History, Input, JobPayload, ReleaseId, Timestamp, TrackOutcome};
-use dss_core::auto_hunt::{AutoFacts, AutoPass};
+use dss_core::auto_hunt::{AutoFacts, AutoPass, LiveAuto};
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::engine::{EnginePlan, EngineState, Host};
 use dss_core::jobs::{Origin, Runner, RunnerConfig};
@@ -738,6 +738,15 @@ impl World {
     /// What asks for a person, as the Needs you page lists it.
     pub fn needs_you(&self) -> Vec<NeedsYouEntry> {
         self.read(needs_you)
+    }
+
+    /// The facts the app itself reads before a pass, against this scenario's library.
+    pub fn live_auto(&self) -> LiveAuto {
+        let mut facts = self
+            .block_on(LiveAuto::read(&self.app, &*self.library))
+            .expect("auto facts");
+        facts.space = shared_library_fs(Arc::clone(&self.library)).1;
+        facts
     }
 
     /// One auto pass with the given facts (disk and volumes), then the queue drains. Each hunt or download it
