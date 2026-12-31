@@ -120,7 +120,7 @@ impl Shelf {
         )
     }
 
-    fn delete_listed(&self, path: &Path, kept: &Path) -> Result<(), LocalFileError> {
+    fn delete_listed(&self, path: &Path, kept: &Path) -> Result<bool, LocalFileError> {
         let candidate = CopyCandidate {
             path: path.to_path_buf(),
             kept: kept.to_path_buf(),

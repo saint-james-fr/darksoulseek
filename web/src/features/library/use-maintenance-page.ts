@@ -6,8 +6,11 @@ import {
   commands,
   confirmAction,
   errorMessage,
+  type AppliedTrackDto,
   type DuplicateCopyDto,
   type HealthDto,
+  type HealthRowDto,
+  type MaintenanceAppliedDto,
   type MaintenanceApplyOptions,
   type MaintenanceDto,
   type MatchDto,
@@ -508,36 +511,23 @@ export const useMaintenancePage = () => {
     scanProgress.value !== null ? maintenanceOpDetail.value : "Tags, folders, and bulk plan",
   );
 
-  const patchPlanRemaining = (tagPlanDone: number, deleted: number, cleared: number) => {
-    const key = ["library-maintenance", scope.value] as const;
-    const current = queryClient.getQueryData<MaintenanceDto>(key);
-    if (current === undefined) {
-      return;
-    }
-    queryClient.setQueryData(key, {
-      ...current,
-      tagChanges: Math.max(0, current.tagChanges - tagPlanDone),
-      deletions: Math.max(0, current.deletions - deleted),
-    });
-    if (cleared > 0) {
-      const broken = brokenRows.value;
-      const limit = Math.min(cleared, broken.length);
-      for (let index = 0; index < limit; index += 1) {
-        const row = broken[index];
-        if (row !== undefined) {
-          completeAuditRow(row);
-        }
-      }
-    }
-    if (tagPlanDone > 0) {
-      let left = tagPlanDone;
-      for (const row of rows.value.filter((r) => maintenanceRowIsTag(r))) {
-        if (left === 0) {
-          break;
-        }
-        completeAuditRow(row);
-        left -= 1;
-      }
+  /** Takes exactly what the apply names off the lists. A file that failed keeps its row, so it can be tried again. */
+  const settleApplied = (did: MaintenanceAppliedDto) => {
+    queryClient.setQueryData<MaintenanceDto>(
+      ["library-maintenance", scope.value],
+      (current) => current && { ...current, tagChanges: did.tagChangesLeft, deletions: did.deletionsLeft },
+    );
+    const names = (tracks: AppliedTrackDto[]) => {
+      const keys = new Set(tracks.map((track) => `${String(track.release)}:${track.position}`));
+      return (row: HealthRowDto) => keys.has(`${String(row.release)}:${row.position}`);
+    };
+    const wasTagged = names(did.tagged);
+    const wasCleared = names(did.cleared);
+    rows.value.filter((row) => maintenanceRowIsTag(row) && wasTagged(row)).forEach(completeAuditRow);
+    brokenRows.value.filter(wasCleared).forEach(completeAuditRow);
+    const gone = new Set(did.deleted);
+    for (const { path } of untracked.value.filter((file) => gone.has(file.path))) {
+      completeUntrackedRow(path);
     }
   };
 
@@ -549,26 +539,13 @@ export const useMaintenancePage = () => {
       markMaintenanceOpRunning("apply");
       return commands.applyLibraryMaintenance(jsonPath, options);
     },
-    onSuccess: (data, { options }) => {
-      const tagged = options.retag ? data.tagged : 0;
-      const deleted = options.deleteCopies ? data.deleted : 0;
-      const cleared = options.clearStaleRefs ? data.cleared : 0;
-      // Retag walks the saved plan. Writes can be 0 when paths are already correct or missing —
-      // those items are still done once the pass finishes (same as clear-stale emptying the lane).
-      const plannedTags = scanResult.value?.tagChanges ?? 0;
-      const tagPlanDone = options.retag && !data.canceled ? plannedTags : tagged;
-      patchPlanRemaining(tagPlanDone, deleted, cleared);
+    onSuccess: (did, { jsonPath }) => {
+      // A scan that ended meanwhile brought its own list.
+      if (scanResult.value?.jsonPath === jsonPath) {
+        settleApplied(did);
+      }
       applySettled.value = true;
-      const bits = [
-        options.retag && tagPlanDone > 0
-          ? tagged > 0
-            ? `retagged ${String(tagged)}`
-            : `finished retag plan (${String(tagPlanDone)}, nothing left to write)`
-          : null,
-        deleted > 0 ? `deleted ${String(deleted)}` : null,
-        cleared > 0 ? `cleared ${String(cleared)} broken references` : null,
-      ].filter((part) => part !== null);
-      reportMaintenanceApply({ ...data, changes: bits }, wayBack());
+      reportMaintenanceApply(did, wayBack());
       window.setTimeout(() => {
         applySettled.value = false;
       }, ROW_SETTLE_MS);

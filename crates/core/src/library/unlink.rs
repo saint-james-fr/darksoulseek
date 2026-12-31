@@ -328,12 +328,15 @@ impl App {
     }
 
     /// Deletes one copy a saved report listed. The report may be days old, so it is only a request: the file must still
-    /// be a copy by today's rules, of a file that is filed and still plays, and no track may be filed on it.
+    /// be a copy by today's rules, of a file that is filed and still plays, and no track may be filed on it. `false`
+    /// when an earlier run or the user already deleted it.
     pub async fn delete_listed_copy(
         &self,
         candidate: &CopyCandidate,
         log: &Path,
-    ) -> Result<(), LocalFileError> {
+    ) -> Result<bool, LocalFileError> {
+        // Asked first: with the drive away every copy looks deleted.
+        self.may_unlink(&candidate.path, &[]).await?;
         let folder = candidate.path.parent().map(path_key);
         let known: Vec<FiledTrack> = self
             .read(filed_tracks)
@@ -342,9 +345,9 @@ impl App {
             .filter(|track| track.path.parent().map(path_key) == folder)
             .collect();
         let path = candidate.path.clone();
-        tokio::task::spawn_blocking(move || {
-            if !path.is_file() {
-                return Err(LocalFileError::NoFile(path.display().to_string()));
+        let there = tokio::task::spawn_blocking(move || {
+            if path.try_exists().is_ok_and(|there| !there) {
+                return Ok::<_, LocalFileError>(false);
             }
             let known: Vec<&FiledTrack> = known.iter().collect();
             let kept = still_a_copy(&path, &known).ok_or_else(|| {
@@ -353,11 +356,16 @@ impl App {
                         .into(),
                 )
             })?;
-            refuse_damaged(&kept.kept)
+            refuse_damaged(&kept.kept)?;
+            Ok(true)
         })
         .await
         .map_err(|error| LocalFileError::Blocking(error.to_string()))??;
-        self.unlink(&candidate.path, &[], log).await?.settle(Ok(()))
+        if there {
+            let unlinked = self.unlink(&candidate.path, &[], log).await?;
+            unlinked.settle(Ok(()))?;
+        }
+        Ok(there)
     }
 }
 

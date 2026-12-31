@@ -732,7 +732,7 @@ async fn library_maintenance(
 async fn apply_library_maintenance(
     State(ctx): State<Ctx>,
     body: axum::body::Bytes,
-) -> Result<Json<dss_api::tools::EnrichReportDto>, ApiError> {
+) -> Result<Json<dss_api::tools::MaintenanceAppliedDto>, ApiError> {
     let body = decode(&body)?;
     let events = ctx.events.clone();
     let out = dss_api::tools::apply_library_maintenance(

@@ -2,6 +2,7 @@ export { commands, events } from "./bindings";
 export type {
   ActiveTransferDto,
   ActiveTransferLineDto,
+  AppliedTrackDto,
   AutoScopeDto,
   BatchResultDto,
   BatchRowDto,
@@ -19,6 +20,7 @@ export type {
   FoldersDto,
   HealthDto,
   HealthRowDto,
+  MaintenanceAppliedDto,
   MaintenanceApplyOptions,
   MaintenanceProgress,
   JobFailureDto,

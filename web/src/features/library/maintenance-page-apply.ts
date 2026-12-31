@@ -1,3 +1,4 @@
+import type { MaintenanceAppliedDto } from "@/shared/ipc";
 import { notify } from "@/shared/notify";
 
 import { maintenanceFilesLabel } from "./maintenance-page-batch";
@@ -41,9 +42,14 @@ export const MAINTENANCE_APPLY_TOAST = "maintenance-apply";
 
 /** Says how a bulk apply ended: what it changed, and the first of what it could not. */
 export const reportMaintenanceApply = (
-  { changes, failed, canceled }: { changes: string[]; failed: string[]; canceled: boolean },
+  { tagged, deleted, cleared, failed, canceled }: MaintenanceAppliedDto,
   action: { label: string; run: () => void } | undefined,
 ) => {
+  const changes = [
+    tagged.length > 0 ? `retagged ${String(tagged.length)}` : null,
+    deleted.length > 0 ? `deleted ${String(deleted.length)}` : null,
+    cleared.length > 0 ? `cleared ${String(cleared.length)} broken references` : null,
+  ].filter((part) => part !== null);
   const list = changes.join(", ");
   const changed = list === "" ? "Nothing was changed." : `${list.charAt(0).toUpperCase()}${list.slice(1)}.`;
   const [first, ...others] = failed;

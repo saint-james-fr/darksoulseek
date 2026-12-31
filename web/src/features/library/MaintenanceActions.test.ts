@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { answerQuestions } from "@/app/testing-confirm";
 import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
-import type { MaintenanceApplyOptions } from "@/shared/ipc";
+import type { MaintenanceAppliedDto, MaintenanceApplyOptions } from "@/shared/ipc";
 
 import { health, maintenance, openLane, scanned } from "./maintenance-page-fixtures";
 
@@ -16,15 +16,12 @@ afterEach(() => {
 
 type Applied = { jsonPath: string; options: MaintenanceApplyOptions };
 
-const applied = (overrides: object = {}) => ({
-  releases: 1,
-  tagChanges: 1,
-  deletions: 2,
-  reportPath: "",
-  jsonPath: "",
-  tagged: 1,
-  deleted: 2,
-  cleared: 1,
+const applied = (overrides: Partial<MaintenanceAppliedDto> = {}): MaintenanceAppliedDto => ({
+  tagged: [{ release: 1, position: "A2" }],
+  deleted: ["/lib/Album/one.mp3", "/lib/Album/two.mp3"],
+  cleared: [{ release: 1, position: "B1" }],
+  tagChangesLeft: 0,
+  deletionsLeft: 0,
   canceled: false,
   failed: [],
   ...overrides,
@@ -175,7 +172,7 @@ it("applies the bulk plan of the scan on screen, with only the boxes left on", a
 
 it("never deletes copies from the bulk plan when that box is off", async () => {
   const applyLibraryMaintenance = vi.fn<(sent: Applied) => ReturnType<typeof applied>>(() =>
-    applied({ tagged: 0, deleted: 0 }),
+    applied({ tagged: [], deleted: [], tagChangesLeft: 1, deletionsLeft: 2 }),
   );
   await scanned({ libraryMaintenance: () => fullPlan(), applyLibraryMaintenance });
   await openPlan();
@@ -234,7 +231,7 @@ it("sends what the question named, however the page changes behind the dialog", 
 it("takes what a bulk apply did out of the plan and out of its lane", async () => {
   await scanned({
     libraryMaintenance: () => fullPlan(),
-    applyLibraryMaintenance: () => applied({ cleared: 0 }),
+    applyLibraryMaintenance: () => applied({ cleared: [] }),
   });
   await openPlan();
   expect(await screen.findByText("Retag 1 file to match the catalog.")).toBeTruthy();
@@ -247,6 +244,57 @@ it("takes what a bulk apply did out of the plan and out of its lane", async () =
   await waitFor(() => {
     expect(screen.queryByText(/Tag: Another Title/)).toBeNull();
   });
+});
+
+it("keeps the rows of a bulk apply that failed, and takes away only the ones it names", async () => {
+  const at = (row: object, position: string) => ({
+    ...row,
+    album: `Album ${position}`,
+    position,
+    path: `/lib/${position}.flac`,
+  });
+  const [, tag] = health().rows;
+  const rows = [
+    ...["A1", "A2"].map((position) => at(tag ?? {}, position)),
+    ...["B1", "B2", "B3"].map((position) => at(broken, position)),
+  ] as ReturnType<typeof health>["rows"];
+  await scanned({
+    libraryMaintenance: () => ({
+      ...fullPlan(),
+      tagChanges: 2,
+      deletions: 1,
+      health: { ...health(), summary: { ...health().summary, missingFile: 3 }, rows },
+    }),
+    applyLibraryMaintenance: () =>
+      applied({
+        tagged: [{ release: 1, position: "A2" }],
+        deleted: ["/lib/Album/extra.flac"],
+        cleared: ["B2", "B3"].map((position) => ({ release: 1, position })),
+        tagChangesLeft: 1,
+        failed: ["tag /lib/A1.flac: permission denied", "clear stale B1: the file is there"],
+      }),
+  });
+  await openPlan();
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Clear broken references" }));
+  await userEvent.click(screen.getByRole("button", { name: "Apply selected" }));
+
+  // The file that failed can be tried again from the plan.
+  expect(await screen.findByText("Retag 1 file to match the catalog.")).toBeTruthy();
+  const left = (...positions: string[]) =>
+    positions.filter((position) =>
+      screen.queryByRole("checkbox", { name: `Select Artist — Album ${position}` }),
+    );
+  await openLane(/Names & tags/);
+  await waitFor(() => {
+    expect(left("A1", "A2")).toEqual(["A1"]);
+  });
+  await openLane(/Broken files/);
+  await waitFor(() => {
+    expect(left("B1", "B2", "B3")).toEqual(["B1"]);
+  });
+  // The deleted copy was a loose file of the album too.
+  await openLane(/Untracked/);
+  expect(await screen.findByText("No loose files")).toBeTruthy();
 });
 
 it("starts over with a new scan: the fixed rows and the boxes of the last one are forgotten", async () => {

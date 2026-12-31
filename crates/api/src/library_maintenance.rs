@@ -16,8 +16,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::tools::{
-    EnrichReportDto, HealthDto, ReleaseThumbDto, delete_log_path, local_error, rename_log_path,
-    scan_dtos,
+    HealthDto, ReleaseThumbDto, delete_log_path, local_error, rename_log_path, scan_dtos,
 };
 use crate::{Api, CommandError};
 
@@ -277,8 +276,32 @@ pub struct MaintenanceProgress {
     pub status: String,
 }
 
-/// Legacy name kept for IPC call sites mid-refactor.
-pub type MaintenanceApplyProgress = MaintenanceProgress;
+/// A track of the report, by its place in the catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedTrackDto {
+    pub release: u32,
+    pub position: String,
+}
+
+/// What a bulk apply did, by name: the page takes exactly these rows off its lists, and a file that failed stays.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceAppliedDto {
+    /// The tracks whose file was written.
+    pub tagged: Vec<AppliedTrackDto>,
+    /// The copies deleted, by path.
+    pub deleted: Vec<String>,
+    /// The tracks that no longer point at a missing or broken file.
+    pub cleared: Vec<AppliedTrackDto>,
+    /// Files the plan still wants to tag: refused, or not reached. Every one of them when tagging was not asked for.
+    pub tag_changes_left: u32,
+    /// Copies the plan still wants to delete, counted the same way.
+    pub deletions_left: u32,
+    /// The user stopped the pass before its end.
+    pub canceled: bool,
+    pub failed: Vec<String>,
+}
 
 const fn default_apply_enabled() -> bool {
     true
@@ -303,8 +326,8 @@ pub async fn apply_library_maintenance<D, S, C>(
     app: &Api<D, S, C>,
     json_path: String,
     options: MaintenanceApplyOptions,
-    progress: impl Fn(MaintenanceApplyProgress) + Send + Sync + 'static,
-) -> Result<EnrichReportDto, CommandError> {
+    progress: impl Fn(MaintenanceProgress) + Send + Sync + 'static,
+) -> Result<MaintenanceAppliedDto, CommandError> {
     let json_path = crate::report::resolve_maintenance_json_path(app, &json_path).await?;
     let tracks = app.read(filed_tracks).await?;
     let SavedReport { health, plan, .. } = SavedReport::read(&json_path).await?;
@@ -332,7 +355,8 @@ pub async fn apply_library_maintenance<D, S, C>(
     } else {
         Vec::new()
     };
-    let tag_n = count(to_retag.len());
+    let planned_tags = to_retag.len();
+    let tag_n = count(planned_tags);
     let del_n = count(candidates.len());
     let clear_n = count(stale_rows.len());
     let total = tag_n.saturating_add(del_n).saturating_add(clear_n);
@@ -376,26 +400,34 @@ pub async fn apply_library_maintenance<D, S, C>(
             message: error.to_string(),
         })?;
     let mut failures = retagged.failed;
+    let tag_changes_left = if options.retag {
+        planned_tags - retagged.tagged.len() - retagged.unchanged as usize
+    } else {
+        plan.tag_changes()
+    };
 
     let log = delete_log_path(&app.paths);
-    let mut deleted = 0_u32;
+    let mut deleted = Vec::new();
+    let mut deletions_left = plan.deletions();
     for (index, candidate) in candidates.iter().enumerate() {
         if stopped() {
             break;
         }
-        match app.delete_listed_copy(candidate, &log).await {
-            Ok(()) => deleted += 1,
-            Err(error) => {
-                // A partial failure still removed the file: only its log row is missing.
-                if matches!(error, LocalFileError::Partial { .. }) {
-                    deleted += 1;
-                }
-                failures.push(format!("delete {}: {error}", candidate.path.display()));
-            }
+        let outcome = app.delete_listed_copy(candidate, &log).await;
+        // A partial failure still removed the file: only its log row is missing.
+        let removed = matches!(outcome, Ok(true) | Err(LocalFileError::Partial { .. }));
+        if removed {
+            deleted.push(candidate.path.to_string_lossy().into_owned());
+        }
+        if removed || outcome.is_ok() {
+            deletions_left -= 1;
+        }
+        if let Err(error) = outcome {
+            failures.push(format!("delete {}: {error}", candidate.path.display()));
         }
         emit("delete", tag_n.saturating_add(count(index + 1)), "running");
     }
-    let mut cleared = 0u32;
+    let mut cleared = Vec::new();
     if !stale_rows.is_empty() && !stopped() {
         let clear_base = tag_n.saturating_add(del_n);
         for (index, (release, position)) in stale_rows.into_iter().enumerate() {
@@ -409,7 +441,7 @@ pub async fn apply_library_maintenance<D, S, C>(
                 )
                 .await
             {
-                Ok(()) => cleared += 1,
+                Ok(()) => cleared.push(AppliedTrackDto { release, position }),
                 Err(error) => failures.push(format!("clear stale {position}: {error}")),
             }
             emit(
@@ -425,17 +457,21 @@ pub async fn apply_library_maintenance<D, S, C>(
         total,
         if was_canceled { "canceled" } else { "done" },
     );
-    Ok(EnrichReportDto {
-        releases: count(plan.releases.len()),
-        tag_changes: count(plan.tag_changes()),
-        deletions: count(plan.deletions()),
-        report_path: String::new(),
-        json_path: json_path.to_string_lossy().into_owned(),
-        tagged: retagged.tagged,
+    Ok(MaintenanceAppliedDto {
+        tagged: retagged
+            .tagged
+            .into_iter()
+            .map(|(release, position)| AppliedTrackDto {
+                release: u32::try_from(release.0).unwrap_or(u32::MAX),
+                position,
+            })
+            .collect(),
         deleted,
+        cleared,
+        tag_changes_left: count(tag_changes_left),
+        deletions_left: count(deletions_left),
         canceled: was_canceled,
         failed: failures,
-        cleared,
     })
 }
 

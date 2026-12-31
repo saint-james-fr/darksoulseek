@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use domain::ReleaseId;
 use rusqlite::Connection;
 
 use super::{FiledTrack, catalog_of};
@@ -12,7 +13,8 @@ use crate::store::StoreError;
 /// What a retag pass did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Retagged {
-    pub tagged: u32,
+    /// The tracks whose file was written.
+    pub tagged: Vec<(ReleaseId, String)>,
     /// Files that already said exactly what the patch wants, so nothing was written.
     pub unchanged: u32,
     /// The user stopped the pass before it finished.
@@ -54,10 +56,11 @@ pub fn retag(
         canceled: canceled.load(Ordering::Relaxed),
         ..Retagged::default()
     };
-    for outcome in outcomes.into_iter().flatten() {
+    for (track, outcome) in tracks.iter().zip(outcomes) {
+        let Some(outcome) = outcome else { continue };
         match outcome {
             Outcome::Wrote(path, size) => {
-                result.tagged = result.tagged.saturating_add(1);
+                result.tagged.push((track.release, track.position.clone()));
                 result.files.extend(size.map(|size| (path, size)));
             }
             Outcome::Unchanged(path, size) => {

@@ -19,7 +19,8 @@ use dss_api::library_maintenance::{
     load_library_maintenance,
 };
 use dss_api::tools::{
-    BatchRowDto, EnrichReportDto, read_library_path_log, rename_track, rename_tracks,
+    AppliedTrackDto, BatchRowDto, MaintenanceAppliedDto, read_library_path_log, rename_track,
+    rename_tracks,
 };
 use dss_api::{Api, CommandError, Ports};
 use dss_core::engine::PortCheck;
@@ -65,6 +66,15 @@ fn song(path: &Path) {
         .status()
         .expect("ffmpeg runs");
     assert!(status.success(), "generated {}", path.display());
+}
+
+/// How many files were tagged, deleted and cleared.
+fn counts(applied: &MaintenanceAppliedDto) -> (usize, usize, usize) {
+    (
+        applied.tagged.len(),
+        applied.deleted.len(),
+        applied.cleared.len(),
+    )
 }
 
 impl Library {
@@ -132,7 +142,7 @@ impl Library {
         (scan.json_path, scan.deletions)
     }
 
-    fn apply(&self, report: String) -> EnrichReportDto {
+    fn apply(&self, report: String) -> MaintenanceAppliedDto {
         self.try_apply(report, EVERYTHING).expect("the pass runs")
     }
 
@@ -140,7 +150,7 @@ impl Library {
         &self,
         report: String,
         options: MaintenanceApplyOptions,
-    ) -> Result<EnrichReportDto, CommandError> {
+    ) -> Result<MaintenanceAppliedDto, CommandError> {
         self.world.block_on(apply_library_maintenance(
             &self.api,
             report,
@@ -171,17 +181,14 @@ fn a_pass_tags_the_files_and_deletes_the_worse_copy() {
 
     let applied = library.apply(report);
 
-    assert_eq!(
-        (applied.tagged, applied.deleted, applied.cleared),
-        (1, 1, 0)
-    );
+    assert_eq!(counts(&applied), (1, 1, 0));
     assert_eq!(applied.failed, Vec::<String>::new());
     assert!(kept.exists() && !copy.exists());
     assert_eq!(library.filed_at("A1"), Some(kept));
     // The files the pass wrote are not read again by the next scan.
     let (report, deletions) = library.scan();
     assert_eq!(deletions, 0);
-    assert_eq!(library.apply(report).tagged, 0);
+    assert_eq!(library.apply(report).tagged, []);
 }
 
 #[test]
@@ -201,7 +208,7 @@ fn an_old_report_never_deletes_the_last_copy() {
 
     let applied = library.apply(again.json_path);
 
-    assert_eq!(applied.deleted, 0);
+    assert_eq!(applied.deleted, Vec::<String>::new());
     assert_eq!(applied.failed.len(), 1, "{:?}", applied.failed);
     assert!(!kept.exists() && copy.exists());
 }
@@ -225,7 +232,7 @@ fn an_old_report_never_deletes_a_file_filed_since() {
 
     let applied = library.apply(report);
 
-    assert_eq!(applied.deleted, 0);
+    assert_eq!(applied.deleted, Vec::<String>::new());
     assert!(copy.exists());
     assert_eq!(library.filed_at("A1"), Some(copy));
 }
@@ -243,7 +250,7 @@ fn a_report_made_while_files_were_away_clears_nothing_once_they_are_back() {
 
     let applied = library.apply(report);
 
-    assert_eq!((applied.cleared, applied.failed.len()), (0, 2));
+    assert_eq!((applied.cleared.len(), applied.failed.len()), (0, 2));
     assert_eq!(library.filed_at("A1"), Some(first));
     assert_eq!(library.filed_at("A2"), Some(second));
 }
@@ -364,7 +371,7 @@ fn each_part_of_a_pass_runs_only_when_it_is_asked_for() {
             .try_apply(report.clone(), options)
             .expect("the pass runs");
         assert_eq!(applied.failed, Vec::<String>::new());
-        (applied.tagged, applied.deleted, applied.cleared)
+        counts(&applied)
     };
 
     assert_eq!(did(NOTHING), (0, 0, 0));
@@ -401,7 +408,7 @@ fn a_pass_tags_only_the_files_its_report_lists() {
     let since = library.filed("A2", "Microscopic.flac");
     let before = fs::read(&since).expect("the file");
 
-    assert_eq!(library.apply(report).tagged, 1);
+    assert_eq!(library.apply(report).tagged.len(), 1);
     assert_eq!(fs::read(&since).expect("the file"), before);
 }
 
@@ -448,5 +455,80 @@ fn only_a_report_in_the_data_folder_is_run() {
         let refused = library.try_apply(path.to_string_lossy().into_owned(), EVERYTHING);
         assert!(matches!(refused, Err(CommandError::Invalid { .. })));
     }
-    assert_eq!(library.apply(report).tagged, 1, "the real one still runs");
+    assert_eq!(
+        library.apply(report).tagged.len(),
+        1,
+        "the real one still runs"
+    );
+}
+
+#[test]
+fn a_pass_names_what_it_settled_and_leaves_what_failed_in_the_plan() {
+    let tracks = [("A1", "Paper Girl"), ("A2", "Microscopic"), ("A3", "Echo")];
+    let mut library = Library::new(&tracks);
+    library.filed("A1", "Paper Girl.flac");
+    let broken = library.filed("A2", "Microscopic.flac");
+    let (report, _) = library.scan();
+    fs::write(&broken, b"no longer audio").expect("the file is damaged");
+
+    let applied = library.apply(report.clone());
+
+    let at = |position: &str| AppliedTrackDto {
+        release: u32::try_from(library.release.0).expect("a small id"),
+        position: position.into(),
+    };
+    assert_eq!(applied.tagged, [at("A1")]);
+    assert_eq!((applied.tag_changes_left, applied.failed.len()), (1, 1));
+    // Run again, the file already done is not work left.
+    let again = library.apply(report.clone());
+    assert_eq!((again.tagged, again.tag_changes_left), (vec![], 1));
+    let untouched = library.try_apply(report, NOTHING).expect("the pass runs");
+    assert_eq!(untouched.tag_changes_left, 2);
+}
+
+#[test]
+fn a_pass_names_the_references_it_cleared_when_another_was_refused() {
+    let tracks = [("A1", "Paper Girl"), ("A2", "Microscopic"), ("A3", "Echo")];
+    let mut library = Library::new(&tracks);
+    let files = [
+        library.filed("A1", "Paper Girl.flac"),
+        library.filed("A2", "Microscopic.flac"),
+        library.filed("A3", "Echo.flac"),
+    ];
+    song(&library.album.join("Something else.flac"));
+    for file in &files {
+        fs::remove_file(file).expect("deleted by hand");
+    }
+    let (report, _) = library.scan();
+    song(&files[0]);
+
+    let applied = library.apply(report);
+
+    let cleared: Vec<_> = applied.cleared.iter().map(|row| &row.position).collect();
+    assert_eq!(cleared, ["A2", "A3"]);
+    assert_eq!(applied.failed.len(), 1);
+}
+
+#[test]
+fn a_copy_deleted_since_the_scan_is_not_work_left() {
+    let mut library = Library::new(&[("A1", "Paper Girl")]);
+    library.filed("A1", "Paper Girl.flac");
+    let copies = ["01 Paper Girl.mp3", "Paper Girl (1).mp3"].map(|name| library.album.join(name));
+    for copy in &copies {
+        song(copy);
+    }
+    let (report, deletions) = library.scan();
+    assert_eq!(deletions, 2);
+    fs::remove_file(&copies[0]).expect("deleted by hand");
+
+    let applied = library.apply(report.clone());
+    assert_eq!(applied.failed, Vec::<String>::new());
+    assert_eq!(applied.deleted, [copies[1].to_string_lossy()]);
+    assert_eq!(applied.deletions_left, 0);
+
+    // With the drive away every copy looks deleted, and none of them is done.
+    let root = library.world.library_root();
+    fs::rename(&root, root.with_file_name("away")).expect("unmounted");
+    let refused = library.apply(report);
+    assert_eq!((refused.deletions_left, refused.deleted.len()), (2, 0));
 }

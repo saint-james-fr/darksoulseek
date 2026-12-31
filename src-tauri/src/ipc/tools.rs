@@ -2,7 +2,7 @@
 
 use dss_api::tools::MaintenanceApplyOptions;
 use dss_api::tools::{
-    BatchResultDto, BatchRowDto, EnrichReportDto, MaintenanceDto,
+    BatchResultDto, BatchRowDto, MaintenanceAppliedDto, MaintenanceDto,
     MaintenanceProgress as ProgressPayload, TracklistCheckDto,
 };
 use serde::Serialize;
@@ -71,7 +71,7 @@ pub(super) async fn apply_library_maintenance(
     handle: AppHandle,
     json_path: String,
     options: MaintenanceApplyOptions,
-) -> Result<EnrichReportDto, CommandError> {
+) -> Result<MaintenanceAppliedDto, CommandError> {
     dss_api::tools::apply_library_maintenance(&api, json_path, options, move |progress| {
         let event = MaintenanceProgress::from(progress);
         if let Err(failure) = event.emit(&handle) {

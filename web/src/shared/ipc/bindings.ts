@@ -166,7 +166,7 @@ export const commands = {
 	/**  Hydrates a maintenance session from a saved report (newest on disk when the path is omitted). */
 	loadLibraryMaintenance: (jsonPath: string | null, options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceDto>("load_library_maintenance", { jsonPath }, options),
 	/**  Applies the bulk plan from a maintenance report JSON (no second scan). */
-	applyLibraryMaintenance: (jsonPath: string, options: MaintenanceApplyOptions, _options?: InvokeOptions) => __TAURI_INVOKE<EnrichReportDto>("apply_library_maintenance", { jsonPath, options }, _options),
+	applyLibraryMaintenance: (jsonPath: string, options: MaintenanceApplyOptions, _options?: InvokeOptions) => __TAURI_INVOKE<MaintenanceAppliedDto>("apply_library_maintenance", { jsonPath, options }, _options),
 	/**  Compares the store's tracklist with the linked Discogs pressing. */
 	checkTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<TracklistCheckDto>("check_tracklist", { release }, options),
 	/**  Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title. */
@@ -340,6 +340,12 @@ export type AppInfoDto = {
 	 *  the user launched themselves, which is the badge's signal not to show at all.
 	 */
 	dev: DevInfoDto | null,
+};
+
+/**  A track of the report, by its place in the catalog. */
+export type AppliedTrackDto = {
+	release: number,
+	position: string,
 };
 
 export type ArtworkSourceDto = "embedded" | "cover_jpg";
@@ -538,25 +544,6 @@ export type EngineStatusDto = {
 	detail: string,
 	/**  The Soulseek port peers connect to, which the user forwards on their router. */
 	listenPort: number,
-};
-
-/**  What a dry run or an apply did, so the page can say it without opening the report. */
-export type EnrichReportDto = {
-	/**  Releases with something to report. */
-	releases: number,
-	tagChanges: number,
-	deletions: number,
-	/**  Where the markdown report landed; the page lists it with the JSON beside it. */
-	reportPath: string,
-	/**  The same run as JSON, for a script or a model. */
-	jsonPath: string,
-	/**  Set once a real pass ran. */
-	tagged: number,
-	deleted: number,
-	cleared: number,
-	/**  The user stopped the pass before it read the library; nothing was written and no report exists. */
-	canceled: boolean,
-	failed: string[],
 };
 
 export type EnrichmentDto = {
@@ -841,6 +828,23 @@ export type LookupProgress = {
 	/**  How many peers have answered so far: the one live number slskd 0.26 exposes while it searches. */
 	peers: number,
 	files: number,
+};
+
+/**  What a bulk apply did, by name: the page takes exactly these rows off its lists, and a file that failed stays. */
+export type MaintenanceAppliedDto = {
+	/**  The tracks whose file was written. */
+	tagged: AppliedTrackDto[],
+	/**  The copies deleted, by path. */
+	deleted: string[],
+	/**  The tracks that no longer point at a missing or broken file. */
+	cleared: AppliedTrackDto[],
+	/**  Files the plan still wants to tag: refused, or not reached. Every one of them when tagging was not asked for. */
+	tagChangesLeft: number,
+	/**  Copies the plan still wants to delete, counted the same way. */
+	deletionsLeft: number,
+	/**  The user stopped the pass before its end. */
+	canceled: boolean,
+	failed: string[],
 };
 
 /**  Which bulk actions from a saved report may run. */
@@ -1376,7 +1380,7 @@ export type MockCommandHandlers = {
     readLibraryPathLog: (args: { kind: string }) => string | Promise<string>,
     libraryMaintenance: (args: { release: number | null }) => MaintenanceDto | Promise<MaintenanceDto>,
     loadLibraryMaintenance: (args: { jsonPath: string | null }) => MaintenanceDto | Promise<MaintenanceDto>,
-    applyLibraryMaintenance: (args: { jsonPath: string; options: MaintenanceApplyOptions }) => EnrichReportDto | Promise<EnrichReportDto>,
+    applyLibraryMaintenance: (args: { jsonPath: string; options: MaintenanceApplyOptions }) => MaintenanceAppliedDto | Promise<MaintenanceAppliedDto>,
     checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
     renameTrack: (args: { release: number; position: string }) => string | Promise<string>,

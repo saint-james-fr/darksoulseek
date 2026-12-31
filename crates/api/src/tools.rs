@@ -22,8 +22,8 @@ use crate::{Api, CommandError};
 use domain::DiscogsId;
 
 pub use crate::library_maintenance::{
-    MaintenanceApplyOptions, MaintenanceApplyProgress, MaintenanceDto, MaintenanceProgress,
-    apply_library_maintenance, library_maintenance, load_library_maintenance,
+    AppliedTrackDto, MaintenanceAppliedDto, MaintenanceApplyOptions, MaintenanceDto,
+    MaintenanceProgress, apply_library_maintenance, library_maintenance, load_library_maintenance,
 };
 
 /// One filed copy inside a duplicate group.
@@ -671,35 +671,13 @@ pub struct TracklistCheckDto {
     pub only_on_discogs: Vec<String>,
 }
 
-/// What a dry run or an apply did, so the page can say it without opening the report.
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct EnrichReportDto {
-    /// Releases with something to report.
-    pub releases: u32,
-    pub tag_changes: u32,
-    pub deletions: u32,
-    /// Where the markdown report landed; the page lists it with the JSON beside it.
-    pub report_path: String,
-    /// The same run as JSON, for a script or a model.
-    pub json_path: String,
-    /// Set once a real pass ran.
-    pub tagged: u32,
-    pub deleted: u32,
-    pub cleared: u32,
-    /// The user stopped the pass before it read the library; nothing was written and no report exists.
-    pub canceled: bool,
-    pub failed: Vec<String>,
-}
-
-/// Where the dry-run report lives: beside the app's other output, not in the music tree and not in the repo.
-/// Where deletions are logged: beside the rename log, append-only.
 /// Where the append-only rename log lives: beside the cleanup report, and the only record an external app (Rekordbox,
 /// a playlist) can follow to find a file that moved.
 pub(crate) fn rename_log_path(paths: &Paths) -> PathBuf {
     paths.data_dir().join(dss_core::library::path_log::RENAMES)
 }
 
+/// Where deletions are logged: beside the rename log, append-only.
 pub(crate) fn delete_log_path(paths: &Paths) -> PathBuf {
     paths.data_dir().join(dss_core::library::path_log::DELETES)
 }
