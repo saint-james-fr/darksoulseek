@@ -159,6 +159,12 @@ macro_rules! commands {
             call tools::rename_tracks(rows: Vec<$crate::tools::BatchRowDto>) -> $crate::tools::BatchResultDto;
             /// Clears a filed track whose library path is gone or unusable.
             call tools::clear_stale_filed(release: u32, position: String) -> ();
+            /// Gives a file that several tracks use to `kept`: the `others` become missing again, and the file gets the tags of
+            /// `kept`.
+            call tools::keep_shared_file(
+                kept: $crate::tools::AppliedTrackDto,
+                others: Vec<$crate::tools::AppliedTrackDto>,
+            ) -> ();
             /// Maps an orphan folder to a Discogs release and files its audio.
             call tools::adopt_orphan_folder(
                 folder: String,

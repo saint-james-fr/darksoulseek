@@ -540,6 +540,68 @@ mod tests {
     }
 
     #[test]
+    fn two_copies_on_their_way_to_one_name_do_not_write_into_each_other() {
+        let (dir, from, to) = temp_move();
+        let other = dir.path().join("other.flac");
+        std::fs::write(&other, b"another song").expect("the other");
+
+        // The other copy starts and ends while this one is half done.
+        let outcome = move_across_devices(&from, &to, |from, partial| {
+            std::fs::write(partial, b"whole")?;
+            move_across_devices(&other, &to, |other, partial| std::fs::copy(other, partial))?;
+            std::fs::copy(from, partial)
+        });
+
+        let refused = outcome.expect_err("the name is taken");
+        assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&to).expect("read"), b"another song");
+        assert_eq!(std::fs::read(&from).expect("read"), b"whole audio bytes");
+        assert_eq!(names_beside(&to), ["Paper Girl.flac"]);
+    }
+
+    #[test]
+    fn a_new_case_of_the_name_keeps_a_song_that_has_another_name_elsewhere() {
+        for outright in [true, false] {
+            let (_dir, elsewhere, to) = temp_move();
+            let from = to.with_file_name("paper girl.flac");
+            std::fs::hard_link(&elsewhere, &from).expect("a second name");
+
+            if outright {
+                StdLibraryFs.rename(&from, &to).expect("renamed");
+            } else if add_name(&from, &to).expect("renamed") {
+                drop_name(&from, &to).expect("one of three names");
+            }
+
+            assert_eq!(names_beside(&to), ["Paper Girl.flac"]);
+            assert_eq!(std::fs::read(&to).expect("read"), b"whole audio bytes");
+            assert!(elsewhere.is_file());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_move_that_fails_gives_its_reserved_name_back() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let (dir, song, to) = temp_move();
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).expect("a folder");
+        // A link is never hard linked: its new name is reserved first.
+        let link = locked.join("link.flac");
+        std::os::unix::fs::symlink(&song, &link).expect("the link");
+        let allow = |mode| {
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).expect("mode");
+        };
+
+        allow(0o555);
+        let refused = StdLibraryFs.rename(&link, &to);
+        allow(0o755);
+
+        refused.expect_err("nothing may leave the folder");
+        assert!(names_beside(&to).is_empty(), "no empty file is left");
+        assert!(link.is_file());
+    }
+
+    #[test]
     fn a_read_only_file_is_still_synced() {
         let (_dir, from, _to) = temp_move();
         let mut permissions = std::fs::metadata(&from).expect("metadata").permissions();

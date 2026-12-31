@@ -43,7 +43,7 @@ impl FileLocks {
     }
 
     /// Holds the album folder at `folder`, by its name alone: however its path is spelled, it is the same lock.
-    pub(crate) async fn hold_folder(&self, folder: &Path) -> OwnedMutexGuard<()> {
+    pub async fn hold_folder(&self, folder: &Path) -> OwnedMutexGuard<()> {
         let mut hasher = DefaultHasher::new();
         file_fold_key(folder).hash(&mut hasher);
         let stripe = usize::try_from(hasher.finish() % STRIPES as u64).unwrap_or_default();
