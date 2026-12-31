@@ -1009,7 +1009,6 @@ async fn a_cancel_during_the_enqueue_stops_the_download_it_started() {
         dss_core::transfer::run_request_transfer(
             &app,
             &slskd,
-            &dss_core::volumes::AlwaysReadable,
             &dss_core::library::UnknownVolumeSpace,
             &job,
             &payload,

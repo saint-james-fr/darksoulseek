@@ -13,7 +13,7 @@ use crate::release::HandleError;
 use crate::release::store::{claimed_library_folders, load_release, next_file_id};
 use crate::settings::read_settings;
 use crate::store::StoreError;
-use crate::volumes::{VolumeOffline, Volumes, folders_listable};
+use crate::volumes::{VolumeOffline, folders_listable};
 
 const VOLUME_RETRY: Duration = Duration::from_secs(30);
 
@@ -27,14 +27,13 @@ struct NoFolders;
 
 pub async fn run_file_track(
     app: &App,
-    volumes: &dyn Volumes,
     volume_space: &dyn VolumeSpace,
     library: &dyn LibraryFs,
     tagger: &dyn TagWriter,
     job: &ClaimedJob,
     payload: &JobPayload,
 ) -> Result<(), JobError> {
-    let filed = file(app, volumes, volume_space, library, tagger, job, payload).await;
+    let filed = file(app, volume_space, library, tagger, job, payload).await;
     // Nothing files this download any more: the release has to say so, or it waits for a file nobody is writing.
     if let Err(error) = &filed
         && job.is_ended_by(error)
@@ -79,7 +78,6 @@ async fn give_up(
 
 async fn file(
     app: &App,
-    volumes: &dyn Volumes,
     volume_space: &dyn VolumeSpace,
     library: &dyn LibraryFs,
     tagger: &dyn TagWriter,
@@ -114,7 +112,7 @@ async fn file(
     let release_row = release_row.ok_or_else(|| JobError::permanent(UnknownRelease(release_id)))?;
     let folders = folders.ok_or_else(|| JobError::permanent(NoFolders))?;
 
-    if !volumes.readable() || !folders_listable(&folders) {
+    if !folders_listable(&folders) {
         return Err(JobError::retry_refunding(VOLUME_RETRY, VolumeOffline));
     }
 

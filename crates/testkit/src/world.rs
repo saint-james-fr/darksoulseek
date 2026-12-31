@@ -19,7 +19,6 @@ use dss_core::secrets::{SecretKey, SecretStore};
 use dss_core::settings::{Folders, SettingsError, SettingsView};
 use dss_core::store::{StoreError, Writer, open_in_memory};
 use dss_core::transfer::tick as transfer_monitor_tick;
-use dss_core::volumes::{FakeVolumes, SharedVolumes};
 
 mod manual;
 use dss_core::{App, Executor, Notice};
@@ -53,7 +52,6 @@ pub struct World {
     pub(crate) clock: Arc<ManualClock>,
     pub(crate) discogs: Arc<FakeDiscogs>,
     pub(crate) slskd: Arc<FakeSlskd>,
-    pub(crate) volumes: Arc<FakeVolumes>,
     pub(crate) library: Arc<FakeLibraryFs>,
     pub(crate) tagger: Arc<FakeTagger>,
     pub(crate) secrets: Arc<MemorySecrets>,
@@ -95,7 +93,7 @@ impl World {
             .user()
             .connect_discogs(DISCOGS_TOKEN)
             .expect("connect Discogs");
-        let folders = world.listable_folders();
+        let folders = world.folders();
         world.user().save_folders(folders).expect("save folders");
         world.forget_setup_notices();
         world
@@ -114,20 +112,11 @@ impl World {
 
     /// Real directories on disk so volume reachability and transfer jobs match production.
     pub fn folders(&self) -> Folders {
-        self.listable_folders()
-    }
-
-    fn listable_folders(&self) -> Folders {
-        let downloads = self.folder_roots.path().join("downloads");
-        let incomplete = self.folder_roots.path().join("incomplete");
-        let library = self.folder_roots.path().join("library");
-        std::fs::create_dir_all(&downloads).expect("downloads folder");
-        std::fs::create_dir_all(&incomplete).expect("incomplete folder");
-        std::fs::create_dir_all(&library).expect("library folder");
+        let root = self.folder_roots.path();
         Folders {
-            downloads,
-            incomplete,
-            library,
+            downloads: root.join("downloads"),
+            incomplete: root.join("incomplete"),
+            library: root.join("library"),
             shared: None,
         }
     }
@@ -152,16 +141,13 @@ impl World {
         app.set_engine_state(EngineState::Ready);
         let discogs = Arc::new(FakeDiscogs::default());
         let slskd = Arc::new(FakeSlskd::default());
-        let volumes = Arc::new(FakeVolumes::new());
         let library = Arc::new(FakeLibraryFs::new());
         let tagger = Arc::new(FakeTagger::new());
-        let executor_volumes: SharedVolumes = Arc::clone(&volumes) as SharedVolumes;
         let (executor_library, executor_space) = shared_library_fs(Arc::clone(&library));
         let (executor, ran) = Recorded::new(Executor::with_jobs_ports(
             app.clone(),
             Arc::clone(&discogs),
             Arc::clone(&slskd),
-            executor_volumes,
             executor_library,
             executor_space,
             shared_tagger(Arc::clone(&tagger)),
@@ -169,6 +155,9 @@ impl World {
         let runner = app.runner(Arc::new(executor), RunnerConfig::default());
         let notices = app.subscribe();
         let folder_roots = TempDir::new().expect("scenario folder roots");
+        for folder in ["downloads", "incomplete", "library"] {
+            std::fs::create_dir(folder_roots.path().join(folder)).expect("scenario folder");
+        }
         slskd.write_downloads_into(Arc::clone(&library), folder_roots.path().join("downloads"));
         Self {
             runtime,
@@ -176,7 +165,6 @@ impl World {
             clock,
             discogs,
             slskd,
-            volumes,
             library,
             tagger,
             secrets,
@@ -230,8 +218,20 @@ impl World {
             .set_volume_space(folders.library.as_path(), free_bytes);
     }
 
+    /// Takes the volume that holds the downloads folder away, or brings it back with everything on it.
     pub fn set_volumes_readable(&self, readable: bool) {
-        self.volumes.set_readable(readable);
+        let mounted = self.folder_roots.path().join("downloads");
+        let away = self.folder_roots.path().join("unmounted");
+        let (from, to) = if readable {
+            (away, mounted)
+        } else {
+            (mounted, away)
+        };
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "test fake: a volume going away, not a file write"
+        )]
+        std::fs::rename(from, to).expect("the downloads folder moves");
     }
 
     /// Whoever watches slskd says it can't take searches (down, or logged out of Soulseek).

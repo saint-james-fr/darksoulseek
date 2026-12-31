@@ -17,7 +17,6 @@ use crate::settings::read_settings;
 use crate::slskd::Slskd;
 use crate::store::StoreError;
 use crate::transfer::{run_file_track, run_request_transfer};
-use crate::volumes::{AlwaysReadable, SharedVolumes};
 
 /// Runs every job kind against the ports: the one place a payload meets I/O. A job's result goes back
 /// through `handle`, which decides against the state at that time.
@@ -26,7 +25,6 @@ pub struct Executor<D, S> {
     app: App,
     discogs: Arc<D>,
     slskd: Arc<S>,
-    volumes: SharedVolumes,
     library: SharedLibraryFs,
     volume_space: SharedVolumeSpace,
     tagger: SharedTagWriter,
@@ -37,26 +35,11 @@ const STORE_RETRY: Duration = Duration::from_secs(30);
 
 impl<D: Discogs, S: Slskd> Executor<D, S> {
     pub fn new(app: App, discogs: Arc<D>, slskd: Arc<S>) -> Self {
-        Self::with_volumes(app, discogs, slskd, Arc::new(AlwaysReadable))
-    }
-
-    pub fn with_volumes(app: App, discogs: Arc<D>, slskd: Arc<S>, volumes: SharedVolumes) -> Self {
-        Self::with_ports(app, discogs, slskd, volumes, Arc::new(StdLibraryFs))
-    }
-
-    pub fn with_ports(
-        app: App,
-        discogs: Arc<D>,
-        slskd: Arc<S>,
-        volumes: SharedVolumes,
-        library: SharedLibraryFs,
-    ) -> Self {
         Self::with_jobs_ports(
             app,
             discogs,
             slskd,
-            volumes,
-            library,
+            Arc::new(StdLibraryFs),
             default_volume_space(),
             Arc::new(FileTagWriter),
         )
@@ -66,7 +49,6 @@ impl<D: Discogs, S: Slskd> Executor<D, S> {
         app: App,
         discogs: Arc<D>,
         slskd: Arc<S>,
-        volumes: SharedVolumes,
         library: SharedLibraryFs,
         volume_space: SharedVolumeSpace,
         tagger: SharedTagWriter,
@@ -75,7 +57,6 @@ impl<D: Discogs, S: Slskd> Executor<D, S> {
             app,
             discogs,
             slskd,
-            volumes,
             library,
             volume_space,
             tagger,
@@ -152,7 +133,6 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 run_request_transfer(
                     &self.app,
                     &*self.slskd,
-                    self.volumes.as_ref(),
                     self.volume_space.as_ref(),
                     &job,
                     &job.payload,
@@ -166,7 +146,6 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
             JobPayload::FileTrack { .. } => {
                 run_file_track(
                     &self.app,
-                    self.volumes.as_ref(),
                     self.volume_space.as_ref(),
                     self.library.as_ref(),
                     self.tagger.as_ref(),

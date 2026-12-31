@@ -10,7 +10,7 @@ use crate::release::store::load_release;
 use crate::settings::read_settings;
 use crate::slskd::{Slskd, SlskdError};
 use crate::store::StoreError;
-use crate::volumes::{VolumeOffline, Volumes, folders_listable};
+use crate::volumes::{VolumeOffline, folders_listable};
 
 const STORE_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 /// Before the same peer is asked again after slskd got no answer from it.
@@ -19,7 +19,6 @@ const PEER_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 pub async fn run_request_transfer<S: Slskd>(
     app: &App,
     slskd: &S,
-    volumes: &dyn Volumes,
     volume_space: &dyn VolumeSpace,
     job: &ClaimedJob,
     payload: &JobPayload,
@@ -40,17 +39,7 @@ pub async fn run_request_transfer<S: Slskd>(
         peer: peer.clone(),
         remote_path: remote_path.clone(),
     };
-    let requested = request(
-        app,
-        slskd,
-        volumes,
-        volume_space,
-        job,
-        release,
-        &download,
-        *size,
-    )
-    .await;
+    let requested = request(app, slskd, volume_space, job, release, &download, *size).await;
     // No run follows, and the peer had no part in it: without this verdict the monitor would find the request stuck and
     // reject the peer for it.
     if let Err(error) = &requested
@@ -67,14 +56,9 @@ pub async fn run_request_transfer<S: Slskd>(
     requested
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the ports of `run_request_transfer` and its payload, taken apart"
-)]
 async fn request<S: Slskd>(
     app: &App,
     slskd: &S,
-    volumes: &dyn Volumes,
     volume_space: &dyn VolumeSpace,
     job: &ClaimedJob,
     release_id: ReleaseId,
@@ -112,7 +96,7 @@ async fn request<S: Slskd>(
         .folders
         .as_ref()
         .ok_or_else(|| JobError::permanent(crate::library::guard::NoFolders))?;
-    if !volumes.readable() || !folders_listable(folders) {
+    if !folders_listable(folders) {
         return Err(JobError::retry_refunding(STORE_RETRY, VolumeOffline));
     }
     guard_disk(settings.disk_space, Some(folders), volume_space)?;

@@ -289,3 +289,40 @@ async fn transfer_polls_overlap_instead_of_running_one_at_a_time() {
         slskd.max_polls_in_flight()
     );
 }
+
+/// A failover reuses the transfer id, so slskd's answer about the peer it left can arrive after it.
+#[tokio::test]
+async fn an_answer_about_the_peer_that_was_left_does_not_touch_the_next_one() {
+    use domain::{FailureReason, Input};
+
+    let (app, _clock, slskd) = world(requested_from_one_peer()).await;
+    slskd.set_transfer_polls_to_complete(10);
+    slskd.set_poll_pause(std::time::Duration::from_millis(300));
+    slskd.start_download(
+        &TransferId("1:1".into()),
+        &"peer-a".into(),
+        "Music\\peer-a\\Album\\01 Track 1.flac",
+    );
+
+    let (ticked, failed_over) =
+        tokio::join!(tick(&app, slskd.as_ref(), Origin::Background), async {
+            while slskd.max_polls_in_flight() == 0 {
+                tokio::task::yield_now().await;
+            }
+            app.handle(
+                ReleaseId(1),
+                Input::TransferObserved {
+                    transfer: "1:1".into(),
+                    state: TransferState::Failed(FailureReason::Stalled),
+                },
+                Origin::Background,
+            )
+            .await
+        });
+    ticked.unwrap();
+    failed_over.unwrap();
+
+    let transfer = view(&app).await.transfers.remove(0);
+    assert_eq!(transfer.peer.0, "peer-b");
+    assert_eq!(transfer.state, TransferState::Requested);
+}
