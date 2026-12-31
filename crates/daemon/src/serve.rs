@@ -196,18 +196,8 @@ fn write_state(paths: &Paths, bind: SocketAddr) -> anyhow::Result<()> {
         bind,
         version: env!("CARGO_PKG_VERSION"),
     })?;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600);
-    }
-    let mut file = options
-        .open(paths.data_dir().join("daemon.json"))
-        .context("writing the daemon state file")?;
-    std::io::Write::write_all(&mut file, &body).context("writing the daemon state file")?;
-    Ok(())
+    dss_runtime::private_file::write(&paths.data_dir().join("daemon.json"), &body)
+        .context("writing the daemon state file")
 }
 
 /// How long a shutdown may wait for open connections and tasks before stopping anyway.

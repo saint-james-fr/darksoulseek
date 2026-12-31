@@ -6,7 +6,6 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -139,18 +138,8 @@ impl Auth {
             hash,
             default,
         })?;
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            options.mode(0o600);
-        }
-        let mut file = options
-            .open(&self.path)
+        dss_runtime::private_file::write(&self.path, &stored)
             .with_context(|| format!("writing {}", self.path.display()))?;
-        file.write_all(&stored)
-            .context("writing the account file")?;
         self.sessions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
