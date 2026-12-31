@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use domain::{JobPayload, Lane, ReleaseId, ReleaseStatus};
+use domain::{DiscogsId, JobPayload, Lane, ReleaseId, ReleaseStatus};
 use dss_core::settings::Preferences;
 use dss_testkit::{FakePeer, HealthyAuto, World, release_tracks};
 
@@ -117,4 +117,34 @@ fn a_filing_that_gave_up_frees_its_track_and_says_so() {
     w.user().download_best(id).unwrap();
     w.run_until_idle();
     assert_eq!(w.view(id).summary.rollup.filed, 2, "the user can");
+}
+
+/// The app stops while a file is being filed, and another pressing renumbers the track before the job runs again.
+#[test]
+fn a_filing_run_that_was_lost_files_the_track_under_its_new_position() {
+    let (mut w, id) = hunted();
+    w.discogs().add(&release_tracks(
+        2002,
+        "Broadcast - Tender Buttons",
+        &[("A1", TRACKS[0]), ("A2", TRACKS[1])],
+    ));
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_at_most(1);
+    while w.poll_transfers() > 0 {}
+    let claimed = w.claim_one().payload;
+    assert!(
+        matches!(claimed, JobPayload::FileTrack { .. }),
+        "{claimed:?}"
+    );
+
+    w.repick_manual_release(id, DiscogsId(2002)).unwrap();
+    w.advance(Duration::from_mins(6));
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 1, "{:?}", view.failures);
+    assert!(view.tracks[0].outcome.is_filed());
+    assert_eq!(view.tracks[0].position.0, "A1");
+    assert_eq!(w.job_count("failed"), 0);
+    assert_eq!(downloads(&w), 1, "nothing is downloaded again");
 }
