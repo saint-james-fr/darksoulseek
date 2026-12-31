@@ -1,4 +1,4 @@
-use domain::{Download, FailureReason, JobPayload, Rejected, ReleaseId, TransferState};
+use domain::{Download, FailureReason, Rejected, ReleaseId, TransferState};
 use tracing::warn;
 
 use crate::App;
@@ -9,10 +9,9 @@ use crate::release::HandleError;
 use crate::release::store::load_release;
 use crate::settings::read_settings;
 use crate::slskd::{Slskd, SlskdError};
-use crate::store::StoreError;
 use crate::volumes::{VolumeOffline, folders_listable};
 
-const STORE_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
+const VOLUME_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 /// Before the same peer is asked again after slskd got no answer from it.
 const PEER_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -21,25 +20,11 @@ pub async fn run_request_transfer<S: Slskd>(
     slskd: &S,
     volume_space: &dyn VolumeSpace,
     job: &ClaimedJob,
-    payload: &JobPayload,
+    release: ReleaseId,
+    download: Download,
+    size: u64,
 ) -> Result<(), JobError> {
-    let JobPayload::RequestTransfers {
-        release,
-        transfer,
-        peer,
-        remote_path,
-        size,
-    } = payload
-    else {
-        return Err(JobError::permanent("wrong payload"));
-    };
-    let release = *release;
-    let download = Download {
-        transfer: transfer.clone(),
-        peer: peer.clone(),
-        remote_path: remote_path.clone(),
-    };
-    let requested = request(app, slskd, volume_space, job, release, &download, *size).await;
+    let requested = request(app, slskd, volume_space, job, release, &download, size).await;
     // No run follows, and the peer had no part in it: without this verdict the monitor would find the request stuck and
     // reject the peer for it.
     if let Err(error) = &requested
@@ -65,10 +50,7 @@ async fn request<S: Slskd>(
     download: &Download,
     size: u64,
 ) -> Result<(), JobError> {
-    let stored = app
-        .read(move |conn| load_release(conn, release_id))
-        .await
-        .map_err(store_to_job)?;
+    let stored = app.read(move |conn| load_release(conn, release_id)).await?;
     // The download may have been cancelled, replaced or removed since this job was queued, and an earlier run of the
     // job may already have asked slskd for it.
     match stored
@@ -91,13 +73,13 @@ async fn request<S: Slskd>(
         None => return Ok(slskd.cancel_transfer(download).await?),
     }
 
-    let settings = app.read(read_settings).await.map_err(store_to_job)?;
+    let settings = app.read(read_settings).await?;
     let folders = settings
         .folders
         .as_ref()
         .ok_or_else(|| JobError::permanent(crate::library::guard::NoFolders))?;
     if !folders_listable(folders) {
-        return Err(JobError::retry_refunding(STORE_RETRY, VolumeOffline));
+        return Err(JobError::retry_refunding(VOLUME_RETRY, VolumeOffline));
     }
     guard_disk(settings.disk_space, Some(folders), volume_space)?;
 
@@ -169,8 +151,4 @@ fn peer_failure(
         | SlskdError::RateLimited
         | SlskdError::Malformed(_) => Err(error.into()),
     }
-}
-
-fn store_to_job(error: StoreError) -> JobError {
-    JobError::retry(STORE_RETRY, error)
 }

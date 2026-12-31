@@ -6,6 +6,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use dss_api::Build;
+use dss_api::update::UpdateChannel;
 use dss_core::clock::{Clock, SystemClock};
 use dss_core::collection::HttpDiscogs;
 use dss_core::engine::{EngineSlskd, Host, HttpConnect, run_engine};
@@ -74,6 +76,10 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         engine: Arc::clone(&engine),
         connect: HttpConnect,
         port: Arc::new(CheckedPort::new()),
+        build: Build {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            channel: update_channel(),
+        },
     };
     let notices = events::channel();
     let ctx = Ctx::new(
@@ -199,6 +205,20 @@ fn account(data_dir: &Path, bootstrap_admin: bool) -> anyhow::Result<Auth> {
         data_dir.display()
     );
     Ok(auth)
+}
+
+/// The download a newer version would be. A container, or a platform with no download, pulls the image.
+fn update_channel() -> UpdateChannel {
+    if Path::new("/.dockerenv").exists() {
+        return UpdateChannel::ServerGhcr;
+    }
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => UpdateChannel::DaemonLinuxX64,
+        ("macos", "aarch64") => UpdateChannel::DaemonMacosArm64,
+        ("macos", "x86_64") => UpdateChannel::DaemonMacosX64,
+        ("windows", "x86_64") => UpdateChannel::DaemonWindowsX64,
+        _ => UpdateChannel::ServerGhcr,
+    }
 }
 
 /// The state file `darksoulseekd health` reads to find a running daemon (pid, bind, version). There is no token:

@@ -11,12 +11,12 @@
 //! The role-based items (About, Hide, Quit, the edit and window menus) are the platform's own: they do what every Mac
 //! app does, and writing them out by hand would only drift.
 
+use dss_api::notice::Notice;
 use dss_core::App;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager};
-use tauri_specta::Event as _;
 
-use crate::ipc::Notice;
+use crate::ipc;
 
 /// The menu item ids. They are strings because a menu event carries its id and nothing else.
 const ENGINE_START: &str = "engine-start";
@@ -142,26 +142,11 @@ pub(crate) fn on_menu_event(handle: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         ENGINE_START => set_paused(handle, false),
         ENGINE_STOP => set_paused(handle, true),
-        OPEN_LIBRARY => show(
-            handle,
-            &Notice::ShowPage {
-                page: "library".to_owned(),
-            },
-        ),
+        OPEN_LIBRARY => show(handle, "library"),
         // Downloads is a folder, not a page: the folder is revealed in the Finder, which is what the label says.
         OPEN_DOWNLOADS => open_downloads(handle),
-        SHOW_STATISTICS => show(
-            handle,
-            &Notice::ShowPage {
-                page: "statistics".to_owned(),
-            },
-        ),
-        SHOW_HELP => show(
-            handle,
-            &Notice::ShowPage {
-                page: "help".to_owned(),
-            },
-        ),
+        SHOW_STATISTICS => show(handle, "statistics"),
+        SHOW_HELP => show(handle, "help"),
         other => tracing::debug!(item = other, "menu item has no handler"),
     }
 }
@@ -193,10 +178,13 @@ fn sync_engine_items(handle: &AppHandle) {
     }
 }
 
-fn show(handle: &AppHandle, notice: &Notice) {
-    if let Err(failure) = notice.emit(handle) {
-        tracing::warn!(%failure, "the menu could not tell the window what to show");
-    }
+fn show(handle: &AppHandle, page: &str) {
+    ipc::emit(
+        handle,
+        Notice::ShowPage {
+            page: page.to_owned(),
+        },
+    );
 }
 
 /// Reveals the downloads folder in the file manager. The path is a setting, read now: it may have changed since boot.

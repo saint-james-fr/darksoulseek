@@ -9,6 +9,7 @@ use crate::settings::{QualityTierDto, quality_tier_dto};
 use crate::{Api, CommandError};
 use domain::lookup::{CatalogLink, ManualQuery};
 use domain::{DiscogsId, Position};
+use dss_core::App;
 use dss_core::collection::Discogs;
 use dss_core::slskd::Slskd;
 use serde::Serialize;
@@ -69,17 +70,6 @@ pub async fn search_discogs<D: Discogs, S, C>(
             thumb_url: found.thumb_url,
         })
         .collect())
-}
-
-/// Keeps the picked release as an "Other" release and opens it. Returns its id.
-pub async fn keep_manual_release<D: Discogs, S, C>(
-    app: &Api<D, S, C>,
-    discogs_release: u32,
-) -> Result<u32, CommandError> {
-    let id = app
-        .keep_manual_release(&*app.discogs, DiscogsId(i64::from(discogs_release)))
-        .await?;
-    Ok(u32::try_from(id.0).unwrap_or(u32::MAX))
 }
 
 /// "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
@@ -269,8 +259,8 @@ pub async fn lookup_soulseek<D: Discogs, S: Slskd, C>(
 ///
 /// No Discogs call and no second Soulseek search: the answer the page showed is the one downloaded, so this returns
 /// quickly and the page can launch another at once.
-pub async fn download_suggestion<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn download_suggestion(
+    app: &App,
     search_id: u32,
     rank: u32,
     positions: Option<Vec<String>>,
@@ -292,8 +282,8 @@ pub async fn download_suggestion<D, S, C>(
 }
 
 /// "Download anyway" on a result the strict download refused: the same download without the title and length check.
-pub async fn download_suggestion_unverified<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn download_suggestion_unverified(
+    app: &App,
     search_id: u32,
     rank: u32,
 ) -> Result<u32, CommandError> {

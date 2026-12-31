@@ -1,9 +1,8 @@
 //! The danger zone (14.5) and the connections table (14.4): what the app is doing right now, how to stop all of it,
 //! and whether each thing it talks to is actually there.
 
-use std::path::Path;
-
 use crate::{Api, CommandError};
+use dss_core::App;
 use dss_core::connections::{Connection, Link, connections};
 use dss_core::danger::Stopped;
 use dss_core::engine::LISTEN_PORT;
@@ -60,8 +59,7 @@ pub struct RunningDto {
 }
 
 /// The counts the three danger-zone buttons are enabled by.
-pub async fn get_running<D, S, C>(api: &Api<D, S, C>) -> Result<RunningDto, CommandError> {
-    let app = &api.app;
+pub async fn get_running(app: &App) -> Result<RunningDto, CommandError> {
     let (hunts, transfers) = app
         .read(|conn| {
             Ok((
@@ -84,21 +82,21 @@ pub async fn get_running<D, S, C>(api: &Api<D, S, C>) -> Result<RunningDto, Comm
 }
 
 /// "Clear search queue": every hunt stops, the sources it found stay.
-pub async fn clear_search_queue<D, S, C>(api: &Api<D, S, C>) -> Result<StoppedDto, CommandError> {
-    Ok(api.app.clear_hunts().await?.into())
+pub async fn clear_search_queue(app: &App) -> Result<StoppedDto, CommandError> {
+    Ok(app.clear_hunts().await?.into())
 }
 
 /// "Cancel all downloads": every transfer in flight is cancelled on slskd.
-pub async fn cancel_all_downloads<D, S, C>(api: &Api<D, S, C>) -> Result<StoppedDto, CommandError> {
-    Ok(api.app.cancel_all_transfers().await?.into())
+pub async fn cancel_all_downloads(app: &App) -> Result<StoppedDto, CommandError> {
+    Ok(app.cancel_all_transfers().await?.into())
 }
 
 /// "Stop all automation": the stages off, the queue cleared, and the downloads when asked.
-pub async fn stop_all_automation<D, S, C>(
-    api: &Api<D, S, C>,
+pub async fn stop_all_automation(
+    app: &App,
     cancel_downloads: bool,
 ) -> Result<StoppedDto, CommandError> {
-    Ok(api.app.stop_automation(cancel_downloads).await?.into())
+    Ok(app.stop_automation(cancel_downloads).await?.into())
 }
 
 /// The connections table. The port is probed here rather than read, since only a request from outside tells the app
@@ -118,8 +116,7 @@ pub async fn get_connections<D, S, C>(
     .collect())
 }
 
-/// The build, for a bug report, the Help page's aside and the dev badge. The caller supplies the version: the
-/// desktop reads its package info, the daemon its own crate version.
+/// The build, for a bug report, the Help page's aside and the dev badge.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfoDto {
@@ -141,10 +138,10 @@ pub struct DevInfoDto {
     pub library: String,
 }
 
-pub fn get_app_info(version: &str, data_dir: &Path) -> AppInfoDto {
+pub fn get_app_info<D, S, C>(api: &Api<D, S, C>) -> AppInfoDto {
     AppInfoDto {
-        version: version.to_owned(),
-        data_dir: data_dir.display().to_string(),
+        version: api.build.version.clone(),
+        data_dir: api.paths.data_dir().display().to_string(),
         dev: dev_status(),
     }
 }

@@ -27,7 +27,7 @@ struct Running {
     clock: Arc<ManualClock>,
     slskd: Arc<FakeSlskd>,
     connect: FakeConnect,
-    client: Arc<EngineSlskd<Arc<FakeSlskd>>>,
+    client: Arc<EngineSlskd<FakeSlskd>>,
     cancel: CancellationToken,
     task: JoinHandle<()>,
 }

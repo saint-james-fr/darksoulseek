@@ -520,7 +520,7 @@ it("does not call a stopped scan finished", async () => {
             finish = resolve;
           });
     },
-    cancelCleanup: () => undefined,
+    cancelCleanup: () => null,
   });
   await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
   await userEvent.click(await screen.findByRole("button", { name: "Stop" }));

@@ -57,6 +57,7 @@ scripts/check-release-symbols.sh                       # also run by verify-rele
 scripts/check-corpus.sh                              # fixture ratchet (also CI + verify-release)
 cargo nextest run -p dss-core --no-tests=fail --success-output immediate <scenario>  # World timeline
 cargo test -q -p dss-core --release --features testing --test claim_query claiming_stays_fast  # release benches
+cargo test --manifest-path tools/title-repair/Cargo.toml   # the title repair, a workspace of its own: usage in its main.rs
 ```
 
 Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.
@@ -103,6 +104,7 @@ compile error claims a field or an enum variant that plainly exists in source, t
 | A new rule ("when X, do Y") | `decide` + a table test in `crates/domain` |
 | A new kind of I/O | a `JobPayload` variant + its job in the owning `core` module |
 | A new slskd or Discogs call | the adapter (`core::slskd`, `core::collection`) + a contract test |
+| A new command | a function in `crates/api` + its line in `crates/api/src/commands.rs`: both apps expand that list; then `just bindings` |
 | A new screen | `web/src/features/<name>/` |
 | A user journey test | `crates/core/tests/scenarios/<journey>.rs` with `dss_testkit::World`; a new fake goes in `crates/testkit` |
 | A bug report about real data | a curated offer under `crates/core/tests/fixtures/corpus/offers/`, or a new axis in `crates/core/tests/corpus_download.rs`; run `scripts/check-corpus.sh` |

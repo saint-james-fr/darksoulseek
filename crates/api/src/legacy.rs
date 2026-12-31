@@ -40,8 +40,16 @@ impl From<LegacyStatus> for LegacyStatusDto {
 
 /// Whether there is anything to import, and how much, so the page can offer the button only when it would do
 /// something. Reading a database that is not there is not an error.
-pub fn get_legacy_status<D, S, C>(api: &Api<D, S, C>) -> Result<LegacyStatusDto, CommandError> {
-    Ok(legacy::status(&legacy_db(&api.paths)?)?.into())
+pub async fn get_legacy_status<D, S, C>(
+    api: &Api<D, S, C>,
+) -> Result<LegacyStatusDto, CommandError> {
+    let db = legacy_db(&api.paths)?;
+    let status = tokio::task::spawn_blocking(move || legacy::status(&db))
+        .await
+        .map_err(|error| CommandError::Internal {
+            message: error.to_string(),
+        })??;
+    Ok(status.into())
 }
 
 /// What the import did, in numbers rather than a "done" the page cannot show.

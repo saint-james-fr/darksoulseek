@@ -1,14 +1,13 @@
 //! The test-facing command surface: one method per user intent, each going through `handle` and checking that it
 //! announced exactly what it committed.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use domain::{Input, MixPick, PeerName, Position, ReleaseId, Taking};
 use dss_core::Notice;
 use dss_core::clock::Clock;
 use dss_core::jobs::Origin;
-use dss_core::release::{HandleError, ListQuery};
+use dss_core::release::HandleError;
 use dss_core::settings::{Folders, Preferences, SettingsError, SettingsView};
 
 use crate::slskd::FakeConnect;
@@ -167,83 +166,6 @@ impl User<'_> {
         let after = world.history_by_release();
         let committed = after.get(&release) != before.get(&release);
         world.check_notices(release, committed, false);
-        result
-    }
-
-    /// "Retry these" over the library filter (10.5). Returns how many retries started.
-    pub fn retry_matching(self, query: ListQuery) -> Result<u32, HandleError> {
-        let world = self.world;
-        let before = world.history_by_release();
-        let label = format!("retry matching {query:?}");
-        let result = world.runtime.block_on(world.app.retry_matching(query));
-        let outcome = match &result {
-            Ok(started) => format!("started {started}"),
-            Err(error) => format!("refused: {error}"),
-        };
-        world
-            .timeline
-            .record(world.clock.now(), "user", format!("{label} → {outcome}"));
-        let after = world.history_by_release();
-        let committed: BTreeSet<ReleaseId> = after
-            .iter()
-            .filter(|(release, rows)| before.get(*release) != Some(*rows))
-            .map(|(release, _)| *release)
-            .collect();
-        let announced: BTreeSet<ReleaseId> = world
-            .drain_notices()
-            .into_iter()
-            .filter_map(|notice| match notice {
-                Notice::ReleaseChanged { release, .. } => Some(release),
-                Notice::JobsChanged(_)
-                | Notice::EngineChanged
-                | Notice::RankingChanged
-                | Notice::SettingsChanged => None,
-            })
-            .collect();
-        assert_eq!(
-            announced,
-            committed,
-            "each retried release announces itself once\n{}",
-            world.timeline.render()
-        );
-        result
-    }
-
-    /// "Hunt these" over the library filter. Returns how many hunts started; each announces its release.
-    pub fn hunt_matching(self, query: ListQuery) -> Result<u32, HandleError> {
-        let world = self.world;
-        let before = world.history_by_release();
-        let label = format!("hunt matching {query:?}");
-        let result = world.runtime.block_on(world.app.hunt_matching(query));
-        let outcome = match &result {
-            Ok(started) => format!("started {started}"),
-            Err(error) => format!("refused: {error}"),
-        };
-        world
-            .timeline
-            .record(world.clock.now(), "user", format!("{label} → {outcome}"));
-        let after = world.history_by_release();
-        let committed: BTreeSet<ReleaseId> = after
-            .iter()
-            .filter(|(release, rows)| before.get(*release) != Some(*rows))
-            .map(|(release, _)| *release)
-            .collect();
-        let announced: BTreeSet<ReleaseId> = world
-            .drain_notices()
-            .into_iter()
-            .filter_map(|notice| match notice {
-                Notice::ReleaseChanged { release, .. } | Notice::JobsChanged(release) => {
-                    Some(release)
-                }
-                Notice::EngineChanged | Notice::RankingChanged | Notice::SettingsChanged => None,
-            })
-            .collect();
-        assert_eq!(
-            announced,
-            committed,
-            "each started hunt announces its release\n{}",
-            world.timeline.render()
-        );
         result
     }
 

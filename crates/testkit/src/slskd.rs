@@ -173,7 +173,7 @@ impl FakeConnect {
 }
 
 impl Connect for FakeConnect {
-    type Client = Arc<FakeSlskd>;
+    type Client = FakeSlskd;
 
     fn connect(&self, base: &Url, _api_key: &SlskdApiKey) -> Result<Arc<FakeSlskd>, SlskdError> {
         self.addresses
