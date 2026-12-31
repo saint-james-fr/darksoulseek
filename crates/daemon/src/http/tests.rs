@@ -210,7 +210,13 @@ async fn an_apply_finishes_its_records_after_the_browser_hangs_up() {
         &kept,
     )
     .unwrap();
-    std::fs::write(&copy, "a lossy copy").unwrap();
+    // A real copy: a delete checks again that both files hold the same track.
+    let encoded = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .args([&kept, &copy])
+        .status()
+        .unwrap();
+    assert!(encoded.success());
     daemon.file(1, &kept).await;
     daemon.file(2, &gone).await;
     let report = daemon.dir.path().join("reports/maintenance-1.json");
