@@ -30,7 +30,7 @@ use dss_api::notice::Notice;
 use dss_api::release::PickDto;
 use dss_api::settings::{AutoScopeDto, FoldersDto, PreferencesDto};
 use dss_api::tools::BatchRowDto;
-use dss_api::update::{MANIFEST_URL, UpdateChannel, UpdateCheckDto, UpdateStatusDto, evaluate};
+use dss_api::update::{UpdateChannel, UpdateCheckDto};
 use dss_api::{Api, CommandError};
 use dss_core::collection::HttpDiscogs;
 use dss_core::engine::{EngineSlskd, HttpConnect};
@@ -607,19 +607,7 @@ async fn app_info(State(ctx): State<Ctx>) -> Json<AppInfoDto> {
 
 /// Soft check against the published dist manifest. Offline or a bad body → `unknown`, never an error.
 async fn check_for_update() -> Json<UpdateCheckDto> {
-    let current = env!("CARGO_PKG_VERSION");
-    let dto = match fetch_manifest().await {
-        Ok(body) => evaluate(current, daemon_channel(), &body),
-        Err(detail) => UpdateCheckDto {
-            status: UpdateStatusDto::Unknown,
-            current: current.to_owned(),
-            latest: None,
-            notes_url: None,
-            action: None,
-            detail: Some(detail),
-        },
-    };
-    Json(dto)
+    Json(dss_api::update::check(env!("CARGO_PKG_VERSION"), daemon_channel()).await)
 }
 
 fn daemon_channel() -> UpdateChannel {
@@ -651,26 +639,6 @@ fn daemon_channel() -> UpdateChannel {
     {
         UpdateChannel::ServerGhcr
     }
-}
-
-#[expect(
-    clippy::disallowed_methods,
-    reason = "update check is shell ops against GitHub Releases, not a domain adapter"
-)]
-async fn fetch_manifest() -> Result<String, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|error| error.to_string())?;
-    let response = client
-        .get(MANIFEST_URL)
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("manifest HTTP {}", response.status()));
-    }
-    response.text().await.map_err(|error| error.to_string())
 }
 
 /// The manual search. Each partial answer is pushed as a `lookup-progress` event while the final one comes back
