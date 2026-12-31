@@ -23,6 +23,8 @@ const build = computed(() => appInfo.data.value?.version);
 const diagnostics = useQuery({
   queryKey: ["diagnostics"] as const,
   queryFn: () => commands.getDiagnostics(),
+  // No notice says when this changes, so opening the page always asks again.
+  refetchOnMount: "always",
 });
 
 const view = computed(() => diagnostics.data.value);

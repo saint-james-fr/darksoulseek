@@ -12,6 +12,7 @@ import {
   jobsQuery,
   needsYouQuery,
   releaseKeys,
+  runningQuery,
   settingsQuery,
   transfersDetailsKey,
 } from "./queries";
@@ -45,6 +46,7 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
         jobsQuery.queryKey,
         handlingQuery.queryKey,
         transfersDetailsKey,
+        runningQuery.queryKey,
       ];
       if (notice.library_disk) {
         keys.push(releaseArtworkKey(notice.release));
@@ -57,8 +59,8 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
       return [releaseKeys.details()];
     case "settings_changed":
       // Folders, preferences, the automation window and the scope: the settings page and the Auto page both read
-      // them, and neither polls.
-      return [settingsQuery.queryKey, autoQuery.queryKey];
+      // them, and neither polls. The danger zone says which stages are on.
+      return [settingsQuery.queryKey, autoQuery.queryKey, runningQuery.queryKey];
     case "show_page":
       // The menu only moves the router; nothing stored changed.
       return [];
@@ -86,6 +88,7 @@ const slowKeys = new Set([
   keyId(releaseKeys.lists()),
   keyId(releaseKeys.details()),
   keyId(transfersDetailsKey),
+  keyId(runningQuery.queryKey),
 ]);
 
 /**
