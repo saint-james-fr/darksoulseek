@@ -7,7 +7,7 @@ use crate::App;
 use crate::jobs::{ClaimedJob, JobError, Origin};
 use crate::library::guard::guard_disk;
 use crate::library::{
-    LibraryError, LibraryFs, TagWriter, VolumeSpace, file_into_library_for_transfer,
+    LibraryError, LibraryFs, LocalFileError, TagWriter, VolumeSpace, file_into_library_for_transfer,
 };
 use crate::release::HandleError;
 use crate::release::store::{claimed_library_paths, load_release, next_file_id};
@@ -116,6 +116,16 @@ async fn file(
 
     if !folders_listable(&folders) {
         return Err(JobError::retry_refunding(VOLUME_RETRY, VolumeOffline));
+    }
+    if app
+        .library_is_away(library, &folders.library)
+        .await
+        .map_err(store_to_job)?
+    {
+        return Err(JobError::retry_refunding(
+            VOLUME_RETRY,
+            LocalFileError::LibraryUnavailable(folders.library),
+        ));
     }
 
     guard_disk(disk_space, Some(&folders), volume_space)?;
