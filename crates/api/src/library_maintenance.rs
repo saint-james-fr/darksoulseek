@@ -1,22 +1,23 @@
 //! Unified library maintenance: one command writes the maintenance report pair and returns row-level health.
 //!
-//! The blocking pass runs **`build_report_from_disk`** and **`dss_core::library::health_scan`** in sequence.
+//! The scan itself is `dss_core::library::scan`.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
+use domain::ReleaseId;
 use dss_core::library::report::RunReport;
+use dss_core::library::scan::ScanPhase;
 use dss_core::library::tools::{CopyCandidate, FiledTrack, filed_tracks, retag};
 use dss_core::library::{FileTagWriter, LocalFileError};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use dss_core::library::health_scan::health_scan_parts;
-
 use crate::tools::{
-    EnrichReportDto, HealthDto, HealthSummaryDto, ReleaseThumbDto, delete_log_path,
-    filed_for_scope, health_dto, rename_log_path,
+    EnrichReportDto, HealthDto, ReleaseThumbDto, delete_log_path, local_error, rename_log_path,
+    scan_dtos,
 };
 use crate::{Api, CommandError};
 
@@ -58,38 +59,6 @@ impl SavedReport {
 
 fn count(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
-}
-
-fn canceled_dto(delete_log: String, rename_log: String) -> MaintenanceDto {
-    MaintenanceDto {
-        health: HealthDto {
-            summary: HealthSummaryDto {
-                filed: 0,
-                agree: 0,
-                name_wrong: 0,
-                title_wrong: 0,
-                tag_wrong: 0,
-                no_title_tag: 0,
-                disagree: 0,
-                missing_file: 0,
-                unreadable: 0,
-            },
-            rows: Vec::new(),
-            missing_on_disk: Vec::new(),
-            untracked: Vec::new(),
-            extra_copies: Vec::new(),
-            duplicates: Vec::new(),
-            orphan_folders: Vec::new(),
-            delete_log_path: delete_log,
-            rename_log_path: rename_log,
-            thumbs: Vec::new(),
-        },
-        tag_changes: 0,
-        deletions: 0,
-        report_path: String::new(),
-        json_path: String::new(),
-        canceled: true,
-    }
 }
 
 fn release_ids_in_health(health: &HealthDto) -> Vec<i64> {
@@ -204,80 +173,53 @@ pub async fn library_maintenance<D, S, C>(
     release: Option<u32>,
     progress: impl Fn(MaintenanceProgress) + Send + Sync + 'static,
 ) -> Result<MaintenanceDto, CommandError> {
-    let delete_log = delete_log_path(&app.paths).to_string_lossy().into_owned();
-    let (tracks, missing) = filed_for_scope(app, release).await?;
-    let library_root = app
-        .read(dss_core::settings::current_settings)
-        .await?
-        .folders
-        .as_ref()
-        .map(|folders| PathBuf::from(&folders.library));
     let canceled = app.start_cleanup();
-    let total = count(tracks.len());
     let progress = Arc::new(progress);
-    progress(MaintenanceProgress {
-        op: "scan".into(),
-        phase: "tags".into(),
-        done: 0,
-        total,
-        status: "running".into(),
-    });
-    let result = tokio::task::spawn_blocking({
-        let canceled = Arc::clone(&canceled);
-        let delete_log = delete_log.clone();
-        let library_root = library_root.clone();
+    let tick = {
         let progress = Arc::clone(&progress);
-        move || {
-            let planned = dss_core::library::report::build_report_from_disk(
-                &tracks,
-                &missing,
-                || canceled.load(std::sync::atomic::Ordering::Relaxed),
-                Some(&|done, total| {
-                    progress(MaintenanceProgress {
-                        op: "scan".into(),
-                        phase: "tags".into(),
-                        done,
-                        total,
-                        status: "running".into(),
-                    });
-                }),
-            );
-            if canceled.load(std::sync::atomic::Ordering::Relaxed) || planned.is_none() {
-                return None;
-            }
-            let planned = planned.unwrap_or_default();
+        move |phase: &str, done: u32, total: u32, status: &str| {
             progress(MaintenanceProgress {
                 op: "scan".into(),
-                phase: "health".into(),
-                done: total,
+                phase: phase.into(),
+                done,
                 total,
-                status: "running".into(),
+                status: status.into(),
             });
-            let library_root = library_root.clone();
-            let health = health_dto(
-                delete_log,
-                health_scan_parts(&tracks, &missing, library_root.as_deref()),
-            );
-            Some((health, planned))
         }
-    })
-    .await
-    .map_err(|error| CommandError::Internal {
-        message: format!("the library scan stopped: {error}"),
-    })?;
-    let Some((health, planned)) = result else {
-        progress(MaintenanceProgress {
-            op: "scan".into(),
-            phase: "canceled".into(),
-            done: 0,
-            total,
-            status: "canceled".into(),
-        });
-        return Ok(canceled_dto(
-            delete_log_path(&app.paths).to_string_lossy().into_owned(),
-            rename_log_path(&app.paths).to_string_lossy().into_owned(),
-        ));
     };
+    tick("tags", 0, 0, "running");
+    let scan = app
+        .scan_library(
+            release.map(|id| ReleaseId(i64::from(id))),
+            move || canceled.load(Ordering::Relaxed),
+            {
+                let tick = tick.clone();
+                move |phase, done, total| {
+                    let phase = match phase {
+                        ScanPhase::Files => "tags",
+                        ScanPhase::Folders => "health",
+                    };
+                    tick(phase, done, total, "running");
+                }
+            },
+        )
+        .await;
+    let Some(scan) = scan.map_err(|error| {
+        tick("canceled", 0, 0, "canceled");
+        local_error(&error)
+    })?
+    else {
+        tick("canceled", 0, 0, "canceled");
+        return Ok(MaintenanceDto {
+            health: attach_logs_and_thumbs(app, HealthDto::default()).await?,
+            tag_changes: 0,
+            deletions: 0,
+            report_path: String::new(),
+            json_path: String::new(),
+            canceled: true,
+        });
+    };
+    let (health, planned) = scan_dtos(scan);
     let report = SavedReport {
         scope_release: release,
         health: attach_logs_and_thumbs(app, health).await?,
@@ -295,13 +237,8 @@ pub async fn library_maintenance<D, S, C>(
         json,
     )
     .await?;
-    progress(MaintenanceProgress {
-        op: "scan".into(),
-        phase: "done".into(),
-        done: total,
-        total,
-        status: "done".into(),
-    });
+    let files = report.health.summary.filed;
+    tick("done", files, files, "done");
     Ok(MaintenanceDto {
         tag_changes: count(report.plan.tag_changes()),
         deletions: count(report.plan.deletions()),
@@ -417,7 +354,7 @@ pub async fn apply_library_maintenance<D, S, C>(
     }
     let stopped = {
         let canceled = Arc::clone(&canceled);
-        move || canceled.load(std::sync::atomic::Ordering::Relaxed)
+        move || canceled.load(Ordering::Relaxed)
     };
     let retagged = tokio::task::spawn_blocking({
         let (emit, canceled) = (emit.clone(), Arc::clone(&canceled));
@@ -467,7 +404,7 @@ pub async fn apply_library_maintenance<D, S, C>(
             }
             match app
                 .clear_stale_filed(
-                    domain::ReleaseId(i64::from(release)),
+                    ReleaseId(i64::from(release)),
                     domain::Position(position.clone()),
                 )
                 .await
@@ -518,9 +455,8 @@ mod tests {
         assert_eq!(report.plan.releases[0].missing_on_disk.len(), 1);
         assert_eq!(report.scope_release, None);
 
-        let again = serde_json::to_value(&report).expect("it is written");
-        let saved: serde_json::Value = serde_json::from_str(SAVED).expect("JSON");
-        assert_eq!(again, saved);
+        let again = serde_json::to_string_pretty(&report).expect("it is written");
+        assert_eq!(again, SAVED.trim_end());
 
         let scoped = serde_json::to_string(&SavedReport {
             scope_release: Some(3),

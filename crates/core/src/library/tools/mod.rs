@@ -66,30 +66,6 @@ impl FiledTrack {
                 && modified.is_some_and(|modified| modified <= at.saturating_add(CLOCK_SKEW_MS))
         })
     }
-
-    /// What the file says, per this app's own last write.
-    ///
-    /// Only valid when [`Self::already_tagged`] holds. The values come from the same patch the pass would write, so a
-    /// release whose Discogs data has not changed since compares equal and reports nothing.
-    #[must_use]
-    pub fn expected_snapshot(&self) -> super::report::TagSnapshot {
-        let patch = super::tags::patch_for_track(
-            &self.artist,
-            &self.album,
-            &catalog_of(self),
-            &self.position,
-            &self.title,
-        );
-        super::report::TagSnapshot {
-            album: patch.album.clone(),
-            artist: patch.artist.clone(),
-            album_artist: patch.album_artist.clone(),
-            genre: patch.genre.clone(),
-            label: patch.label.clone(),
-            catalog_number: patch.catalog_number.clone(),
-            styles: (!patch.styles.is_empty()).then(|| patch.styles.join("; ")),
-        }
-    }
 }
 
 /// Every filed track with a known path, so a tool can work from one query.
@@ -343,9 +319,14 @@ pub fn scan_folder(folder: &Path, known: &[&FiledTrack]) -> FolderScan {
     scan
 }
 
-/// Top-level library folders that hold audio but no filed track points into them.
+/// Top-level library folders that hold audio but no filed track points into them. The list ends early once `stopped`
+/// says so.
 #[must_use]
-pub fn orphan_folders(library: &Path, tracks: &[FiledTrack]) -> Vec<OrphanFolder> {
+pub fn orphan_folders(
+    library: &Path,
+    tracks: &[FiledTrack],
+    stopped: &dyn Fn() -> bool,
+) -> Vec<OrphanFolder> {
     let Ok(entries) = std::fs::read_dir(library) else {
         return Vec::new();
     };
@@ -355,6 +336,9 @@ pub fn orphan_folders(library: &Path, tracks: &[FiledTrack]) -> Vec<OrphanFolder
         .collect();
     let mut out = Vec::new();
     for entry in entries.flatten() {
+        if stopped() {
+            break;
+        }
         if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }

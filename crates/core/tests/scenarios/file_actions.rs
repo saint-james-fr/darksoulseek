@@ -723,7 +723,7 @@ fn a_folder_no_track_is_filed_in_is_an_orphan() {
         )
         .expect("the filed tracks");
 
-    let orphans = dss_core::library::tools::orphan_folders(&library, &tracks);
+    let orphans = dss_core::library::tools::orphan_folders(&library, &tracks, &|| false);
 
     assert_eq!(orphans.len(), 1);
     assert_eq!(orphans[0].paths, [stray]);

@@ -231,21 +231,89 @@ fn an_old_report_never_deletes_a_file_filed_since() {
 }
 
 #[test]
-fn a_scan_made_while_the_drive_was_away_clears_nothing_once_it_is_back() {
+fn a_report_made_while_files_were_away_clears_nothing_once_they_are_back() {
     let mut library = Library::new(&[("A1", "Paper Girl"), ("A2", "Microscopic Blue")]);
     let first = library.filed("A1", "Paper Girl.flac");
     let second = library.filed("A2", "Microscopic Blue.flac");
-    let root = library.world.library_root();
-    let away = root.with_file_name("away");
-    fs::rename(&root, &away).expect("unmounted");
+    song(&library.world.library_root().join("Other/Song.flac"));
+    let away = library.world.library_root().with_file_name("away");
+    fs::rename(&library.album, &away).expect("moved out");
     let (report, _) = library.scan();
-    fs::rename(&away, &root).expect("mounted again");
+    fs::rename(&away, &library.album).expect("moved back");
 
     let applied = library.apply(report);
 
-    assert_eq!(applied.cleared, 0);
+    assert_eq!((applied.cleared, applied.failed.len()), (0, 2));
     assert_eq!(library.filed_at("A1"), Some(first));
     assert_eq!(library.filed_at("A2"), Some(second));
+}
+
+#[test]
+fn a_scan_is_refused_while_the_library_drive_is_away() {
+    let mut library = Library::new(&[("A1", "Paper Girl")]);
+    library.filed("A1", "Paper Girl.flac");
+    let (before, _) = library.scan();
+    let root = library.world.library_root();
+    fs::rename(&root, root.with_file_name("away")).expect("unmounted");
+
+    for mountpoint in [false, true] {
+        if mountpoint {
+            fs::create_dir(&root).expect("the empty folder a drive is mounted on");
+        }
+        library.world.advance(Duration::from_mins(1));
+        let refused = library
+            .world
+            .block_on(library_maintenance(&library.api, None, |_| {}));
+        let Err(CommandError::Invalid { message }) = refused else {
+            panic!("the scan ran: {refused:?}");
+        };
+        assert!(message.contains("check that its drive is connected"));
+    }
+    // Nothing was saved, so the page still opens on the last real scan.
+    let opened = library
+        .world
+        .block_on(load_library_maintenance(&library.api, None))
+        .expect("the scan from before");
+    assert_eq!(opened.json_path, before);
+    assert_eq!(opened.health.summary.missing_file, 0);
+}
+
+#[test]
+fn a_drive_that_goes_during_the_scan_leaves_no_report() {
+    let mut library = Library::new(&[("A1", "Paper Girl")]);
+    library.filed("A1", "Paper Girl.flac");
+    let root = library.world.library_root();
+
+    let refused =
+        library
+            .world
+            .block_on(library_maintenance(&library.api, None, move |progress| {
+                if progress.phase == "health" {
+                    fs::rename(&root, root.with_file_name("away")).expect("unmounted");
+                }
+            }));
+
+    assert!(matches!(refused, Err(CommandError::Invalid { .. })));
+    let opened = library
+        .world
+        .block_on(load_library_maintenance(&library.api, None));
+    assert!(opened.is_err(), "nothing was saved: {opened:?}");
+}
+
+#[test]
+fn a_file_that_is_gone_is_not_a_file_to_tag() {
+    let mut library = Library::new(&[("A1", "Paper Girl"), ("A2", "Microscopic")]);
+    library.filed("A1", "Paper Girl.flac");
+    let gone = library.filed("A2", "Microscopic.flac");
+    fs::remove_file(gone).expect("deleted by hand");
+
+    let scan = library
+        .world
+        .block_on(library_maintenance(&library.api, None, |_| {}))
+        .expect("the scan runs");
+
+    assert_eq!(scan.health.summary.missing_file, 1);
+    assert_eq!(scan.tag_changes, 1);
 }
 
 #[test]

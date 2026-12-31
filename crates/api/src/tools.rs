@@ -1,14 +1,13 @@
 //! Library tools (14.3): maintenance scan payloads, per-row fixes, and tracklist tools.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use domain::{Position, ReleaseId};
 use dss_core::App;
 use dss_core::collection::Discogs;
 use dss_core::library::audit::AuditClass;
-use dss_core::library::health_scan::HealthScanParts;
-use dss_core::library::tools::{FiledTrack, filed_tracks};
+use dss_core::library::report::RunReport;
+use dss_core::library::scan::LibraryScan;
 use dss_core::library::tracklist_check::TracklistError;
 use dss_core::library::{LocalFileError, OrphanAdoptError};
 use dss_runtime::Paths;
@@ -57,19 +56,20 @@ pub struct OrphanFolderDto {
     pub paths: Vec<String>,
 }
 
-pub(crate) fn health_dto(
-    delete_log_path: String,
-    (
-        report,
+/// The rows the page shows, and the plan a bulk apply may run. The log paths and the covers are added when the page
+/// asks, because they are not findings.
+pub(crate) fn scan_dtos(scan: LibraryScan) -> (HealthDto, RunReport) {
+    let LibraryScan {
+        audit: report,
         missing_on_disk,
         untracked,
         extra_copies,
-        duplicate_groups,
+        duplicates: duplicate_groups,
         orphan_folders,
-    ): HealthScanParts,
-) -> HealthDto {
+        plan,
+    } = scan;
     let count = |class: AuditClass| u32::try_from(report.count(class)).unwrap_or(u32::MAX);
-    HealthDto {
+    let health = HealthDto {
         summary: HealthSummaryDto {
             filed: u32::try_from(report.filed).unwrap_or(u32::MAX),
             agree: u32::try_from(report.agree).unwrap_or(u32::MAX),
@@ -160,31 +160,9 @@ pub(crate) fn health_dto(
                     .collect(),
             })
             .collect(),
-        delete_log_path,
-        rename_log_path: String::new(),
-        thumbs: Vec::new(),
-    }
-}
-
-pub(crate) async fn filed_for_scope<D, S, C>(
-    app: &Api<D, S, C>,
-    release: Option<u32>,
-) -> Result<(Vec<FiledTrack>, HashMap<ReleaseId, Vec<(String, String)>>), CommandError> {
-    let scoped = release.map(|id| ReleaseId(i64::from(id)));
-    app.read(move |conn| {
-        let tracks = filed_tracks(conn)?;
-        let tracks = match scoped {
-            Some(id) => tracks
-                .into_iter()
-                .filter(|track| track.release == id)
-                .collect(),
-            None => tracks,
-        };
-        let missing = dss_core::library::tools::missing_tracks_by_release(conn)?;
-        Ok::<_, dss_core::store::StoreError>((tracks, missing))
-    })
-    .await
-    .map_err(Into::into)
+        ..HealthDto::default()
+    };
+    (health, plan)
 }
 
 /// Drops one duplicate copy after the user picked which path to keep.
@@ -532,7 +510,7 @@ fn orphan_adopt_error(error: OrphanAdoptError) -> CommandError {
     }
 }
 
-fn local_error(error: &LocalFileError) -> CommandError {
+pub(crate) fn local_error(error: &LocalFileError) -> CommandError {
     match error {
         LocalFileError::UnknownRelease(_)
         | LocalFileError::UnknownTrack(_)
@@ -597,7 +575,7 @@ pub struct MissingOnDiskDto {
 }
 
 /// The library audit's summary, one count per class.
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthSummaryDto {
     pub filed: u32,
@@ -650,7 +628,7 @@ pub struct ExtraCopyDto {
 }
 
 /// Everything one health scan found.
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HealthDto {
     pub summary: HealthSummaryDto,
