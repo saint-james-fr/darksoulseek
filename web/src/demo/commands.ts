@@ -175,6 +175,7 @@ const needsYou = (): NeedsYouView => {
       thumbUrl: coverOf(release.record),
       lastSearchedAt: release.searchedAt,
       lanes: lanesOf(release),
+      waiting: [],
     }))
     .filter((row) => row.lanes.length > 0);
   return { rows, badge: rows.filter((row) => row.lanes.some(({ lane }) => lane !== "not_found_yet")).length };

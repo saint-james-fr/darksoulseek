@@ -14,6 +14,9 @@ use crate::values::Position;
 pub enum Lane {
     /// The library could not be written. Another retry cannot fix the path.
     CantFile,
+    /// A download is finished and the library cannot take it now: its drive is away, its disk is full, or the user
+    /// emptied it. It is filed by itself afterwards, but only a person can plug a drive in.
+    WaitingToFile,
     /// Several sources disagree and only the user can choose which one is meant (8.3).
     Contested,
     /// The album is short of its Discogs tracklist: a partial mix or a short folder copy (the reference's
@@ -36,6 +39,7 @@ impl Lane {
     pub const fn counts_toward_badge(self) -> bool {
         match self {
             Self::CantFile
+            | Self::WaitingToFile
             | Self::Contested
             | Self::IncompleteAlbum
             | Self::OutOfRetries

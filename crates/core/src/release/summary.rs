@@ -11,6 +11,7 @@ use domain::{
 use rusqlite::{Connection, Row};
 
 use super::columns::{from_i64, scope_from_sql};
+use super::needs_you::{WaitingFile, waiting_files};
 use super::store::{load_release, load_releases};
 use crate::jobs::{JobFailure, RELEASE_LIMIT, failures_for_release};
 use crate::settings::{read_ranking, read_settings};
@@ -66,6 +67,8 @@ pub struct ReleaseDetail {
     pub active_transfers: Vec<ActiveTransfer>,
     /// Jobs that gave up on this release, with the reason and the track. Kept after the Jobs monitor is cleared.
     pub failures: Vec<JobFailure>,
+    /// Finished downloads the library cannot take now.
+    pub waiting: Vec<WaitingFile>,
 }
 
 /// One row on the release or transfers page while a download is active.
@@ -234,6 +237,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
     let active_transfers = active_transfers(&release, queue_wait_minutes).collect();
     let progress = TrackProgress::of(&release, &ranked);
     let failures = failures_for_release(conn, id, RELEASE_LIMIT)?;
+    let waiting = waiting_files(conn)?.remove(&id).unwrap_or_default();
     let library_folder = release.album_folder().map(str::to_owned);
     Ok(Some(ReleaseDetail {
         summary: ReleaseSummary {
@@ -258,6 +262,7 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
         last_search: release.last_search,
         active_transfers,
         failures,
+        waiting,
     }))
 }
 

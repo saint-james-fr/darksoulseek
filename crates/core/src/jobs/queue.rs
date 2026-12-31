@@ -129,6 +129,7 @@ pub fn requeue_expired(conn: &Connection, now: Timestamp) -> Result<usize, Store
          SET state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
              last_error = CASE WHEN attempts >= max_attempts THEN 'lease expired on the last attempt'
                           ELSE last_error END,
+             waits_for = CASE WHEN attempts < max_attempts THEN waits_for END,
              lease_until = NULL
          WHERE state = 'running' AND lease_until <= ?1",
         [now.0],
@@ -299,7 +300,7 @@ pub fn finish(
                  SET attempts = attempts - :refund,
                      state = CASE WHEN (attempts - :refund) >= max_attempts THEN 'failed' ELSE 'queued' END,
                      run_after = :run_after, lease_until = NULL, last_error = :reason,
-                     last_attempt_at = :now
+                     last_attempt_at = :now, waits_for = :waits_for
                  WHERE id = :id AND attempts = :attempt AND state = 'running'",
                 named_params! {
                     ":id": id.0,
@@ -307,6 +308,7 @@ pub fn finish(
                     ":refund": refund,
                     ":run_after": now.plus(after).0,
                     ":reason": error.describe(),
+                    ":waits_for": error.waits_for(),
                     ":now": now.0,
                 },
             )?;
@@ -360,7 +362,8 @@ fn fail(
     now: Timestamp,
 ) -> Result<(), StoreError> {
     conn.execute(
-        "UPDATE jobs SET state = 'failed', lease_until = NULL, last_error = ?3, last_attempt_at = ?4
+        "UPDATE jobs SET state = 'failed', lease_until = NULL, last_error = ?3, last_attempt_at = ?4,
+             waits_for = NULL
          WHERE id = ?1 AND attempts = ?2 AND state = 'running'",
         (id.0, attempt, reason, now.0),
     )?;
