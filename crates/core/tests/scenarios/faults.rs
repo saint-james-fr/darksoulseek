@@ -339,6 +339,30 @@ fn a_short_refusal_by_the_engine_costs_a_download_a_minute_not_hours() {
     }
 }
 
+/// An API key with the read-only role: slskd looks healthy, and refuses every search and download for as long as the user
+/// leaves it so. Waiting would never end, and nothing would say why.
+#[test]
+fn a_key_that_may_only_read_is_reported_not_retried_in_silence() {
+    let (mut w, id) = hunted(&["alice"]);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.slskd().fail_next(SlskdError::ReadOnlyKey);
+    w.run_jobs_only();
+
+    let told = |w: &World| {
+        let failures = w.view(id).failures;
+        failures.iter().any(|job| job.reason.contains("readwrite"))
+    };
+    assert!(told(&w), "{:?}", w.view(id).failures);
+    let peer = &release(&w, id).sources[0];
+    assert_eq!(peer.rejected_at, None, "the peer was never asked");
+
+    w.user().hunt(id).unwrap();
+    w.slskd().fail_next(SlskdError::ReadOnlyKey);
+    w.run_jobs_only();
+    assert!(told(&w));
+    assert_eq!(w.job_count("queued"), 0);
+}
+
 /// slskd took the enqueue and never answered: it may still be asking the peer the track moves away from.
 #[test]
 fn an_enqueue_that_only_times_out_is_cancelled_before_another_peer_is_asked() {

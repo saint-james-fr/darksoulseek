@@ -179,6 +179,9 @@ impl fmt::Debug for SlskdApiKey {
 pub enum SlskdError {
     #[error("slskd refused the API key")]
     Unauthorized,
+    /// slskd knows the key but its role may not do this: it stays so until the user changes one of them.
+    #[error("slskd lets this API key only read; give it the readwrite role in slskd's settings")]
+    ReadOnlyKey,
     /// slskd answers but is not on the Soulseek network: its words, which name the connection state.
     #[error("slskd is not logged in to Soulseek: {0}")]
     NotLoggedIn(String),
@@ -215,7 +218,7 @@ impl SlskdError {
             Self::Unreachable(_) => JobError::retry_refunding(UNREACHABLE_RETRY, self),
             Self::Unauthorized => JobError::retry_refunding(UNAUTHORIZED_RETRY, self),
             Self::NotFound { .. } => JobError::retry(Duration::from_secs(1), self),
-            Self::Refused(_) | Self::Malformed(_) => JobError::permanent(self),
+            Self::ReadOnlyKey | Self::Refused(_) | Self::Malformed(_) => JobError::permanent(self),
         }
     }
 }

@@ -98,6 +98,7 @@ impl HttpSlskd {
             SlskdError::NotFound { reason, .. } => reason.as_str(),
             // Auth / rate / malformed are not peer enqueue refusals.
             SlskdError::Unauthorized
+            | SlskdError::ReadOnlyKey
             | SlskdError::NotLoggedIn(_)
             | SlskdError::RateLimited
             | SlskdError::Malformed(_) => return Err(error),
@@ -216,7 +217,8 @@ async fn check_status(response: Response, what: &str) -> Result<Response, SlskdE
     }
     let reason = payload::reason(&response.text().await.unwrap_or_default());
     Err(match status {
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => SlskdError::Unauthorized,
+        StatusCode::UNAUTHORIZED => SlskdError::Unauthorized,
+        StatusCode::FORBIDDEN => SlskdError::ReadOnlyKey,
         StatusCode::NOT_FOUND => SlskdError::NotFound {
             what: what.to_owned(),
             reason,

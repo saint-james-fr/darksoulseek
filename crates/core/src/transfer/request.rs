@@ -147,6 +147,7 @@ fn peer_failure(
         SlskdError::NotFound { .. }
         | SlskdError::Unreachable(_)
         | SlskdError::Unauthorized
+        | SlskdError::ReadOnlyKey
         | SlskdError::NotLoggedIn(_)
         | SlskdError::RateLimited
         | SlskdError::Malformed(_) => Err(error.into()),
