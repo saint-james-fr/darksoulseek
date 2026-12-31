@@ -9,14 +9,24 @@ import UiCover from "@/shared/ui/UiCover.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
 /**
- * Orphan map: Discogs typeahead on the release title. Hits and the pick are choice cards;
- * typing again and picking replaces the selection.
+ * The release title field, with Discogs under it.
+ *
+ * Linking is opt-in and happens only on the release title: the artist makes it more precise (Discogs matches
+ * "Broadcast Tender Buttons" better than "tender"), and a track field has no business listing releases. Picking a hit
+ * is never required — the typed words are a valid search on their own.
  */
 const props = defineProps<{
   modelValue: string;
+  /** What the artist field says, so the lookup is "artist title" rather than the title alone. */
   artist: string;
+  /** The link already chosen. While one is set the list stays closed, unless `browse`: the user is not searching for another. */
   selected: MatchDto | null;
   disabled?: boolean;
+  /**
+   * Naming the release is the whole task (an orphan folder), not one field of a search: the hits show without the
+   * focus, and a pick stays open to change, shown as a card under the field.
+   */
+  browse?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -25,10 +35,11 @@ const emit = defineEmits<{
 }>();
 
 const wrapper = ref<HTMLElement | null>(null);
+/** The user has not sent the list away; it also needs hits to show. */
+const listing = ref(props.browse);
 const active = ref(-1);
-/** Hide the list after a pick until the user types again. */
-const suppress = ref(false);
 
+/** The text in the field. Typing is echoed up; picking a hit is not, or it would look like the user edited it. */
 const draft = ref(props.modelValue);
 watch(
   () => props.modelValue,
@@ -41,6 +52,7 @@ const term = computed(() =>
   [props.artist.trim(), draft.value.trim()].filter((part) => part !== "").join(" "),
 );
 
+/** Small pause so a lookup runs once the user stops typing, not once per letter. */
 const debounced = ref("");
 let timer: ReturnType<typeof setTimeout> | undefined;
 watch(
@@ -56,10 +68,11 @@ watch(
   { immediate: true },
 );
 
-const canLookup = computed(() => !props.disabled && debounced.value.length >= 2);
+const choosing = computed(() => props.browse || props.selected === null);
+const canLookup = computed(() => !props.disabled && choosing.value && debounced.value.length >= 2);
 
 const matches = useQuery({
-  queryKey: computed(() => ["maintenance-orphan-discogs", debounced.value] as const),
+  queryKey: computed(() => ["discogs-link", debounced.value] as const),
   queryFn: () => commands.searchDiscogs(debounced.value, 6),
   enabled: canLookup,
   staleTime: 60_000,
@@ -67,20 +80,26 @@ const matches = useQuery({
 });
 
 const hits = computed(() => matches.data.value ?? []);
-const open = computed(() => !suppress.value && hits.value.length > 0);
+const open = computed(() => listing.value && choosing.value && hits.value.length > 0);
 
 const choose = (match: MatchDto) => {
   draft.value = match.title;
   active.value = -1;
-  suppress.value = true;
+  listing.value = false;
   emit("select", match);
 };
 
 const onInput = (value: string) => {
   draft.value = value;
   active.value = -1;
-  suppress.value = false;
+  listing.value = true;
   emit("update:modelValue", value);
+};
+
+const onFocus = () => {
+  if (!props.browse) {
+    listing.value = true;
+  }
 };
 
 const onKeydown = (event: KeyboardEvent) => {
@@ -108,7 +127,7 @@ const onKeydown = (event: KeyboardEvent) => {
       break;
     }
     case "Escape":
-      suppress.value = true;
+      listing.value = false;
       active.value = -1;
       break;
     default:
@@ -121,7 +140,7 @@ const onFocusOut = (event: FocusEvent) => {
   if (next instanceof Node && wrapper.value?.contains(next) === true) {
     return;
   }
-  suppress.value = true;
+  listing.value = false;
 };
 </script>
 
@@ -139,6 +158,7 @@ const onFocusOut = (event: FocusEvent) => {
         :disabled="disabled"
         autocomplete="off"
         @update:model-value="onInput"
+        @focus="onFocus"
         @keydown="onKeydown"
       />
       <ul v-if="open" class="matches" role="listbox" aria-label="Discogs releases">
@@ -160,7 +180,7 @@ const onFocusOut = (event: FocusEvent) => {
       </ul>
     </div>
     <UiChoiceCard
-      v-if="selected && !open"
+      v-if="browse && selected && !open"
       :title="`${selected.artist} — ${selected.title}`"
       :meta="discogsMatchLine(selected) || undefined"
       selected

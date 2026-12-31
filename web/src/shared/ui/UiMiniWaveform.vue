@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 
+import { notify } from "@/shared/notify";
 import UiIconButton from "@/shared/ui/UiIconButton.vue";
 
 const { src, label } = defineProps<{
@@ -35,8 +36,15 @@ const toggle = async () => {
   try {
     await element.play();
     playing.value = true;
-  } catch {
+  } catch (error) {
     playing.value = false;
+    // Pausing or another file before the sound started is not a failure.
+    if (!(error instanceof DOMException && error.name === "AbortError")) {
+      notify.error(`Could not play ${label}`, {
+        key: `play:${src}`,
+        description: "The file may be gone, or this browser cannot play its format.",
+      });
+    }
   }
 };
 

@@ -116,6 +116,12 @@ export const railCountsQuery = queryOptions({
   queryFn: () => commands.listReleases(RAIL_COUNTS_REQUEST),
 });
 
+/** The scan reports kept in the app's data folder. */
+export const libraryReportsQuery = queryOptions({
+  queryKey: ["library-reports"] as const,
+  queryFn: () => commands.listLibraryReports(),
+});
+
 /** The auto stages: switches, window, what blocks them, and what a pass would do. */
 export const autoQuery = queryOptions({
   queryKey: ["auto"] as const,

@@ -1,4 +1,3 @@
-import type { PrimaryKind } from "./release-action";
 import type { ReleaseView } from "@/shared/ipc";
 
 export type MenuActionKey =
@@ -10,7 +9,7 @@ export type MenuContext = {
   scope: ReleaseView["release"]["scope"];
   activeTransferCount: number;
   belowFloorCount: number;
-  primaryKind: PrimaryKind;
+  primaryKind: ReleaseView["primary"]["kind"];
 };
 
 /**

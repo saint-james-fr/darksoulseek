@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -191,6 +191,22 @@ describe("design tokens", () => {
     expect(painted).toEqual([]);
     // `light-dark()` is the one dual-appearance switch; a `dark:` utility would fork the theme.
     expect(classAttributes.filter((classes) => /\bdark:/.test(classes))).toEqual([]);
+  });
+
+  /** ESLint's import rule reads scripts only, so a borrowed stylesheet would tie two features together unseen. */
+  it("a feature never borrows another feature's stylesheet", () => {
+    const borrowed = styled.flatMap((path) => {
+      const feature = /^features[\\/][^\\/]+/.exec(path)?.[0];
+      return feature === undefined
+        ? []
+        : matches(read(path), /(?:<style\b[^>]*\bsrc=|@import\s+(?:url\()?)["']([^"']+)["']/g)
+            .map((target) =>
+              target.startsWith("@/") ? normalize(target.slice(2)) : join(dirname(path), target),
+            )
+            .filter((target) => target.startsWith("features") && !target.startsWith(join(feature, "/")))
+            .map((target) => `${path} → ${target}`);
+    });
+    expect(borrowed).toEqual([]);
   });
 
   it("uses the one shell breakpoint for every width media query", () => {

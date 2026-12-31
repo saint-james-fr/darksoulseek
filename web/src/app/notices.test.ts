@@ -1,13 +1,15 @@
 import { screen, waitFor } from "@testing-library/vue";
-import { expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { events, type ListRequest, type SettingsDto } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 
 import { releaseArtworkKey } from "@/features/release/use-release-artwork";
 
-import { releaseKeys } from "./queries";
+import { bridgeNotices } from "./notices";
+import { createQueryClient, releaseKeys } from "./queries";
 import { freshInstall, mockApp, page, renderApp, row } from "./testing";
+import { trackNoticeBridge } from "./testing-bridges";
 
 const queryKeyOf = (options: unknown): unknown => {
   if (typeof options !== "object" || options === null || !("queryKey" in options)) {
@@ -221,4 +223,87 @@ it("a page the menu does not know is ignored rather than guessed", async () => {
   await events.notice.emit({ kind: "show_page", page: "not-a-page" });
 
   expect(router.currentRoute.value.name).toBe("library");
+});
+
+/** The timing of the refreshes, on a bare client: what a burst costs, and when each part of it lands. */
+describe("the refresh windows", () => {
+  const listen = async () => {
+    mockCommands({});
+    vi.useFakeTimers();
+    // Far from zero, as a real clock is: the first notice must not look like it follows a refresh.
+    vi.setSystemTime(1_000_000);
+    const client = createQueryClient();
+    const refreshed: string[] = [];
+    vi.spyOn(client, "invalidateQueries").mockImplementation((options) => {
+      refreshed.push(keyIdOf(options));
+      return Promise.resolve();
+    });
+    const stop = await bridgeNotices(client);
+    trackNoticeBridge(stop);
+    return { refreshed, stop, count: (key: string) => refreshed.filter((seen) => seen === key).length };
+  };
+  const JOBS = '["jobs"]';
+  const LISTS = '["releases","list"]';
+  const change = () => events.notice.emit({ kind: "release_changed", release: 1 });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a single notice refreshes on the next tick, slow keys included", async () => {
+    const { count } = await listen();
+    await change();
+    expect(count(JOBS)).toBe(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([count(JOBS), count(LISTS)]).toEqual([1, 1]);
+  });
+
+  it("notices that keep coming refresh jobs every 200 ms and the lists every second", async () => {
+    const { count } = await listen();
+    // 41 notices over two seconds, 50 ms apart: later ones join the waiting refresh instead of pushing it back.
+    for (let elapsed = 0; elapsed <= 2_000; elapsed += 50) {
+      await change();
+      await vi.advanceTimersByTimeAsync(elapsed === 2_000 ? 0 : 50);
+    }
+    expect([count(JOBS), count(LISTS)]).toEqual([11, 3]);
+  });
+
+  it("the last notice of a burst is still refreshed, one window after the one before", async () => {
+    const { count } = await listen();
+    await change();
+    await vi.advanceTimersByTimeAsync(10);
+    await change();
+    await vi.advanceTimersByTimeAsync(189);
+    expect([count(JOBS), count(LISTS)]).toEqual([1, 1]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([count(JOBS), count(LISTS)]).toEqual([2, 1]);
+    await vi.advanceTimersByTimeAsync(800);
+    expect([count(JOBS), count(LISTS)]).toEqual([2, 2]);
+  });
+
+  it("a lost notice replaces the refreshes that were waiting, on both windows", async () => {
+    const { refreshed } = await listen();
+    await change();
+    await events.notice.emit({ kind: "invalidate_all" });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(refreshed).toEqual(["[]"]);
+  });
+
+  it("a notice after a lost one waits for the full refresh, and jobs still refresh on their own window", async () => {
+    const { refreshed } = await listen();
+    await events.notice.emit({ kind: "invalidate_all" });
+    await change();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(refreshed.filter((key) => key === "[]")).toHaveLength(1);
+    expect(refreshed).toContain(JOBS);
+    expect(refreshed).not.toContain(LISTS);
+  });
+
+  it("nothing fires once the app stops listening", async () => {
+    const { refreshed, stop } = await listen();
+    await change();
+    stop();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(refreshed).toEqual([]);
+  });
 });

@@ -9,6 +9,7 @@ import { computed, ref, watch } from "vue";
 import { authStatus, changeCredentials, endSession, failureText, MIN_PASSWORD_LENGTH } from "@/app/auth";
 import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -90,14 +91,10 @@ const save = async () => {
 </script>
 
 <template>
-  <section class="section" aria-labelledby="profile-title">
-    <header class="section-head">
-      <h2 id="profile-title">Profile</h2>
-      <p class="section-note">
-        The one account used to sign in to this server. Changing it signs out every other browser.
-      </p>
-    </header>
-
+  <UiSection
+    title="Profile"
+    note="The one account used to sign in to this server. Changing it signs out every other browser."
+  >
     <UiSettingsGroup>
       <UiSettingsRow label="Signed in as" description="The name you type on the sign-in page.">
         <code class="account-id">{{ accountId }}</code>
@@ -133,36 +130,10 @@ const save = async () => {
         </form>
       </UiSettingsRow>
     </UiSettingsGroup>
-  </section>
+  </UiSection>
 </template>
 
 <style scoped>
-.section {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
 .account-id {
   padding: var(--space-2xs) var(--space-sm);
   border: var(--border-hairline) solid var(--color-hairline);

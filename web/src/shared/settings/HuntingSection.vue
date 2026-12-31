@@ -6,6 +6,7 @@
 import { computed } from "vue";
 
 import type { PreferencesDto } from "@/shared/ipc";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 import UiSwitch from "@/shared/ui/UiSwitch.vue";
@@ -32,15 +33,10 @@ const includeWantlist = computed({
 </script>
 
 <template>
-  <section class="section" aria-labelledby="hunting-title">
-    <header class="section-head">
-      <h2 id="hunting-title">Hunting rules</h2>
-      <p class="section-note">
-        Control what the app starts on its own in the background. Hunts and downloads you trigger manually
-        always run regardless of these switches.
-      </p>
-    </header>
-
+  <UiSection
+    title="Hunting rules"
+    note="Control what the app starts on its own in the background. Hunts and downloads you trigger manually always run regardless of these switches."
+  >
     <UiSettingsGroup>
       <UiSettingsRow
         label="Download the best match automatically"
@@ -58,33 +54,5 @@ const includeWantlist = computed({
         <UiSwitch v-model="includeWantlist" label="Always include the Discogs wantlist" hide-label />
       </UiSettingsRow>
     </UiSettingsGroup>
-  </section>
+  </UiSection>
 </template>
-
-<style scoped>
-.section {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 60ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-</style>

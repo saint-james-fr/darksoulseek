@@ -21,6 +21,7 @@ it("names each connection, its state and what it means", async () => {
   await renderApp("/settings");
 
   const panel = await screen.findByRole("region", { name: "Connections" });
+  expect(within(panel).getByRole("table", { name: "Connections" })).toBeTruthy();
   const engine = within(panel).getByRole("row", { name: /Soulseek engine/ });
   expect(within(engine).getByText("OK")).toBeTruthy();
   expect(within(engine).getByText("Soulseek is connected and signed in.")).toBeTruthy();

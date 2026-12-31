@@ -14,7 +14,9 @@ import { invoke as tauriInvoke, type InvokeArgs, type InvokeOptions } from "@tau
 import * as tauriEvent from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
-export { clearMocks, mockIPC };
+export { mockIPC };
+/** @internal */
+export { clearMocks };
 export type { InvokeOptions } from "@tauri-apps/api/core";
 export type { Event, EventCallback, EventTarget } from "@tauri-apps/api/event";
 
