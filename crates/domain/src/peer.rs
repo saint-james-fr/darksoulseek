@@ -9,7 +9,7 @@ use crate::values::{PeerName, Timestamp};
 /// Peers to filter or deprioritize when ranking sources, read fresh for each `decide`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PeerFilters {
-    /// Offline skips with time still to run (accrued only while the app runs).
+    /// Offline skips with time still to run.
     pub offline_skipped: HashSet<PeerName>,
     /// Peers that refuse non-sharers (S4b); ranked after every other source at the same tier.
     pub non_sharer: HashSet<PeerName>,
@@ -25,12 +25,6 @@ impl PeerFilters {
     #[must_use]
     pub fn reputation_tier(&self, peer: &PeerName) -> u32 {
         self.queue_burns.get(peer).copied().unwrap_or(0).min(3)
-    }
-
-    /// True when this peer has ever burned a queue, for the UI to explain the tone it gives the name.
-    #[must_use]
-    pub fn has_history(&self, peer: &PeerName) -> bool {
-        self.queue_burns.get(peer).is_some_and(|burns| *burns > 0)
     }
 }
 

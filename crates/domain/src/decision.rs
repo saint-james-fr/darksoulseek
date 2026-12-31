@@ -13,7 +13,7 @@ pub struct Context {
     pub ranking: RankRules,
     /// Offline skips and non-sharer peers, read fresh for each input.
     pub peers: PeerFilters,
-    /// How long an offline skip runs (accrued only while the app runs).
+    /// How long an offline skip runs.
     pub offline_skip_window_ms: u64,
     /// How long a non-sharer refusal is remembered.
     pub non_sharer_memory_ms: u64,
