@@ -120,7 +120,7 @@ const density = useDensity();
           @confirm-delete="page.confirmDelete"
         />
 
-        <UiSelectionBar :count="page.selected.value.size" @clear="page.clearSelection()">
+        <UiSelectionBar :count="page.selection.size.value" @clear="page.selection.clear()">
           <template v-if="page.resolvedLane.value === 'names'">
             <UiButton size="sm" :disabled="page.running.value" @click="page.runSelectedNames('rename')">
               Rename

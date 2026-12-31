@@ -57,10 +57,8 @@ export const startFileAllMissing = (args: {
   );
 };
 
-/** A row that went through is unticked as it settles, so what was refused is what stays ticked. */
 type Selected = {
-  selected: ReadonlySet<string>;
-  untick: (key: string) => void;
+  isSelected: (key: string) => boolean;
   state: MaintenanceRunState;
 };
 
@@ -72,7 +70,7 @@ export const runSelectedNameActions = async (
   },
 ): Promise<void> => {
   const targets = args.rows.filter((row) => {
-    if (!args.selected.has(auditRowKey(row))) {
+    if (!args.isSelected(auditRowKey(row))) {
       return false;
     }
     return args.kind === "rename" ? maintenanceRowIsName(row) : maintenanceRowIsTag(row);
@@ -80,10 +78,7 @@ export const runSelectedNameActions = async (
   if (targets.length === 0) {
     return;
   }
-  const settle = (row: HealthRowDto) => {
-    args.untick(auditRowKey(row));
-    args.completeAuditRow(row);
-  };
+  const settle = args.completeAuditRow;
   if (args.kind === "tag") {
     void runMaintenanceEach({ ...WRITE_TAGS, targets, settle, state: args.state }, (row) =>
       commands.writeTrackTags(row.release, row.position),
@@ -103,14 +98,11 @@ export const runSelectedNameActions = async (
 export const runSelectedBrokenActions = (
   args: Selected & { rows: HealthRowDto[]; completeAuditRow: (row: HealthRowDto) => void },
 ): void => {
-  const targets = args.rows.filter((row) => args.selected.has(auditRowKey(row)));
+  const targets = args.rows.filter((row) => args.isSelected(auditRowKey(row)));
   if (targets.length === 0) {
     return;
   }
-  const settle = (row: HealthRowDto) => {
-    args.untick(auditRowKey(row));
-    args.completeAuditRow(row);
-  };
+  const settle = args.completeAuditRow;
   void runMaintenanceEach({ ...CLEAR, targets, settle, state: args.state }, (row) =>
     commands.clearStaleFiled(row.release, row.position),
   );
@@ -119,14 +111,11 @@ export const runSelectedBrokenActions = (
 export const runSelectedMissingActions = (
   args: Selected & { rows: MissingRow[]; completeMissingRow: (row: { path: string }) => void },
 ): void => {
-  const targets = args.rows.filter((row) => args.selected.has(missingRowKey(row.path)));
+  const targets = args.rows.filter((row) => args.isSelected(missingRowKey(row.path)));
   if (targets.length === 0) {
     return;
   }
-  const settle = (row: MissingRow) => {
-    args.untick(missingRowKey(row.path));
-    args.completeMissingRow(row);
-  };
+  const settle = args.completeMissingRow;
   void runMaintenanceBatch({ ...FILE, targets, settle, state: args.state }, (batch) =>
     commands.fileTracks(batch),
   );
@@ -135,12 +124,10 @@ export const runSelectedMissingActions = (
 /** Deletes files no track points at, after the user confirmed which. */
 export const deleteUntrackedFiles = (args: {
   paths: readonly string[];
-  untick: (key: string) => void;
   state: MaintenanceRunState;
   completeUntrackedRow: (path: string) => void;
 }): void => {
   const settle = ({ path }: { path: string }) => {
-    args.untick(untrackedRowKey(path));
     args.completeUntrackedRow(path);
   };
   void runMaintenanceEach(
@@ -152,7 +139,7 @@ export const deleteUntrackedFiles = (args: {
 export const runSelectedUntrackedActions = async (
   args: Selected & { rows: { path: string }[]; completeUntrackedRow: (path: string) => void },
 ): Promise<void> => {
-  const paths = args.rows.map((row) => row.path).filter((path) => args.selected.has(untrackedRowKey(path)));
+  const paths = args.rows.map((row) => row.path).filter((path) => args.isSelected(untrackedRowKey(path)));
   if (
     paths.length === 0 ||
     !(await confirmAction(

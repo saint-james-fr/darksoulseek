@@ -100,10 +100,10 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
     <div v-else :class="[ROW_HEAD, PICK_COVER_HEAD]">
       <span class="pick flex justify-center">
         <UiCheckbox
-          :model-value="page.allSelected.value"
+          :model-value="page.selection.all.value"
           label="Select every row"
           hide-label
-          @update:model-value="(on) => page.toggleAllSelected(on === true)"
+          @update:model-value="(on) => page.selection.toggleAll(on === true)"
         />
       </span>
       <span class="w-(--cover-size)" aria-hidden="true" />
@@ -134,10 +134,10 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         >
           <template #pick>
             <UiCheckbox
-              :model-value="page.isSelected(page.auditRowKey(row))"
+              :model-value="page.selection.has(page.auditRowKey(row))"
               :label="`Select ${row.artist} — ${row.album}`"
               hide-label
-              @update:model-value="(on) => page.toggleSelected(page.auditRowKey(row), on === true)"
+              @update:model-value="(on) => page.selection.toggle(page.auditRowKey(row), on === true)"
             />
           </template>
           <template #cover>
@@ -186,10 +186,10 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
     <div v-if="page.brokenRows.value.length > 0" :class="[ROW_HEAD, PICK_COVER_HEAD]">
       <span class="pick flex justify-center">
         <UiCheckbox
-          :model-value="page.allSelected.value"
+          :model-value="page.selection.all.value"
           label="Select every row"
           hide-label
-          @update:model-value="(on) => page.toggleAllSelected(on === true)"
+          @update:model-value="(on) => page.selection.toggleAll(on === true)"
         />
       </span>
       <span class="w-(--cover-size)" aria-hidden="true" />
@@ -220,10 +220,10 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         >
           <template #pick>
             <UiCheckbox
-              :model-value="page.isSelected(page.auditRowKey(row))"
+              :model-value="page.selection.has(page.auditRowKey(row))"
               :label="`Select ${row.artist} — ${row.album}`"
               hide-label
-              @update:model-value="(on) => page.toggleSelected(page.auditRowKey(row), on === true)"
+              @update:model-value="(on) => page.selection.toggle(page.auditRowKey(row), on === true)"
             />
           </template>
           <template #cover>
@@ -280,10 +280,10 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
     <div v-if="page.missingOnDisk.value.length > 0" :class="[ROW_HEAD, PICK_COVER_HEAD]">
       <span class="pick flex justify-center">
         <UiCheckbox
-          :model-value="page.allSelected.value"
+          :model-value="page.selection.all.value"
           label="Select every row"
           hide-label
-          @update:model-value="(on) => page.toggleAllSelected(on === true)"
+          @update:model-value="(on) => page.selection.toggleAll(on === true)"
         />
       </span>
       <span class="w-(--cover-size)" aria-hidden="true" />
@@ -313,10 +313,10 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         >
           <template #pick>
             <UiCheckbox
-              :model-value="page.isSelected(page.missingRowKey(row.path))"
+              :model-value="page.selection.has(page.missingRowKey(row.path))"
               :label="`Select ${row.title}`"
               hide-label
-              @update:model-value="(on) => page.toggleSelected(page.missingRowKey(row.path), on === true)"
+              @update:model-value="(on) => page.selection.toggle(page.missingRowKey(row.path), on === true)"
             />
           </template>
           <template #cover>
@@ -358,10 +358,10 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
     <div v-else :class="[ROW_HEAD, PICK_HEAD]">
       <span class="pick flex justify-center">
         <UiCheckbox
-          :model-value="page.allSelected.value"
+          :model-value="page.selection.all.value"
           label="Select every row"
           hide-label
-          @update:model-value="(on) => page.toggleAllSelected(on === true)"
+          @update:model-value="(on) => page.selection.toggleAll(on === true)"
         />
       </span>
       <span aria-hidden="true">File</span>
@@ -390,10 +390,10 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         >
           <template #pick>
             <UiCheckbox
-              :model-value="page.isSelected(page.untrackedRowKey(row.path))"
+              :model-value="page.selection.has(page.untrackedRowKey(row.path))"
               :label="`Select ${pathFileName(row.path)}`"
               hide-label
-              @update:model-value="(on) => page.toggleSelected(page.untrackedRowKey(row.path), on === true)"
+              @update:model-value="(on) => page.selection.toggle(page.untrackedRowKey(row.path), on === true)"
             />
           </template>
           <template #trailing>

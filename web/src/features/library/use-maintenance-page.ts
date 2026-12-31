@@ -25,6 +25,7 @@ import {
   resetMaintenanceOp,
 } from "./maintenance-op-store";
 import type { SummaryCell } from "@/shared/ui/summary-cell";
+import { useSelection } from "@/shared/ui/use-selection";
 import {
   maintenanceClassLabel,
   maintenanceClassTone,
@@ -66,7 +67,7 @@ import {
   startFileAllMissing,
   startRenameAllNames,
 } from "./maintenance-page-selected-actions";
-import { createSelectionState } from "./maintenance-page-selection";
+import { selectableKeysForLane } from "./maintenance-page-selection";
 import { useMaintenanceRowCommands } from "./maintenance-row-commands";
 import { createMaintenanceRows } from "./maintenance-row-progress";
 import { adjustSummaryForSettled, buildMaintenanceSummaryCells } from "./maintenance-page-summary";
@@ -743,7 +744,7 @@ export const useMaintenancePage = () => {
         `Delete ${maintenanceFilesLabel(paths.length)} from the library?\n\n${preview}\n\nThis cannot be undone.`,
       )
     ) {
-      deleteUntrackedFiles({ paths, untick, state: runState, completeUntrackedRow });
+      deleteUntrackedFiles({ paths, state: runState, completeUntrackedRow });
       if (extraInspector.value === inspected) {
         closeExtraInspector();
       }
@@ -758,25 +759,18 @@ export const useMaintenancePage = () => {
     }
   };
 
-  const {
-    selected,
-    isSelected,
-    toggleSelected,
-    selectableKeys,
-    allSelected,
-    toggleAllSelected,
-    clearSelection,
-  } = createSelectionState({
-    lane: resolvedLane,
-    nameRows: rows,
-    brokenRows,
-    missingPaths: missingOnDisk,
-    untrackedPaths: untracked,
-  });
-
-  const untick = (key: string) => {
-    toggleSelected(key, false);
-  };
+  // A fixed row is on its way out: it leaves the selection as it settles, so what was refused is what stays ticked.
+  const selection = useSelection(
+    () =>
+      selectableKeysForLane({
+        lane: resolvedLane.value,
+        nameRows: rows.value,
+        brokenRows: brokenRows.value,
+        missingPaths: missingOnDisk.value,
+        untrackedPaths: untracked.value,
+      }).filter((key) => !isRowSettling(key)),
+    () => resolvedLane.value,
+  );
 
   const thumbUrlFor = (release: number): string | null => {
     const entry = view.value?.thumbs?.find((thumb) => thumb.release === release);
@@ -791,41 +785,37 @@ export const useMaintenancePage = () => {
   const runSelectedNames = (kind: "rename" | "tag") => {
     void runSelectedNameActions({
       kind,
-      selected: selected.value,
+      isSelected: selection.has,
       rows: rows.value,
       state: runState,
       completeAuditRow,
-      untick,
     });
   };
 
   const runSelectedBroken = () => {
     runSelectedBrokenActions({
-      selected: selected.value,
+      isSelected: selection.has,
       rows: brokenRows.value,
       state: runState,
       completeAuditRow,
-      untick,
     });
   };
 
   const runSelectedMissing = () => {
     runSelectedMissingActions({
-      selected: selected.value,
+      isSelected: selection.has,
       rows: missingOnDisk.value,
       state: runState,
       completeMissingRow,
-      untick,
     });
   };
 
   const runSelectedUntracked = () => {
     void runSelectedUntrackedActions({
-      selected: selected.value,
+      isSelected: selection.has,
       rows: untracked.value,
       state: runState,
       completeUntrackedRow,
-      untick,
     });
   };
 
@@ -947,13 +937,7 @@ export const useMaintenancePage = () => {
     selectOrphanDiscogs,
     adoptOrphan,
     confirmDelete,
-    selected,
-    isSelected,
-    toggleSelected,
-    allSelected,
-    toggleAllSelected,
-    clearSelection,
-    selectableKeys,
+    selection,
     thumbUrlFor,
     openPathLog,
     runSelectedNames,

@@ -272,6 +272,40 @@ it("starts over with a new scan: the fixed rows and the boxes of the last one ar
   expect(await screen.findByText(/Old Name\.flac/)).toBeTruthy();
 });
 
+it("forgets the tick of a row that its own button fixed", async () => {
+  const writeTrackTags = vi.fn(() => null);
+  const tagRow = (album: string) => ({
+    ...health().rows[1],
+    album,
+    position: album,
+    path: `/lib/${album}.flac`,
+  });
+  await scanned({
+    libraryMaintenance: () => ({
+      ...maintenance(),
+      health: { ...health(), rows: [tagRow("First"), tagRow("Second")] } as ReturnType<typeof health>,
+    }),
+    writeTrackTags,
+  });
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select Artist — First" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Select Artist — Second" }));
+  const second = screen.getByRole("checkbox", { name: "Select Artist — Second" }).closest("li");
+  await userEvent.click(within(second as HTMLElement).getByRole("button", { name: "Write tag" }));
+  await waitFor(() => {
+    expect(screen.queryByRole("checkbox", { name: "Select Artist — Second" })).toBeNull();
+  });
+
+  expect(selectionBar().getByText(/1 selected/)).toBeTruthy();
+  await userEvent.click(selectionBar().getByRole("button", { name: "Write tags" }));
+
+  await waitFor(() => {
+    expect(writeTrackTags.mock.calls).toEqual([
+      [{ release: 1, position: "Second" }],
+      [{ release: 1, position: "First" }],
+    ]);
+  });
+});
+
 it("keeps every file when a delete is refused", async () => {
   const deleteUntracked = vi.fn(() => null);
   await scanned({ deleteUntracked });
