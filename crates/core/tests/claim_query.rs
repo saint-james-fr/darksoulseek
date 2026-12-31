@@ -226,6 +226,38 @@ fn the_same_work_is_enqueued_once() {
     );
 }
 
+/// What a finished download waits for is on the page while the job tries again, also when the app died during that try. A
+/// job that gave up waits for nothing any more: it is a failure, and listed as one.
+#[test]
+fn a_lost_run_keeps_what_it_waits_for_until_it_gives_up() {
+    let conn = open_in_memory().unwrap();
+    let file = JobPayload::FileTrack {
+        release: ReleaseId(1),
+        transfer: "1:1".into(),
+        position: "1".into(),
+        remote_path: "a\\one.flac".into(),
+    };
+    let waits_for = || -> Option<String> {
+        conn.query_row("SELECT waits_for FROM jobs", [], |row| row.get(0))
+            .unwrap()
+    };
+    let id = add(&conn, &file, Origin::User, T0);
+    claimed(&conn, T0).unwrap();
+    let away = JobError::retry_refunding(Duration::from_mins(1), "the drive is away");
+    done(&conn, id, Err(away), T0);
+    let mut now = T0;
+    for run in 1..=5 {
+        now = now.plus(Duration::from_mins(2));
+        assert_eq!(claimed(&conn, now), Some(id), "run {run}");
+        assert_eq!(waits_for().as_deref(), Some("the drive is away"));
+    }
+
+    now = now.plus(Duration::from_mins(2));
+    assert_eq!(claimed(&conn, now), None);
+    assert_eq!(state(&conn, id).unwrap().0, "failed");
+    assert_eq!(waits_for(), None);
+}
+
 /// The user asks for work automation already queued: that copy becomes the user's, so it stops waiting for the window
 /// and for its turn. The other way round nothing changes, and automation cannot cut a wait short.
 #[test]
