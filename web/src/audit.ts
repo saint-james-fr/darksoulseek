@@ -878,6 +878,7 @@ mockCommands({
     return {
       searchId: 1,
       query: named,
+      retried: false,
       catalog: null,
       suggestions: [
         {
@@ -892,6 +893,7 @@ mockCommands({
           covered: null,
           coverage: [],
           renumbered: false,
+          standsAlone: false,
           tracks,
         },
         {
@@ -906,6 +908,7 @@ mockCommands({
           covered: null,
           coverage: [],
           renumbered: false,
+          standsAlone: false,
           tracks,
         },
       ],

@@ -278,12 +278,13 @@ fn without_trailing_counters(stem: &str) -> String {
 }
 
 /// A Discogs title's keys: without a trailing reissue note first ("Shine On (Remastered)" finds "Shine On"),
-/// then whole, for peers who keep a mix name.
+/// then whole, for peers who keep a mix name, then with its featured clause: a title read off a file name is
+/// "Artist feat. Guest - Title", and dropping the clause would drop the title.
 fn title_keys(title: &str) -> Vec<String> {
     let stripped = normalize_for_match(without_trailing_note(title));
     let full = normalize_for_match(title.trim());
     let mut keys = Vec::new();
-    for key in [stripped, full] {
+    for key in [stripped, full, fold(title)] {
         if !key.is_empty() && !keys.contains(&key) {
             keys.push(key);
         }
@@ -345,7 +346,20 @@ fn words_around(key: &str, wanted: &str) -> Option<(usize, usize)> {
 mod verified_tests {
     use std::time::Duration;
 
-    use super::verified_match;
+    use super::{cover_tracklist, verified_match};
+
+    #[test]
+    fn a_title_read_off_a_file_name_with_a_guest_is_held_by_that_file() {
+        // A pick with no catalog titles its track with the file name. Cutting it at "feat." left the artist alone,
+        // so the file was not its own track and the download was refused as below the quality floor.
+        for name in [
+            "Sandman & Riverside Feat. Jeremy Ellis - Into Your Story (Kai Alce Distinctive Remix)",
+            "Sandman, Riverside, Jeremy Ellis - Into Your Story feat. Jeremy Ellis (Kai Alce DISTINCTIVE Remix)",
+        ] {
+            let path = format!("Music\\Compilation\\17 {name}.flac");
+            assert_eq!(cover_tracklist(&[name], &[&path]), [Some(0)], "{name}");
+        }
+    }
 
     #[test]
     fn a_shared_title_and_a_close_length_verify() {

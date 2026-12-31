@@ -79,6 +79,36 @@ pub fn track_queries(artist: &str, track_title: &str, remembered: Option<&str>) 
     ladder(remembered, vec![search_text(artist, track_title)])
 }
 
+/// Words that join names in a credit. Peers write "feat.", "ft", "&", "," or nothing for the same record, and
+/// Soulseek only answers with paths holding every word it is sent, so one of these hides most of the copies.
+const JOINING_WORDS: [&str; 3] = ["feat", "ft", "featuring"];
+
+/// Typed words as Soulseek should get them: every name stays, joining words, brackets and lone marks go. A leading
+/// "*" or "-" is Soulseek's own syntax and is left alone. Text that is nothing else is returned as typed.
+pub fn searchable(text: &str) -> String {
+    let bare = text.replace(
+        [
+            '(', ')', '[', ']', '{', '}', '"', '\u{201c}', '\u{201d}', ',', ';',
+        ],
+        " ",
+    );
+    let kept: Vec<&str> = bare
+        .split_whitespace()
+        .filter(|word| word.contains(char::is_alphanumeric))
+        .filter(|word| {
+            let word = word.strip_suffix('.').unwrap_or(word);
+            !JOINING_WORDS
+                .iter()
+                .any(|joiner| word.eq_ignore_ascii_case(joiner))
+        })
+        .collect();
+    if kept.is_empty() {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    } else {
+        kept.join(" ")
+    }
+}
+
 /// "Artist - Title", the shape most people type. No separator means no artist.
 pub fn split_artist_title(text: &str) -> (&str, &str) {
     let text = text.trim();
@@ -112,8 +142,10 @@ impl Basis {
         let (artist, title) = split_artist_title(query);
         Self {
             artist: fold(artist),
-            title: if title.is_empty() {
-                query.trim().to_owned()
+            // With no dash the credit and the title are one text, and dropping a featured clause from it would drop
+            // the title too: only the joining word goes.
+            title: if artist.is_empty() {
+                searchable(query)
             } else {
                 title.to_owned()
             },

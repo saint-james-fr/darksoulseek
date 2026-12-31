@@ -8,6 +8,15 @@ use dss_core::lookup::LookupTally;
 
 use super::World;
 
+/// Words sent as they are, with nothing to retry.
+fn spoken(words: &str) -> domain::lookup::ManualQuery {
+    domain::lookup::ManualQuery {
+        typed: words.to_owned(),
+        words: words.to_owned(),
+        ..Default::default()
+    }
+}
+
 impl World {
     /// P6's manual search: the typed words go to Soulseek, and what comes back is ranked by the shared engine.
     ///
@@ -31,7 +40,14 @@ impl World {
         fallbacks: &[String],
     ) -> domain::lookup::Lookup {
         let found = self
-            .block_on_lookup_with(words, mode, None, fallbacks)
+            .block_on_lookup_with(
+                domain::lookup::ManualQuery {
+                    blocked: fallbacks.to_vec(),
+                    ..spoken(words)
+                },
+                mode,
+                None,
+            )
             .expect("a lookup");
         self.last_search = Some(self.app.remember_lookup(found.clone()));
         self.timeline.record(
@@ -60,7 +76,7 @@ impl World {
     ) {
         let app = self.app.clone();
         let slskd = Arc::clone(&self.slskd);
-        let spoken = words.to_owned();
+        let query = spoken(words);
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let reporter = Arc::clone(&seen);
         let worker = app.clone();
@@ -68,10 +84,9 @@ impl World {
             worker
                 .lookup_with(
                     &*slskd,
-                    &spoken,
+                    &query,
                     mode,
                     catalog.as_ref(),
-                    &[],
                     move |partial, tally| {
                         reporter
                             .lock()
@@ -117,7 +132,7 @@ impl World {
         catalog: Option<&domain::lookup::CatalogLink>,
     ) -> domain::lookup::Lookup {
         let found = self
-            .block_on_lookup_with(words, mode, catalog, &[])
+            .block_on_lookup_with(spoken(words), mode, catalog)
             .expect("a lookup");
         self.last_search = Some(self.app.remember_lookup(found.clone()));
         self.timeline.record(
@@ -131,10 +146,30 @@ impl World {
         found
     }
 
+    /// The page's three fields, asked as the app asks them: cleaned up, then broadened while nothing is offered.
+    pub fn lookup_fields(
+        &mut self,
+        [artist, title, track]: [&str; 3],
+        catalog: Option<&domain::lookup::CatalogLink>,
+    ) -> domain::lookup::Lookup {
+        let query = domain::lookup::ManualQuery::from_fields(artist, title, track)
+            .expect("at least one field is filled");
+        let mode = if track.is_empty() {
+            domain::lookup::LookupMode::Release
+        } else {
+            domain::lookup::LookupMode::Track
+        };
+        let found = self
+            .block_on_lookup_with(query, mode, catalog)
+            .expect("a lookup");
+        self.last_search = Some(self.app.remember_lookup(found.clone()));
+        found
+    }
+
     /// A lookup that is expected to fail: the reason, as the page would show it.
     pub fn lookup_error(&mut self, words: &str, mode: domain::lookup::LookupMode) -> String {
         let failure = self
-            .block_on_lookup_with(words, mode, None, &[])
+            .block_on_lookup_with(spoken(words), mode, None)
             .expect_err("a lookup that should have failed");
         self.timeline.record(
             self.now(),

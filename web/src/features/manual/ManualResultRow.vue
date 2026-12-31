@@ -35,7 +35,10 @@ const emit = defineEmits<{
   downloadAnyway: [];
 }>();
 
-const coverage = computed(() => coverageOf(props.suggestion, props.catalog));
+/** The linked release this row is measured against: none when the file is another recording than its tracks. */
+const measured = computed(() => (props.suggestion.standsAlone ? null : props.catalog));
+
+const coverage = computed(() => coverageOf(props.suggestion, measured.value));
 
 const { bandFor } = useQualityBands();
 const check = computed(() => checkLabel(props.suggestion.check));
@@ -43,13 +46,13 @@ const check = computed(() => checkLabel(props.suggestion.check));
 /** The rows to show: the catalog's tracklist when linked (so missing tracks are visible), the folder's own files
  * when nothing named them. */
 const tracks = computed<PickedTrackDto[]>(() =>
-  props.catalog === null ? props.suggestion.tracks : props.catalog.tracks,
+  measured.value === null ? props.suggestion.tracks : measured.value.tracks,
 );
 
 /** With a catalog, a track is present when the folder covers it. Without one, every listed file is present: they
  * came from the folder itself. */
 const present = (index: number): boolean =>
-  props.catalog === null ? true : (props.suggestion.coverage[index] ?? false);
+  measured.value === null ? true : (props.suggestion.coverage[index] ?? false);
 
 const starting = computed(() => props.download?.status === "starting");
 const started = computed(() => (props.download?.status === "started" ? props.download.release : null));
@@ -77,7 +80,7 @@ const onRowClick = (event: MouseEvent) => {
         size="sm"
         @click="emit('toggle')"
       />
-      <UiCover :url="catalog?.thumbUrl" size="sm" />
+      <UiCover :url="measured?.thumbUrl" size="sm" />
       <div class="main">
         <span class="name-line">
           <button
@@ -111,6 +114,12 @@ const onRowClick = (event: MouseEvent) => {
               "
             />
           </template>
+          <UiPill
+            v-if="catalog && suggestion.standsAlone"
+            title="Another version than the linked tracks. It downloads as a release of its own."
+          >
+            Not on this release
+          </UiPill>
           <UiPill v-if="check" tone="warn">{{ check }}</UiPill>
           <UiPill v-if="suggestion.renumbered" tone="warn" title="Two files have the same track number">
             Numbered by file order
@@ -153,7 +162,7 @@ const onRowClick = (event: MouseEvent) => {
           <span class="position">{{ track.position }}</span>
           <span class="title">{{ track.title }}</span>
           <span class="duration">{{ durationText(track.durationSeconds) }}</span>
-          <span v-if="catalog" class="presence">
+          <span v-if="measured" class="presence">
             <TrackStateIcon
               :present="present(index)"
               :label="present(index) ? 'Found in this folder' : 'Missing from this folder'"

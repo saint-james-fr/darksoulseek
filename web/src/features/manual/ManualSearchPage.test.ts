@@ -19,6 +19,7 @@ const suggestion = (overrides: Partial<SuggestionDto> = {}): SuggestionDto => ({
   covered: null,
   coverage: [],
   renumbered: false,
+  standsAlone: false,
   tracks: [
     { position: "1", title: "Paper Girl", durationSeconds: 220 },
     { position: "2", title: "Microscopic", durationSeconds: 200 },
@@ -47,6 +48,7 @@ const catalog = (overrides: Partial<CatalogDto> = {}): CatalogDto => ({
 const lookup = (overrides: Partial<LookupDto> = {}): LookupDto => ({
   searchId: 99,
   query: "Broadcast Tender Buttons",
+  retried: false,
   catalog: null,
   suggestions: [suggestion()],
   hidden: 0,
@@ -371,14 +373,52 @@ it("says when peers answered but none held a matching folder", async () => {
   expect(await screen.findByText(/7 peers answered, but none held a folder/)).toBeTruthy();
 });
 
-it("says when a narrower query had to be used", async () => {
-  mockApp({ lookupSoulseek: () => lookup({ query: "*roadcast Tender Buttons" }) });
+it("says nothing when only joining words were left out of the query", async () => {
+  mockApp({ lookupSoulseek: () => lookup({ query: "Tender Buttons" }) });
+  await renderApp("/search");
+  await search();
+
+  await screen.findByRole("list", { name: "Soulseek results" });
+  expect(screen.queryByText(/results are for/)).toBeNull();
+});
+
+it("shows the file's own name when it is not one of the linked tracks", async () => {
+  mockApp({
+    lookupSoulseek: () =>
+      lookup({
+        catalog: catalog(),
+        suggestions: [
+          suggestion({
+            name: "Broadcast - Paper Girl (Other Remix)",
+            files: 1,
+            covered: 0,
+            coverage: [false, false, false],
+            standsAlone: true,
+            tracks: [{ position: "7", title: "Broadcast - Paper Girl (Other Remix)", durationSeconds: 300 }],
+          }),
+        ],
+      }),
+  });
+  await renderApp("/search");
+  await search();
+
+  const results = await screen.findByRole("list", { name: "Soulseek results" });
+  expect(within(results).getByText("Not on this release")).toBeTruthy();
+  expect(within(results).queryByText(/of 3 tracks/)).toBeNull();
+  await userEvent.click(within(results).getByRole("button", { name: "Show the tracklist" }));
+  expect(
+    within(results).getByRole("button", { name: "Download Broadcast - Paper Girl (Other Remix)" }),
+  ).toBeTruthy();
+});
+
+it("says when another query had to be used", async () => {
+  mockApp({ lookupSoulseek: () => lookup({ query: "*roadcast Tender Buttons", retried: true }) });
   await renderApp("/search");
   await search();
 
   expect(
     await screen.findByText(
-      /Soulseek blocks some search phrases, so it retried as “\*roadcast Tender Buttons”/,
+      /Nothing usable for the full search, so these results are for “\*roadcast Tender Buttons”/,
     ),
   ).toBeTruthy();
 });

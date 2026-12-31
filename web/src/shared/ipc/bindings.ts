@@ -810,8 +810,10 @@ export type LiveView = {
 export type LookupDto = {
 	/**  Names this lookup in `download_suggestion`. Zero when nothing was asked. */
 	searchId: number,
-	/**  The words actually sent, whitespace collapsed. */
+	/**  The words actually sent, without joining words ("feat.") and marks. */
 	query: string,
+	/**  The first words sent offered nothing, and `query` is a later try. */
+	retried: boolean,
 	/**  The Discogs release the search was linked to, when it was. */
 	catalog: CatalogDto | null,
 	suggestions: SuggestionDto[],
@@ -1191,6 +1193,11 @@ export type SuggestionDto = {
 	 *  have no catalog tracklist to show instead).
 	 */
 	tracks: PickedTrackDto[],
+	/**
+	 *  Another recording than the linked release's tracks: it downloads as a release of its own, and `tracks` names
+	 *  it, not the catalog.
+	 */
+	standsAlone: boolean,
 	/**  Two files read as the same track number, so the folder's tracks are numbered by file order. The page warns. */
 	renumbered: boolean,
 };

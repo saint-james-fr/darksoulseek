@@ -21,7 +21,8 @@ use crate::search::{
     Basis, FileCheck, Folder, MatchMode, MatchRules, PeerAnswer, RankRules, SourceCheck,
     SourceVerdict, base_name, best_match, check_file, check_source, cover_tracklist,
     expected_file_count, folders_of, is_incomplete, match_folder, normalize_for_match,
-    strip_discogs_suffix, track_folders_of,
+    only_matching_files, search_text_variants, searchable, strip_discogs_suffix, track_folders_of,
+    without_discogs_numbers,
 };
 use crate::source::SourceFile;
 use crate::values::PeerName;
@@ -44,7 +45,8 @@ pub struct CatalogLink {
     /// What a folder is judged against: the catalog's artist and either its release title or the one track searched
     /// for. The typed words stay a second basis, because peers file things their own way (`best_match`).
     pub basis: Basis,
-    /// The same title under the artist name the search was made with, when the user's fields named one.
+    /// A second basis from the user's own fields: the artist name the search was made with, and in a track search
+    /// the title as typed.
     pub credited: Option<Basis>,
     /// The tracklist the page shows as "what the folder should hold": the whole release, or the single track.
     pub tracks: Vec<FetchedTrack>,
@@ -87,7 +89,8 @@ impl CatalogLink {
         match found {
             Some(track) => Self {
                 basis: catalog_basis(&release, &track.title),
-                credited: None,
+                // The typed words may be shorter than the pressing's title, and then name its other versions too.
+                credited: Some(catalog_basis(&release, typed)),
                 tracks: vec![track.clone()],
                 track: Some(track),
                 release,
@@ -109,7 +112,7 @@ impl CatalogLink {
         let artist = artist.trim();
         self.credited = (!artist.is_empty()).then(|| Basis {
             artist: artist.to_owned(),
-            title: self.basis.title.clone(),
+            title: self.credited.as_ref().unwrap_or(&self.basis).title.clone(),
             catalog_number: String::new(),
         });
         self
@@ -128,6 +131,87 @@ fn catalog_basis(release: &FetchedRelease, title: &str) -> Basis {
             .map(normalize_for_match)
             .unwrap_or_default(),
     }
+}
+
+/// What a manual search asks Soulseek, and what it asks next when nothing comes of it. Soulseek answers only with
+/// paths holding every word sent, so each step drops words; the typed words still judge every answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ManualQuery {
+    /// The user's words, all fields in order: what answers are judged against.
+    pub typed: String,
+    /// The words sent first.
+    pub words: String,
+    /// Tried in order while no answer is worth offering.
+    pub broader: Vec<String>,
+    /// Tried when nobody answers at all. The network blocks some phrases outright ("Michael Jackson"), while the
+    /// same words with the first letter wildcarded ("*ichael Jackson") or without that word answer at once.
+    pub blocked: Vec<String>,
+}
+
+impl ManualQuery {
+    /// The page's three fields. `None` when they are all blank.
+    #[must_use]
+    pub fn from_fields(artist: &str, title: &str, track: &str) -> Option<Self> {
+        let typed = lookup_query(&[artist, title, track].join(" "))?;
+        let credit = without_discogs_numbers(artist);
+        // Peers file a compilation under "VA" or nothing: "Various" finds few of them.
+        let names_nobody = matches!(
+            normalize_for_match(&credit).as_str(),
+            "various" | "various artists"
+        );
+        let credit = if names_nobody && !(title.trim().is_empty() && track.trim().is_empty()) {
+            String::new()
+        } else {
+            searchable(&credit)
+        };
+        let (title_words, track_words) = (searchable(title), searchable(track));
+        let words = join_words(&[&credit, &title_words, &track_words]);
+
+        let mut broader = Vec::new();
+        if track_words.is_empty() {
+            // The first artist and the A side.
+            broader.extend(search_text_variants(artist, title).pop());
+        } else {
+            // The track may sit on another release, whose path never says this one's title.
+            broader.push(join_words(&[&credit, &track_words]));
+            // A version is worded many ways ("(X Remix)", "[X Mix]"): last, the first artist and the bare title.
+            let bare = track.split(['(', '[']).next().unwrap_or(track);
+            if !bare.trim().is_empty() {
+                broader.extend(search_text_variants(artist, bare).pop());
+            }
+        }
+        let mut asked = vec![normalize_for_match(&words)];
+        broader.retain(|query| {
+            let key = normalize_for_match(query);
+            let fresh = !key.is_empty() && !asked.contains(&key);
+            asked.push(key);
+            fresh
+        });
+        Some(Self {
+            typed,
+            blocked: unblocked_queries(&words),
+            words,
+            broader,
+        })
+    }
+}
+
+fn join_words(parts: &[&str]) -> String {
+    lookup_query(&parts.join(" ")).unwrap_or_default()
+}
+
+/// The first word wildcarded, then the words without it.
+fn unblocked_queries(words: &str) -> Vec<String> {
+    let mut queries = Vec::with_capacity(2);
+    let (first, rest) = words.split_once(' ').unwrap_or((words, ""));
+    if first.chars().count() > 1 {
+        let tail: String = words.chars().skip(1).collect();
+        queries.push(format!("*{tail}"));
+    }
+    if !rest.is_empty() {
+        queries.push(rest.to_owned());
+    }
+    queries
 }
 
 /// One folder (or, in track mode, one file) the network offered for the typed words.
@@ -155,12 +239,26 @@ pub struct Suggestion {
     pub covered: Option<usize>,
     /// With a linked catalog: one entry per catalog track, in tracklist order, saying whether this folder holds it.
     pub coverage: Option<Vec<bool>>,
+    /// Files picked by their own names, out of a folder that is not the release: a track search's file, or the
+    /// record's track on a compilation.
+    pub picked_files: bool,
+}
+
+impl Suggestion {
+    /// Whether this is a recording the linked pressing does not list (another remix, say). Downloading it as one of
+    /// the pressing's tracks would refuse it or name it wrong, so it becomes a release of its own.
+    #[must_use]
+    pub fn stands_alone(&self) -> bool {
+        self.picked_files && self.covered.unwrap_or_default() == 0
+    }
 }
 
 /// What the page shows for one typed search: the words it actually used, and what came back, best first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lookup {
     pub query: String,
+    /// The first words sent offered nothing, and `query` is a later try.
+    pub retried: bool,
     pub mode: LookupMode,
     pub suggestions: Vec<Suggestion>,
     /// Answers whose files were all rejected by the size check, and how many. P6 says these are hidden or ranked
@@ -195,6 +293,7 @@ pub fn lookup(
     let Some(query) = lookup_query(words) else {
         return Lookup {
             query: String::new(),
+            retried: false,
             mode,
             suggestions: Vec::new(),
             hidden: 0,
@@ -227,17 +326,15 @@ pub fn lookup(
 
     // Judged against the typed words, exactly as a typed query judges a release search's answers. Nothing is written
     // to any release: this is the step before a release exists.
-    let mut kept: Vec<(Folder, u16, Option<Vec<bool>>)> = Vec::new();
+    let judge = |folder_text: &str, names: &str| {
+        best_match(folder_text, names, &basis, typed_basis, matching)
+    };
+    let mut kept: Vec<(Folder, u16, Option<Vec<bool>>, bool)> = Vec::new();
     let mut hidden = 0_u32;
     for folder in folders {
-        let coverage = catalog.and_then(|link| coverage_of(&folder, &link.tracks));
-        let judged = best_match(
-            &folder.folder_text,
-            &folder.file_names_text,
-            &basis,
-            typed_basis,
-            matching,
-        );
+        let mut folder = folder;
+        let mut coverage = catalog.and_then(|link| coverage_of(&folder, &link.tracks));
+        let mut judged = judge(&folder.folder_text, &folder.file_names_text);
         // A linked tracklist is itself evidence: a folder named "Broadcast" with the record's track names in it is
         // the release even when the folder name never says "Tender Buttons".
         let accepted = judged.passes
@@ -245,21 +342,31 @@ pub fn lookup(
                 link.track.is_none()
                     && coverage_makes_it_the_release(&folder, link, coverage.as_deref())
             });
+        let mut picked_files = mode == LookupMode::Track;
         if !accepted {
-            continue;
+            // Not the release, but it may hold it: a compilation names the artist in the file, not in the folder.
+            let Some(held) = only_matching_files(folder, |text, name| judge(text, name).passes)
+            else {
+                continue;
+            };
+            folder = held;
+            picked_files = true;
+            judged = judge(&folder.folder_text, &folder.file_names_text);
+            coverage = catalog.and_then(|link| coverage_of(&folder, &link.tracks));
         }
         let verdict = verdict_of(&folder);
         if verdict.check == SourceCheck::Suspect {
             hidden = hidden.saturating_add(1);
             continue;
         }
-        kept.push((folder, judged.score, coverage));
+        kept.push((folder, judged.score, coverage, picked_files));
     }
 
     // Completeness without a tracklist: what a folder of this shape usually holds, from the answers themselves.
     let counts: Vec<usize> = kept
         .iter()
-        .map(|(folder, _, _)| folder.files.len())
+        .filter(|(_, _, _, picked_files)| !picked_files)
+        .map(|(folder, _, _, _)| folder.files.len())
         .collect();
     let expected = match mode {
         // A track is one file; a track suggestion is never "incomplete".
@@ -269,14 +376,14 @@ pub fn lookup(
 
     let mut suggestions: Vec<Suggestion> = kept
         .into_iter()
-        .map(|(folder, match_score, coverage)| {
+        .map(|(folder, match_score, coverage, picked_files)| {
             let verdict = verdict_of(&folder);
             let covered = coverage
                 .as_ref()
                 .map(|held| held.iter().filter(|held| **held).count());
             Suggestion {
                 rank: 0,
-                name: name_of(&folder, mode),
+                name: name_of(&folder, picked_files && folder.files.len() == 1),
                 incomplete: match catalog {
                     // With a tracklist, "complete" means every catalog track is in the folder, not a guess about
                     // how many files a folder of this shape usually holds.
@@ -311,16 +418,18 @@ pub fn lookup(
                 match_score,
                 covered,
                 coverage,
+                picked_files,
             }
         })
         .collect();
 
-    // The order the rest of the app uses: the size check first, then completeness (coverage when a catalog named
-    // the tracks, a folder's shape when nothing did), then tier in the user's order, then how well the words
-    // matched, then the peer's willingness.
+    // The order the rest of the app uses: the size check first, then folders that are the release before files picked
+    // out of other folders, then completeness (coverage when a catalog named the tracks, a folder's shape when
+    // nothing did), then tier in the user's order, then how well the words matched, then the peer's willingness.
     suggestions.sort_by_key(|suggestion| {
         (
             suggestion.verdict.check,
+            suggestion.picked_files,
             std::cmp::Reverse(suggestion.covered.unwrap_or_default()),
             rules.tier_order.rank(suggestion.tier),
             suggestion.incomplete,
@@ -335,6 +444,7 @@ pub fn lookup(
     }
     Lookup {
         query,
+        retried: false,
         mode,
         suggestions,
         hidden,
@@ -445,24 +555,21 @@ fn verdict_of(folder: &Folder) -> SourceVerdict {
 
 /// What the suggestion is called before it becomes a release: the folder's last component, or the file's name
 /// without its extension. Both are the peer's own words, since no catalog has named this yet.
-fn name_of(folder: &Folder, mode: LookupMode) -> String {
-    match mode {
-        LookupMode::Release => {
-            let last = folder
-                .directory
-                .rsplit(['\\', '/'])
-                .find(|component| !component.is_empty())
-                .unwrap_or(&folder.directory);
-            last.trim().to_owned()
-        }
-        LookupMode::Track => {
-            let name = base_name(folder.files.first().map_or("", |file| &file.file.path));
-            name.rsplit_once('.')
-                .map_or(name, |(stem, _)| stem)
-                .trim()
-                .to_owned()
-        }
+fn name_of(folder: &Folder, by_file: bool) -> String {
+    if by_file {
+        let name = base_name(folder.files.first().map_or("", |file| &file.file.path));
+        return name
+            .rsplit_once('.')
+            .map_or(name, |(stem, _)| stem)
+            .trim()
+            .to_owned();
     }
+    let last = folder
+        .directory
+        .rsplit(['\\', '/'])
+        .find(|component| !component.is_empty())
+        .unwrap_or(&folder.directory);
+    last.trim().to_owned()
 }
 
 /// The words a folder's own name suggests as "artist - title", for the release a pick creates. The peer's folder

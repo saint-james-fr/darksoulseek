@@ -693,3 +693,180 @@ fn a_linked_search_accepts_folders_filed_under_the_credited_name() {
         "the credited name still has to be in the folder"
     );
 }
+
+fn asked(artist: &str, title: &str, track: &str) -> ManualQuery {
+    ManualQuery::from_fields(artist, title, track).unwrap_or_else(|| panic!("a filled field"))
+}
+
+#[test]
+fn a_blocked_phrase_is_retried_with_a_wildcard_then_without_its_first_word() {
+    let query = asked("Michael Jackson", "Thriller", "");
+    assert_eq!(query.words, "Michael Jackson Thriller");
+    assert_eq!(
+        query.blocked,
+        ["*ichael Jackson Thriller", "Jackson Thriller"],
+        "the documented workaround keeps the whole query, then drops the blocked word"
+    );
+    assert_eq!(asked("", "Thriller", "").blocked, ["*hriller"]);
+    assert_eq!(ManualQuery::from_fields(" ", "", ""), None);
+}
+
+#[test]
+fn soulseek_is_sent_the_names_without_the_words_that_join_them() {
+    // Measured 2026-12-31: 3 peers answered with "Featuring" in the query, 28 without it.
+    let release = asked(
+        "Sandman & Riverside Featuring Jeremy Ellis",
+        "Into Your Story",
+        "",
+    );
+    assert_eq!(
+        release.words,
+        "Sandman Riverside Jeremy Ellis Into Your Story"
+    );
+    assert_eq!(release.broader, ["sandman into your story"]);
+
+    let track = asked(
+        "Sandman & Riverside feat. Jeremy Ellis",
+        "Into Your Story",
+        "Into Your Story(Kai Alcé DISTINCTIVE Remix)",
+    );
+    assert_eq!(
+        track.broader,
+        [
+            "Sandman Riverside Jeremy Ellis Into Your Story Kai Alcé DISTINCTIVE Remix",
+            "sandman into your story"
+        ],
+        "without the release's title, then the first artist and the bare track"
+    );
+
+    assert_eq!(asked("Various", "Tresor II", "").words, "Tresor II");
+    assert_eq!(asked("Ft.", "", "").words, "Ft.", "nothing else was typed");
+}
+
+/// Real answers for "Into Your Story": the record is only shared as a track of compilations.
+fn compilation_answers() -> Vec<PeerAnswer> {
+    [
+        "Defected In The House Croatia 2016 [FLAC]\\17 Sandman & Riverside Feat. Jeremy Ellis - Into Your Story (Kai Alcé Distinctive Remix).flac",
+        "The Sound Of Soul Heaven Miami 2015\\23 Sandman - Into Your Story feat. Jeremy Ellis (Kai Alce DISTINCTIVE Remix).flac",
+        "Up The Volume\\Phonetic Brothers - Into Your Story (Original Mix).flac",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(index, path)| answer(&format!("peer-{index}"), vec![flac(path, 400)]))
+    .collect()
+}
+
+fn into_your_story() -> FetchedRelease {
+    let mut release = fetched(
+        "Into Your Story",
+        &[
+            ("A", "Into Your Story (Original DISTINCTIVE Vocal Remix)"),
+            ("B", "Into Your Story (KZREKchampa Club Dub)"),
+        ],
+    );
+    "Sandman & Riverside Featuring Jeremy Ellis".clone_into(&mut release.catalog.artist);
+    release
+}
+
+#[test]
+fn a_linked_release_is_found_as_a_track_of_a_compilation() {
+    let link = CatalogLink::release(into_your_story());
+    let mut answers = compilation_answers();
+    // The B side, under the pressing's own name for it, next to tracks of other records.
+    answers.push(answer(
+        "b-side",
+        vec![
+            flac(
+                "Comp\\03 Sandman & Riverside - Into Your Story (KZREKchampa Club Dub).flac",
+                400,
+            ),
+            flac("Comp\\04 Somebody Else - Another Song.flac", 400),
+        ],
+    ));
+
+    let found = lookup(
+        "Sandman & Riverside Featuring Jeremy Ellis Into Your Story",
+        LookupMode::Release,
+        &answers,
+        rules(),
+        MatchRules::default(),
+        Some(&link),
+    );
+
+    assert_eq!(found.suggestions.len(), 3, "not the other artist's song");
+    let b_side = &found.suggestions[0];
+    assert_eq!(b_side.peer.0, "b-side", "it holds one of the linked tracks");
+    assert_eq!(b_side.files.len(), 1, "only the file that is the record");
+    assert_eq!(b_side.covered, Some(1));
+    assert!(!b_side.stands_alone());
+    let remix = &found.suggestions[1];
+    assert!(
+        remix.name.contains("Remix"),
+        "named by the file: {}",
+        remix.name
+    );
+    assert!(
+        remix.stands_alone(),
+        "this pressing does not list the Kai Alcé remix"
+    );
+}
+
+#[test]
+fn a_folder_that_is_the_release_ranks_above_a_compilation_track() {
+    let link = CatalogLink::release(into_your_story());
+    let mut answers = compilation_answers();
+    answers.push(answer(
+        "folder",
+        vec![flac(
+            "Sandman & Riverside - Into Your Story\\untitled.flac",
+            400,
+        )],
+    ));
+
+    let found = lookup(
+        "Sandman & Riverside Into Your Story",
+        LookupMode::Release,
+        &answers,
+        rules(),
+        MatchRules::default(),
+        Some(&link),
+    );
+
+    assert_eq!(found.suggestions[0].peer.0, "folder");
+    assert!(!found.suggestions[0].stands_alone());
+}
+
+#[test]
+fn a_linked_track_search_also_offers_the_versions_the_typed_words_name() {
+    let link = CatalogLink::track(into_your_story(), "Into Your Story")
+        .credited_to("Sandman & Riverside Featuring Jeremy Ellis");
+
+    let found = lookup(
+        "Sandman & Riverside Featuring Jeremy Ellis Into Your Story",
+        LookupMode::Track,
+        &compilation_answers(),
+        rules(),
+        MatchRules::default(),
+        Some(&link),
+    );
+
+    assert_eq!(found.suggestions.len(), 2);
+    assert!(found.suggestions.iter().all(Suggestion::stands_alone));
+}
+
+#[test]
+fn words_after_a_featured_credit_still_judge_the_answers() {
+    // "featuring" used to cut the typed words there, leaving only the artist to judge by.
+    let answers = [answer(
+        "peer",
+        vec![flac("Mix\\Sandman & Riverside - Another Song.flac", 400)],
+    )];
+
+    let found = run(
+        "Sandman & Riverside Featuring Jeremy Ellis Into Your Story",
+        LookupMode::Track,
+        &answers,
+    );
+
+    assert!(found.suggestions.is_empty());
+}

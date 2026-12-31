@@ -508,6 +508,7 @@ it("sends a row to manual search with its artist and title, and starts it", asyn
   const lookupSoulseek = vi.fn(() => ({
     searchId: 1,
     query: "",
+    retried: false,
     catalog: null,
     suggestions: [],
     hidden: 0,
@@ -554,6 +555,7 @@ it("sends the whole release to manual search", async () => {
   const lookupSoulseek = vi.fn(() => ({
     searchId: 1,
     query: "",
+    retried: false,
     catalog: null,
     suggestions: [],
     hidden: 0,
