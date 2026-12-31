@@ -210,7 +210,7 @@ fn the_same_work_is_enqueued_once() {
     let conn = open_in_memory().unwrap();
     let first = enqueue(&conn, &search(1), Origin::Auto, T0).unwrap();
     assert!(first.is_some());
-    assert_eq!(enqueue(&conn, &search(1), Origin::User, T0).unwrap(), None);
+    assert_eq!(enqueue(&conn, &search(1), Origin::Auto, T0).unwrap(), None);
 
     let running = claimed(&conn, T0).unwrap();
     assert_eq!(enqueue(&conn, &search(1), Origin::User, T0).unwrap(), None);
@@ -220,6 +220,49 @@ fn the_same_work_is_enqueued_once() {
             .unwrap()
             .is_some()
     );
+}
+
+/// The user asks for work automation already queued: that copy becomes the user's, so it stops waiting for the window
+/// and for its turn. The other way round nothing changes, and automation cannot cut a wait short.
+#[test]
+fn a_better_ask_raises_the_queued_copy() {
+    let conn = open_in_memory().unwrap();
+    let later = T0.plus(Duration::from_mins(10));
+    let queued = add(&conn, &search(1), Origin::Background, later);
+
+    assert_eq!(
+        enqueue(&conn, &search(1), Origin::Background, T0).unwrap(),
+        None
+    );
+    assert_eq!(claimed(&conn, T0), None, "the wait stands");
+
+    let raised = enqueue(&conn, &search(1), Origin::User, T0).unwrap();
+    assert_eq!(raised, Some(queued), "the same row, not a second one");
+    assert_eq!(
+        enqueue(&conn, &search(1), Origin::Background, T0).unwrap(),
+        None
+    );
+    let Claim::Job(job) = claim(&conn, T0, LEASE, CLOSED.gates(true), CLOSED).unwrap() else {
+        panic!("the user's work runs while the window is closed");
+    };
+    assert_eq!((job.id, job.origin), (queued, Origin::User));
+}
+
+/// A failed try waits before the next one. Asking again is the user saying "now".
+#[test]
+fn the_user_asking_again_ends_the_wait() {
+    let conn = open_in_memory().unwrap();
+    let id = add(&conn, &search(1), Origin::User, T0);
+    let running = claimed(&conn, T0).unwrap();
+    let retry = JobError::retry(Duration::from_mins(10), "slskd hiccup");
+    done(&conn, running, Err(retry), T0);
+    assert_eq!(claimed(&conn, T0), None);
+
+    assert_eq!(
+        enqueue(&conn, &search(1), Origin::User, T0).unwrap(),
+        Some(id)
+    );
+    assert_eq!(claimed(&conn, T0), Some(id));
 }
 
 #[test]

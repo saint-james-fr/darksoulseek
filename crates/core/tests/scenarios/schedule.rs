@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use domain::schedule::Weekday;
-use domain::{ReleaseStatus, Schedule};
+use domain::{JobPayload, ReleaseStatus, Schedule};
 use dss_testkit::{FakePeer, World, release_tracks};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
@@ -89,6 +89,28 @@ fn schedule_window_respected() {
         w.view(id).summary.search,
         dss_core::release::SearchActivity::Idle,
         "the search ran once the window opened"
+    );
+}
+
+/// The track's own wait ends while the window is closed, so a held search is already queued when the user clicks.
+#[test]
+fn search_now_runs_although_an_automatic_search_waits_for_the_window() {
+    let mut w = World::new();
+    let id = w.sync(&release_tracks(1, "Broadcast - Tender Buttons", &POSITIONS));
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().save_schedule(closed_now()).unwrap();
+    w.advance(Duration::from_mins(16));
+    assert_eq!(w.run_until_idle(), [], "held by the window");
+
+    w.user().search_now(id, "A1").unwrap();
+
+    assert_eq!(
+        w.run_until_idle(),
+        [JobPayload::TrackSearch {
+            release: id,
+            track: "A1".into(),
+        }]
     );
 }
 

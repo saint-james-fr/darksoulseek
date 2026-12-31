@@ -40,7 +40,9 @@ const fn priority(origin: Origin) -> i64 {
     }
 }
 
-/// Adds a job. Returns `None` when the same work (same dedupe key) is already queued or running.
+/// Adds a job. The same work (same dedupe key) is kept once: a queued copy takes the better origin and the earlier
+/// start, so what the user asks for is not held back by the copy automation queued before. The same or a lower origin
+/// leaves its wait alone, except for the user, who can end one. Returns `None` when nothing changed.
 pub fn enqueue(
     conn: &Connection,
     payload: &JobPayload,
@@ -56,7 +58,12 @@ pub fn enqueue(
                  state, run_after, max_attempts)
              VALUES (:kind, :release_id, :payload, :origin, :priority, :slot_group, :serial_key, :dedupe_key,
                  'queued', :run_after, :max_attempts)
-             ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed' DO NOTHING
+             ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed' DO UPDATE
+                 SET origin = excluded.origin, priority = excluded.priority,
+                     run_after = min(run_after, excluded.run_after)
+                 WHERE state = 'queued'
+                   AND (excluded.priority < priority
+                        OR (excluded.origin = 'user' AND excluded.run_after < run_after))
              RETURNING id",
             named_params! {
                 ":kind": kind,
