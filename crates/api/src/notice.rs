@@ -40,6 +40,8 @@ pub enum Notice {
     RankingChanged,
     /// The stored settings changed: every page that shows them rereads.
     SettingsChanged,
+    /// Ask `get_needs_you` again.
+    NeedsYouChanged,
     /// The menu asked for a page (story 2.3). The window is already open — the menu cannot reach a hidden one — so
     /// this only moves the router, which is the one thing a menu item can meaningfully ask for.
     ShowPage {
@@ -60,6 +62,7 @@ impl From<dss_core::Notice> for Notice {
             dss_core::Notice::EngineChanged => Self::EngineChanged,
             dss_core::Notice::RankingChanged => Self::RankingChanged,
             dss_core::Notice::SettingsChanged => Self::SettingsChanged,
+            dss_core::Notice::NeedsYouChanged => Self::NeedsYouChanged,
         }
     }
 }
@@ -100,6 +103,7 @@ mod tests {
             (dss_core::Notice::EngineChanged, "engine_changed"),
             (dss_core::Notice::RankingChanged, "ranking_changed"),
             (dss_core::Notice::SettingsChanged, "settings_changed"),
+            (dss_core::Notice::NeedsYouChanged, "needs_you_changed"),
         ] {
             assert_eq!(wire(notice), format!(r#"{{"kind":"{kind}"}}"#));
         }

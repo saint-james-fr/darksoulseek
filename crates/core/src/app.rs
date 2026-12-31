@@ -35,6 +35,8 @@ pub enum Notice {
     RankingChanged,
     /// The stored settings changed: every client should reread them rather than keep what it had.
     SettingsChanged,
+    /// A background scan found other answers than the ones last served by [`App::needs_you`].
+    NeedsYouChanged,
 }
 
 /// Slow listeners lag and resync (`RecvError::Lagged` → invalidate everything) rather than stall writers.
@@ -354,7 +356,14 @@ impl App {
                 })
                 .await;
             match scan {
-                Ok(snapshot) => app.store_needs_you(Arc::new(snapshot), full),
+                Ok(snapshot) => {
+                    let changed = previous.is_none_or(|served| *served != snapshot);
+                    app.store_needs_you(Arc::new(snapshot), full);
+                    // Whoever asked was given the old answers, and nothing else may happen for hours.
+                    if changed {
+                        drop(app.announcer.notices.send(Notice::NeedsYouChanged));
+                    }
+                }
                 Err(error) => {
                     app.restore_needs_you_dirty(dirty, marked_full);
                     tracing::warn!(%error, "refreshing the Needs you snapshot failed");
