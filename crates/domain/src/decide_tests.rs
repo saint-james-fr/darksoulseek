@@ -95,7 +95,7 @@ fn table_test_for(input: &Input) -> fn() {
         Input::PickedFolder(_) => {
             folders::picking_a_folder_makes_an_other_release_from_its_file_names
         }
-        Input::RetriesExhausted { .. } => crate::hunting::tests::exhausted_retries_search_again,
+        Input::SearchDue { .. } => crate::hunting::tests::a_due_search_moves_its_wait,
         Input::DownloadBest => crate::acquire::tests::download_best_queues_a_transfer_per_track,
         Input::AutoDownloadBest => crate::acquire::tests::automation_keeps_a_failed_source_rejected,
         Input::DownloadBestAnyway => crate::acquire::tests::take_anyway_allows_a_below_floor_source,
@@ -160,7 +160,7 @@ fn every_input_variant_has_a_table_test() {
         Input::DiscogsMetadata(Box::new(fetched(&["A1"]))),
         Input::PickedFolder(Box::new(folders::picked())),
         Input::DiscogsMetadata(Box::new(fetched(&["A1"]))),
-        Input::RetriesExhausted {
+        Input::SearchDue {
             position: "1".into(),
         },
         Input::DownloadBest,

@@ -687,6 +687,15 @@ fn track_from_row(row: &Row<'_>) -> Result<Track, StoreError> {
             });
         }
     };
+    // Older versions could store both waits. The one that still has a next try stands, the retry first: the same
+    // `COALESCE` the job queue finds due tracks with.
+    let mut hunt = hunt_from_columns(row)?;
+    let mut retry = retry_from_columns(row)?;
+    if hunt.is_some() && retry.is_some_and(|retry| retry.next_try_at.is_some()) {
+        hunt = None;
+    } else if hunt.is_some() {
+        retry = None;
+    }
     Ok(Track {
         position: Position(row.get(0)?),
         title: row.get(1)?,
@@ -697,8 +706,8 @@ fn track_from_row(row: &Row<'_>) -> Result<Track, StoreError> {
         wanted: row.get(3)?,
         outcome,
         query_memory: memory_from_sql(row.get(6)?, "tracks.query_memory")?,
-        hunt: hunt_from_columns(row)?,
-        retry: retry_from_columns(row)?,
+        hunt,
+        retry,
     })
 }
 

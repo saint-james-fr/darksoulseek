@@ -78,7 +78,8 @@ pub struct Track {
     /// The query this track's searches start with (S8).
     pub query_memory: Option<QueryMemory>,
     /// Set while track searches keep finding nothing, so the next try waits (P8). Cleared as soon as a search
-    /// finds a source, and never set for a track that is filed or unticked.
+    /// finds a source, and never set for a track that is filed or unticked, or while `retry` is: a track has one
+    /// wait at a time, or a search that moves one of them leaves the other due for ever.
     pub hunt: Option<TrackHunt>,
     /// Set while automatic download retries are running (10.2), and cleared when a download succeeds, when the
     /// track is filed or unticked, or when the budget is spent.
@@ -191,6 +192,8 @@ pub enum InvariantViolation {
     HuntedTrackNotMissing(Position),
     #[error("track {0} is filed or unticked but still waits for a retry")]
     RetriedTrackNotMissing(Position),
+    #[error("track {0} waits for a search and for a retry at once")]
+    TwoWaits(Position),
 }
 
 impl TransferState {
@@ -335,6 +338,9 @@ impl Release {
                 return Err(InvariantViolation::RetriedTrackNotMissing(
                     track.position.clone(),
                 ));
+            }
+            if track.hunt.is_some() && track.retry.is_some() {
+                return Err(InvariantViolation::TwoWaits(track.position.clone()));
             }
         }
         for source in &self.sources {

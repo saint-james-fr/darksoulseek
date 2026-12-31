@@ -37,6 +37,11 @@ pub enum Input {
     SearchTrackNow {
         position: Position,
     },
+    /// The job queue saw one track's wait end, on the hunt loop (P8) or the retry ladder (10.2): queue its search and
+    /// move the wait on in the same transaction, so a search that fails for good cannot leave it due.
+    SearchDue {
+        position: Position,
+    },
     /// Manual search picked a Discogs release the library does not hold (P6, story 13.1): it becomes an "Other"
     /// release with every track wanted. The auto stages never feed an "Other" release.
     ManualRelease(Box<FetchedRelease>),
@@ -48,10 +53,6 @@ pub enum Input {
     /// credit is read off the folder (`lookup::guess_credit`); linking Discogs afterwards is `ManualRelease`, which
     /// keeps the tracks and sources already there.
     PickedFolder(Box<PickedFolder>),
-    /// Every automatic download retry for one track is spent: search the release again, above the floor (10.4).
-    RetriesExhausted {
-        position: Position,
-    },
     /// Queue every wanted, missing track from the best ranked source (story 6.2). The user asked, so a source a
     /// failure rejected is tried again and the retry ladder is skipped.
     DownloadBest,

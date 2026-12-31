@@ -9,7 +9,7 @@
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use domain::{JobPayload, Timestamp};
+use domain::{JobPayload, ReleaseId, Timestamp};
 use rusqlite::{Connection, OptionalExtension, named_params};
 
 use super::kinds::{SLOT_GROUPS, meta};
@@ -209,8 +209,6 @@ pub fn claim(
     window: Window,
 ) -> Result<Claim, StoreError> {
     requeue_expired(conn, now)?;
-    enqueue_due_track_searches(conn, now)?;
-    enqueue_due_retries(conn, now)?;
     enqueue_unsearched_hunts(conn, now)?;
     let mut statement = conn.prepare_cached(&CLAIM)?;
     loop {
@@ -370,99 +368,42 @@ fn after_failure(conn: &Connection, id: JobId, now: Timestamp) {
     }
 }
 
-/// 10.2: a failed track whose wait has ended gets one automatic retry, as a track search that asks the peers
-/// again. Dispatching **advances the wait to the next rung in the same statement**, so a claim can never see it
-/// due twice — that was an endless loop. The budget (`TrackRetry::MAX_ATTEMPTS`) ends the ladder, and the last
-/// rung asks for a fresh release search (10.4).
-fn enqueue_due_retries(conn: &Connection, now: Timestamp) -> Result<usize, StoreError> {
-    let enqueued = conn.execute(
-        "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, serial_key, dedupe_key,
-             state, run_after, max_attempts)
-         SELECT 'track_search', t.release_id,
-             json_object('kind', 'track_search', 'release', t.release_id, 'track', t.position),
-             'auto', 1, 'search', NULL,
-             'track-search:' || t.release_id || ':' || t.position,
-             'queued', :now, 5
-         FROM tracks t JOIN releases r ON r.id = t.release_id
-         WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
-           AND t.retry_next_try_at IS NOT NULL AND t.retry_next_try_at <= :now
-           AND t.retry_attempts < :max
-         ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed' DO NOTHING",
-        named_params! { ":now": now.0, ":max": i64::from(domain::TrackRetry::MAX_ATTEMPTS) },
-    )?;
-    if enqueued == 0 {
-        return Ok(0);
-    }
-    // One attempt spent, next wait already running. The last attempt leaves no wait, so nothing retries it again.
-    conn.execute(
-        "UPDATE tracks
-         SET retry_attempts = retry_attempts + 1,
-             retry_next_try_at = CASE WHEN retry_attempts + 1 >= :max THEN NULL
-                 ELSE :now + CASE retry_attempts + 1
-                     WHEN 1 THEN 1800000 WHEN 2 THEN 3600000 WHEN 3 THEN 7200000
-                     WHEN 4 THEN 14400000 ELSE 86400000 END END
-         WHERE wanted = 1 AND outcome = 'missing'
-           AND retry_next_try_at IS NOT NULL AND retry_next_try_at <= :now
-           AND retry_attempts < :max",
-        named_params! { ":now": now.0, ":max": i64::from(domain::TrackRetry::MAX_ATTEMPTS) },
-    )?;
-    Ok(enqueued)
-}
-
 /// A hunt that has never had a release search, and has no whole-folder source left, gets one. That is a manual
 /// pick whose folder failed: per-track searches only rebuild a mix, while a release search finds another peer
 /// holding the whole record. Excluded once any release-search job exists, so a failed search is not re-queued on
 /// every claim.
-fn enqueue_unsearched_hunts(conn: &Connection, now: Timestamp) -> Result<usize, StoreError> {
-    let enqueued = conn.execute(
-        "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, serial_key, dedupe_key,
-             state, run_after, max_attempts)
-         SELECT 'release_search', r.id,
-             json_object('kind', 'release_search', 'release', r.id),
-             'user', 0, 'search', NULL,
-             'release-search:' || r.id,
-             'queued', :now, 5
-         FROM releases r
-         WHERE r.hunt = 'hunting'
-           AND EXISTS (SELECT 1 FROM tracks t
-                       WHERE t.release_id = r.id AND t.wanted = 1 AND t.outcome = 'missing')
-           AND NOT EXISTS (SELECT 1 FROM jobs j
-                       WHERE j.release_id = r.id AND j.kind = 'release_search')
-           AND (
-               (r.last_search_at IS NULL
-                AND NOT EXISTS (SELECT 1 FROM sources s
-                            WHERE s.release_id = r.id AND s.found_by = 'release_search'
-                              AND s.rejected_at IS NULL))
-               OR (r.download_requested_at IS NOT NULL
-                   AND r.download_requested_at > COALESCE(r.last_search_at, 0)
-                   AND NOT EXISTS (SELECT 1 FROM transfers t
-                               WHERE t.release_id = r.id
-                                 AND t.state IN ('requested', 'queued_at_peer', 'in_progress')))
-           )",
-        named_params! { ":now": now.0 },
-    )?;
-    Ok(enqueued)
-}
-
-/// P8: a missing track whose wait has ended is queued for another search. The wait lives on the track row, so it
-/// survives a restart, and the claim materializes it — the job that set the wait has already finished, so its
-/// dedupe key is free by now.
-fn enqueue_due_track_searches(conn: &Connection, now: Timestamp) -> Result<usize, StoreError> {
-    let enqueued = conn.execute(
-        "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, serial_key, dedupe_key,
-             state, run_after, max_attempts)
-         SELECT 'track_search', t.release_id,
-             json_object('kind', 'track_search', 'release', t.release_id, 'track', t.position),
-             'background', 2, 'search', NULL,
-             'track-search:' || t.release_id || ':' || t.position,
-             'queued', :now, 5
-         FROM tracks t JOIN releases r ON r.id = t.release_id
-         WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
-           AND t.hunt_next_try_at IS NOT NULL AND t.hunt_next_try_at <= :now
-         ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed' DO NOTHING",
-        named_params! { ":now": now.0 },
-    )?;
-    Ok(enqueued)
+fn enqueue_unsearched_hunts(conn: &Connection, now: Timestamp) -> Result<(), StoreError> {
+    let unsearched = conn
+        .prepare_cached(
+            "SELECT r.id FROM releases r
+             WHERE r.hunt = 'hunting'
+               AND EXISTS (SELECT 1 FROM tracks t
+                           WHERE t.release_id = r.id AND t.wanted = 1 AND t.outcome = 'missing')
+               AND NOT EXISTS (SELECT 1 FROM jobs j
+                           WHERE j.release_id = r.id AND j.kind = 'release_search')
+               AND (
+                   (r.last_search_at IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM sources s
+                                WHERE s.release_id = r.id AND s.found_by = 'release_search'
+                                  AND s.rejected_at IS NULL))
+                   OR (r.download_requested_at IS NOT NULL
+                       AND r.download_requested_at > COALESCE(r.last_search_at, 0)
+                       AND NOT EXISTS (SELECT 1 FROM transfers t
+                                   WHERE t.release_id = r.id
+                                     AND t.state IN ('requested', 'queued_at_peer', 'in_progress')))
+               )",
+        )?
+        .query_map([], |row| row.get(0).map(ReleaseId))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for release in unsearched {
+        enqueue(
+            conn,
+            &JobPayload::ReleaseSearch { release },
+            Origin::User,
+            now,
+        )?;
+    }
+    Ok(())
 }
 
 fn next_due(
@@ -473,7 +414,7 @@ fn next_due(
     // The jobs branches walk `jobs_claimable` in order and stop at the first row, never an aggregate: `min(run_after)`
     // cannot use the `run_after` prefix of the index, so it reads every queued job to find the row the ordered scan
     // finds first (1.4 ms against 0.03 ms with 50k queued jobs). Each arm is a subquery because `ORDER BY … LIMIT`
-    // cannot attach to a `UNION ALL` arm directly. The track branches keep `min`, because no index orders `tracks` by
+    // cannot attach to a `UNION ALL` arm directly. The track branch keeps `min`, because no index orders `tracks` by
     // their schedule and `ORDER BY … LIMIT 1` would sort the table instead.
     let due: Option<i64> = conn.query_row(
         "SELECT min(at) FROM (
@@ -485,14 +426,11 @@ fn next_due(
                  SELECT lease_until AS at FROM jobs WHERE state = 'running'
                      ORDER BY lease_until LIMIT 1)
              UNION ALL
-             SELECT min(t.hunt_next_try_at) AS at FROM tracks t JOIN releases r ON r.id = t.release_id
+             SELECT min(COALESCE(t.retry_next_try_at, t.hunt_next_try_at)) AS at
+                 FROM tracks t JOIN releases r ON r.id = t.release_id
                  WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
-                   AND t.hunt_next_try_at > :now
-             UNION ALL
-             SELECT min(t.retry_next_try_at) AS at FROM tracks t JOIN releases r ON r.id = t.release_id
-                 WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
-                   AND t.retry_next_try_at > :now AND t.retry_attempts < :max)",
-        named_params! { ":now": now.0, ":max": i64::from(domain::TrackRetry::MAX_ATTEMPTS) },
+                   AND COALESCE(t.retry_next_try_at, t.hunt_next_try_at) > :now)",
+        named_params! { ":now": now.0 },
         |row| row.get(0),
     )?;
     let due = due.map(Timestamp);

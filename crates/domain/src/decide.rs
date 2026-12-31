@@ -6,9 +6,7 @@ use crate::acquire::{
     local_file_filed, track_filed, track_repathed, transfer_observed,
 };
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
-use crate::hunting::{
-    retries_exhausted, search_finished, search_jobs, search_track_now, stop_hunt,
-};
+use crate::hunting::{search_due, search_finished, search_jobs, search_track_now, stop_hunt};
 use crate::input::{FetchedRelease, FetchedTrack, Input, ListedRelease, PickedFolder};
 use crate::release::{HuntState, Release, Scope, Track, TrackOutcome, TransferState};
 use crate::source::{FoundBy, Source};
@@ -34,10 +32,10 @@ pub fn decide(release: &Release, input: Input, ctx: &Context) -> Result<Decision
         Input::StopHunt => Ok(stop_hunt(release, ctx)),
         Input::SearchFinished(finished) => Ok(search_finished(release, &finished, ctx)),
         Input::SearchTrackNow { position } => search_track_now(release, &position),
+        Input::SearchDue { position } => search_due(release, &position, ctx),
         Input::ManualRelease(fetched) => manual_release(release, &fetched),
         Input::DiscogsMetadata(fetched) => Ok(discogs_metadata(release, &fetched)),
         Input::PickedFolder(picked) => picked_folder(release, &picked, ctx),
-        Input::RetriesExhausted { position } => retries_exhausted(release, &position),
         Input::DownloadBest => download_best(release, ctx),
         Input::AutoDownloadBest => download_best_automatic(release, ctx),
         Input::DownloadBestAnyway => download_best_anyway(release, ctx),

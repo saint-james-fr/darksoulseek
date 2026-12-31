@@ -10,6 +10,7 @@ use tokio::task::{self, JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, warn};
 
+use super::due::queue_due_searches;
 use super::kinds::shown_on;
 use super::queue::{self, Claim};
 use super::{ClaimedJob, JobError, JobId};
@@ -107,12 +108,15 @@ impl<E: JobExecutor> Runner<E> {
     }
 
     pub async fn claim(&self) -> Result<Claim, StoreError> {
-        let now = self.clock.now();
+        let clock = Arc::clone(&self.clock);
+        let announcer = self.announcer.clone();
         let lease = self.config.lease;
         let engine_ready = self.engine.borrow().is_ready();
         let zone = Arc::clone(&self.zone);
         self.writer
             .call(move |conn| {
+                queue_due_searches(conn, &*clock, &announcer)?;
+                let now = clock.now();
                 let window = crate::schedule::window(conn, now, &*zone)?;
                 queue::claim(conn, now, lease, window.gates(engine_ready), window)
             })

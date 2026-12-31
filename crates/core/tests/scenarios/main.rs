@@ -26,6 +26,7 @@ mod retry_api;
 mod row_actions;
 mod schedule;
 mod search;
+mod search_waits;
 mod soulseek;
 mod sync;
 mod timeline;

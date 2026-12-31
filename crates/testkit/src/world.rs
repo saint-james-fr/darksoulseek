@@ -436,6 +436,42 @@ impl World {
         ran
     }
 
+    /// Runs at most `limit` due jobs, without the transfer monitor. For a test that must end even when the queue
+    /// would refill itself for ever, or that must stop between two jobs.
+    pub fn run_at_most(&mut self, limit: usize) -> Vec<JobPayload> {
+        for _ in 0..limit {
+            let ran = self
+                .runtime
+                .block_on(self.runner.run_one())
+                .expect("job runner");
+            if ran.is_none() {
+                break;
+            }
+        }
+        drop(self.drain_notices());
+        let mut ran = Vec::new();
+        while let Ok(payload) = self.ran.try_recv() {
+            self.timeline
+                .record(self.clock.now(), "job", format!("ran {payload:?}"));
+            ran.push(payload);
+        }
+        ran
+    }
+
+    /// One transfer monitor tick. Returns how many transfers changed.
+    pub fn tick_transfers(&mut self) -> usize {
+        let changed = self
+            .runtime
+            .block_on(transfer_monitor_tick(
+                &self.app,
+                &self.slskd,
+                Origin::Background,
+            ))
+            .expect("transfer monitor");
+        drop(self.drain_notices());
+        changed
+    }
+
     pub fn advance(&mut self, by: Duration) {
         self.clock.advance(by);
         self.timeline
@@ -771,10 +807,13 @@ impl World {
         })
     }
 
-    pub(crate) fn release_rollups(&self) -> BTreeMap<ReleaseId, (i64, i64, i64, String)> {
+    /// The stored rollups, and the sum of each release's waits: a due search moves one without a history entry.
+    pub(crate) fn release_rollups(&self) -> BTreeMap<ReleaseId, (i64, i64, i64, String, i64)> {
         self.read(|conn| {
             let mut statement = conn.prepare(
-                "SELECT id, filed_count, wanted_missing_count, active_transfer_count, status \
+                "SELECT id, filed_count, wanted_missing_count, active_transfer_count, status, \
+                 (SELECT COALESCE(SUM(COALESCE(hunt_next_try_at, 0) + COALESCE(retry_next_try_at, 0)), 0) \
+                  FROM tracks WHERE release_id = releases.id) \
                  FROM releases",
             )?;
             let rows = statement
@@ -786,6 +825,7 @@ impl World {
                             row.get(2)?,
                             row.get(3)?,
                             row.get::<_, String>(4)?,
+                            row.get(5)?,
                         ),
                     ))
                 })?

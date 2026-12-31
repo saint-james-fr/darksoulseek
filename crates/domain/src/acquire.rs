@@ -602,6 +602,8 @@ pub(crate) fn transfer_observed(
             {
                 let retry = crate::retry::TrackRetry::after_failure(track.retry, ctx.now);
                 track.retry = Some(retry);
+                // The ladder owns the track's next try now (one wait per track).
+                track.hunt = None;
                 if retry.exhausted() {
                     history.push(History::RetriesExhausted {
                         position: position.clone(),
