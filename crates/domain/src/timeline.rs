@@ -40,6 +40,7 @@ impl AttemptKind {
             | History::HuntEnded
             | History::HuntStopped
             | History::Skipped
+            | History::SkipUndone
             | History::TransfersCancelled
             | History::Compacted { .. } => Self::State,
         }
@@ -191,6 +192,7 @@ impl History {
             Self::HuntEnded => "hunt ended".to_owned(),
             Self::HuntStopped => "hunt stopped".to_owned(),
             Self::Skipped => "skipped".to_owned(),
+            Self::SkipUndone => "skip undone".to_owned(),
         }
     }
 }

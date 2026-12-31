@@ -129,6 +129,8 @@ pub enum History {
     HuntStopped,
     /// The user said never hunt this release; its tracks are unwanted and Auto ignores it.
     Skipped,
+    /// The user took the skip back.
+    SkipUndone,
     /// `hidden` sources held a file whose size contradicts its claimed quality (S2).
     Searched {
         track: Option<Position>,
