@@ -1,7 +1,7 @@
 import type { QueryClient, QueryKey } from "@tanstack/vue-query";
 
 import { releaseKeys } from "@/app/queries";
-import type { LibraryPage, ReleaseRow } from "@/shared/ipc";
+import { commands, type LibraryPage, type ReleaseRow } from "@/shared/ipc";
 
 /**
  * A release asked to download, as the backend will report it the moment the command commits: the picked tracks are
@@ -19,7 +19,7 @@ const queued = (release: ReleaseRow): ReleaseRow => ({
 });
 
 /** Every list page before the write, so a refusal can put the row back without reading the store. */
-export type ListSnapshot = [QueryKey, LibraryPage | undefined][];
+type ListSnapshot = [QueryKey, LibraryPage | undefined][];
 
 /**
  * Marks a row Downloading in every cached list before the command answers. Every list the row can appear in is
@@ -29,7 +29,7 @@ export type ListSnapshot = [QueryKey, LibraryPage | undefined][];
  * would be clickable again, sending a second command. Cancel it first; `cancelQueries` reverts to the state before
  * that read, which is why the write comes after it.
  */
-export const queueOptimistically = (client: QueryClient, releaseId: number): ListSnapshot => {
+const queueOptimistically = (client: QueryClient, releaseId: number): ListSnapshot => {
   void client.cancelQueries({ queryKey: releaseKeys.lists() });
   const snapshot = client.getQueriesData<LibraryPage>({ queryKey: releaseKeys.lists() });
   client.setQueriesData<LibraryPage>({ queryKey: releaseKeys.lists() }, (page) => {
@@ -42,7 +42,7 @@ export const queueOptimistically = (client: QueryClient, releaseId: number): Lis
 };
 
 /** Puts one row back exactly as it was. Other rows keep whatever this click's burst has already written. */
-export const rollBackRow = (client: QueryClient, snapshot: ListSnapshot, releaseId: number): void => {
+const rollBackRow = (client: QueryClient, snapshot: ListSnapshot, releaseId: number): void => {
   for (const [queryKey, before] of snapshot) {
     const previous = before?.rows.find((row) => row.id === releaseId);
     if (!previous) {
@@ -57,5 +57,18 @@ export const rollBackRow = (client: QueryClient, snapshot: ListSnapshot, release
         rows: page.rows.map((row) => (row.id === releaseId ? previous : row)),
       };
     });
+  }
+};
+
+/** Queues every missing track's best above-floor source; the row says Downloading in the same frame. */
+export const sendDownloadBest = async (client: QueryClient, releaseId: number): Promise<void> => {
+  const snapshot = queueOptimistically(client, releaseId);
+  try {
+    await commands.downloadBest(releaseId);
+  } catch (error) {
+    // A refusal commits nothing: put the row back now, then refresh what else the store shows.
+    rollBackRow(client, snapshot, releaseId);
+    void client.invalidateQueries({ queryKey: releaseKeys.lists() });
+    throw error;
   }
 };
