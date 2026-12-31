@@ -126,3 +126,21 @@ fn filing_a_file_by_hand_ends_what_was_under_way_for_the_track() {
         "the download would be filed beside the user's file"
     );
 }
+
+#[test]
+fn a_late_progress_report_does_not_start_a_finished_download_again() {
+    for ended in [
+        TransferState::Completed,
+        TransferState::Failed(FailureReason::Stalled),
+    ] {
+        let release = with_transfer(ended);
+        let late = Input::TransferObserved {
+            transfer: "1:1".into(),
+            state: TransferState::InProgress { bytes: 9 },
+        };
+        assert_eq!(
+            decide(&release, late, &ctx()),
+            Ok(Decision::unchanged(&release))
+        );
+    }
+}

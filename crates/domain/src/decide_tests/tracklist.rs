@@ -322,3 +322,32 @@ fn tracklists_with_duplicate_or_blank_positions_are_rejected() {
         );
     }
 }
+
+/// A pressing moves the download of `1` to `A1`; a later one lists another song as `1`.
+#[test]
+fn a_position_used_again_gets_a_transfer_of_its_own() {
+    let mut release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1", "1"])
+        .source("bob", &["1"])
+        .transfer("1:1", "A1", "bob", TransferState::InProgress { bytes: 1 })
+        .build()
+        .unwrap();
+    release.sources[0].found_by = FoundBy::ReleaseSearch;
+
+    let d = decide(
+        &release,
+        Input::DownloadTracks {
+            positions: vec!["1".into()],
+        },
+        &now_ctx(),
+    )
+    .unwrap();
+
+    let ids: Vec<&str> = d
+        .release
+        .transfers
+        .iter()
+        .map(|row| row.id.0.as_str())
+        .collect();
+    assert_eq!(ids, ["1:1", "1:1+"]);
+}

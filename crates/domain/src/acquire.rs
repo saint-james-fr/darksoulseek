@@ -376,7 +376,11 @@ pub(crate) fn queue_mix(
             return Err(Rejected::NothingToDownload(DownloadBlocked::SourceChanged));
         }
 
-        let transfer_id = TransferId(format!("{}:{}", release.id.0, pick.position.0));
+        let mut transfer_id = TransferId(format!("{}:{}", release.id.0, pick.position.0));
+        // A download that moved to another position with its track keeps the id of the old one.
+        while next.transfers.iter().any(|row| row.id == transfer_id) {
+            transfer_id.0.push('+');
+        }
         // What is left of an earlier try. The new row takes its id.
         next.transfers
             .retain(|transfer| transfer.track != pick.position);
@@ -460,6 +464,10 @@ pub(crate) fn transfer_observed(
         return Err(Rejected::UnknownTransfer(transfer_id.clone()));
     };
 
+    // A report read before the download ended and delivered after it. Taking it would start the row again.
+    if state.is_active() && !release.transfers[index].state.is_active() {
+        return Ok(Decision::unchanged(release));
+    }
     let position = release.transfers[index].track.clone();
     let peer = release.transfers[index].peer.clone();
     let held_path = release.transfers[index].remote_path.clone();
