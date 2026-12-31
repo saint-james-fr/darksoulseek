@@ -392,7 +392,7 @@ pub(crate) fn stop_hunt_withdraws_queued_searches_and_keeps_sources() {
     assert_eq!(d.release.hunt_paused_at, Some(now_ctx().now));
     assert_eq!(d.release.sources, release.sources);
     assert_eq!(d.history, [History::HuntStopped]);
-    assert_eq!(d.withdraw, search_jobs(&release));
+    assert_eq!(d.withdraw, all_searches(&release));
     assert!(
         decide(&d.release, Input::StopHunt, &now_ctx())
             .unwrap()
@@ -404,37 +404,89 @@ pub(crate) fn stop_hunt_withdraws_queued_searches_and_keeps_sources() {
     assert_eq!(resumed.release.hunt_paused_at, None);
 }
 
-#[test]
-pub(crate) fn exhausted_retries_search_again() {
-    let release = hunting(&["A1"]).build().unwrap();
-    let mut waiting = release.clone();
-    waiting.tracks[0].retry = Some(crate::retry::TrackRetry {
-        attempts: crate::retry::TrackRetry::MAX_ATTEMPTS,
-        next_try_at: Some(Timestamp(9_999)),
+fn on_the_retry_ladder(attempts: u32, next_try_at: Option<Timestamp>) -> Release {
+    let mut release = hunting(&["A1"]).build().unwrap();
+    release.tracks[0].retry = Some(TrackRetry {
+        attempts,
+        next_try_at,
     });
+    release
+}
+
+#[test]
+fn exhausted_retries_search_the_release_again_and_go_back_to_the_hunt_loop() {
+    let spent = on_the_retry_ladder(TrackRetry::MAX_ATTEMPTS, None);
 
     let d = decide(
-        &waiting,
-        Input::RetriesExhausted {
-            position: "A1".into(),
-        },
+        &spent,
+        finished(SearchTarget::Track("A1".into()), "q", false, Vec::new()),
         &now_ctx(),
     )
     .unwrap();
 
     assert_eq!(
         d.jobs,
-        [JobPayload::ReleaseSearch {
-            release: release.id
-        }],
+        [JobPayload::ReleaseSearch { release: spent.id }],
         "a fresh search replaces the stale peer list"
     );
     assert_eq!(d.release.tracks[0].retry, None, "the budget is spent");
+    assert!(d.release.tracks[0].hunt.is_some(), "the hunt goes on");
+    assert!(d.history.contains(&History::RetriesExhausted {
+        position: "A1".into()
+    }));
+}
+
+#[test]
+pub(crate) fn a_due_search_moves_its_wait() {
+    let due = Input::SearchDue {
+        position: "A1".into(),
+    };
+    let search = [JobPayload::TrackSearch {
+        release: ReleaseId(1),
+        track: "A1".into(),
+    }];
+    let now = now_ctx().now;
+
+    let retrying = on_the_retry_ladder(1, Some(now));
+    let d = decide(&retrying, due.clone(), &now_ctx()).unwrap();
+    assert_eq!(d.jobs, search);
     assert_eq!(
-        d.history,
-        [History::RetriesExhausted {
-            position: "A1".into()
-        }]
+        d.release.tracks[0].retry,
+        Some(TrackRetry {
+            attempts: 2,
+            next_try_at: Some(now.plus(TrackRetry::gap(2)))
+        }),
+        "one automatic try is spent"
+    );
+
+    let mut hunted = hunting(&["A1"]).build().unwrap();
+    hunted.tracks[0].hunt = Some(TrackHunt {
+        misses: 2,
+        next_try_at: now,
+    });
+    let d = decide(&hunted, due.clone(), &now_ctx()).unwrap();
+    assert_eq!(d.jobs, search);
+    assert_eq!(
+        d.release.tracks[0].hunt,
+        Some(TrackHunt {
+            misses: 2,
+            next_try_at: now.plus(TrackHunt::gap(3))
+        }),
+        "a search that only started is not a miss"
+    );
+
+    // Nothing is due any more, so asking twice searches once.
+    assert!(
+        decide(&d.release, due.clone(), &now_ctx())
+            .unwrap()
+            .is_noop(&d.release)
+    );
+    let stopped = decide(&hunted, Input::StopHunt, &now_ctx())
+        .unwrap()
+        .release;
+    assert_eq!(
+        decide(&stopped, due, &now_ctx()),
+        Err(Rejected::NothingToHunt)
     );
 }
 
@@ -500,9 +552,9 @@ fn a_track_search_finding_a_rejected_peer_does_not_end_the_retry_wait() {
     refused.found_by = FoundBy::TrackSearch(Position("A1".into()));
     refused.rejected_at = Some(Timestamp(1));
     release.sources.push(refused);
-    let retry = crate::retry::TrackRetry {
+    let retry = TrackRetry {
         attempts: 1,
-        next_try_at: Some(now_ctx().now.plus(crate::retry::TrackRetry::gap(1))),
+        next_try_at: Some(now_ctx().now.plus(TrackRetry::gap(1))),
     };
     release.tracks[0].retry = Some(retry);
 
@@ -629,9 +681,10 @@ pub(crate) fn search_now_skips_the_wait() {
             track: "A1".into()
         }]
     );
-    let hunt = d.release.tracks[0].hunt.expect("still in the loop");
-    assert_eq!(hunt.misses, 1, "asking now does not count as a miss");
-    assert!(hunt.next_try_at < now_ctx().now, "the wait is behind us");
+    assert_eq!(
+        d.release, waiting,
+        "asking now does not count as a miss, and the wait moves when the search reports"
+    );
 }
 
 #[test]
@@ -682,7 +735,7 @@ fn a_hunt_that_ends_withdraws_its_searches() {
 
     let d = decide(&release, input, &now_ctx()).unwrap();
 
-    assert_eq!(d.withdraw, search_jobs(&release));
+    assert_eq!(d.withdraw, all_searches(&release));
 }
 
 #[test]

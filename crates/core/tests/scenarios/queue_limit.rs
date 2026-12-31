@@ -6,7 +6,10 @@
 
 use std::time::Duration;
 
-use domain::{FailureReason, History, TransferId, TransferState};
+use domain::History;
+use dss_core::release::{ActiveState, list_active_transfer_lines};
+use dss_core::settings::Preferences;
+use dss_core::testing::with_connection;
 use dss_testkit::{FakePeer, World, release_tracks};
 
 const FOLDER: &str = "Music\\Broadcast\\Tender Buttons";
@@ -20,15 +23,9 @@ fn tender_buttons() -> dss_testkit::DiscogsRelease {
     )
 }
 
-/// A download that stays queued at the peer, so the limit has something to run out on.
-fn queued_download(w: &mut World, position: &str) {
-    w.slskd().set_deferred_transfers(true);
+/// Downloads stay queued at the peer, so the limit has something to run out on.
+fn slow_downloads(w: &World) {
     w.slskd().set_transfer_polls_to_complete(1_000);
-    w.slskd().register_deferred(
-        &TransferId(format!("1:{position}")),
-        &domain::PeerName("flac-full".into()),
-        "",
-    );
 }
 
 #[test]
@@ -44,7 +41,6 @@ fn a_transfer_that_waited_too_long_moves_to_the_next_source() {
     w.run_until_idle();
 
     // Take the first peer's copy, which then sits in its queue.
-    w.slskd().set_deferred_transfers(true);
     w.slskd().set_transfer_polls_to_complete(1_000);
     w.user()
         .queue_mix(
@@ -80,20 +76,29 @@ fn a_transfer_that_waited_too_long_moves_to_the_next_source() {
         "the track failed over rather than waiting for ever"
     );
     assert!(
-        w.view(id).summary.rollup.status() != domain::ReleaseStatus::Transferring,
-        "and it is no longer transferring"
+        w.view(id)
+            .active_transfers
+            .iter()
+            .all(|transfer| transfer.peer.0 != "aaa-patient"),
+        "and it no longer waits at that peer"
     );
 }
 
 #[test]
 fn the_limit_is_what_the_countdown_shows() {
     let mut w = World::new();
+    w.user()
+        .save_preferences(Preferences {
+            queue_wait_minutes: 20,
+            ..Preferences::default()
+        })
+        .unwrap();
     w.slskd()
         .add_peer(FakePeer::new("aaa-patient").sharing_album(FOLDER, &TRACKS, "flac"));
     let id = w.sync(&tender_buttons());
     w.user().hunt(id).unwrap();
     w.run_until_idle();
-    queued_download(&mut w, "1");
+    slow_downloads(&w);
     w.user()
         .queue_mix(
             id,
@@ -102,20 +107,20 @@ fn the_limit_is_what_the_countdown_shows() {
         .unwrap();
     w.run_jobs_only();
 
-    // The page shows a deadline; the monitor uses `moves_on_at` with the same setting, so they agree by construction.
-    let transfer = w
-        .view(id)
-        .active_transfers
-        .first()
-        .cloned()
-        .expect("an active transfer");
-    assert!(
-        transfer.moves_on_at.is_some(),
-        "a queued transfer shows when it will move on"
+    let ActiveState::Queued { since, moves_on_at } = w.view(id).active_transfers[0].state else {
+        panic!("queued at the peer");
+    };
+    assert_eq!(
+        moves_on_at,
+        since.plus(Duration::from_mins(20)),
+        "the page counts down to the wait the user set"
     );
-    assert!(matches!(
-        transfer.state,
-        TransferState::QueuedAtPeer { .. } | TransferState::Requested
-    ));
-    let _ = FailureReason::QueueTimeout;
+    let lines = w.block_on(with_connection(w.app(), |conn| {
+        list_active_transfer_lines(conn).unwrap()
+    }));
+    assert_eq!(
+        lines[0].transfer.state,
+        ActiveState::Queued { since, moves_on_at },
+        "the Transfers page too"
+    );
 }

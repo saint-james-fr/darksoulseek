@@ -8,7 +8,7 @@ use domain::{
     QueryMemory, Release, ReleaseBuilder, ReleaseId, Rollup, Scope, Source, SourceFile, Timestamp,
     Track, TrackOutcome, Transfer, TransferId, TransferState,
 };
-use dss_core::release::{get_release, list_active_transfer_lines, list_summaries};
+use dss_core::release::{ActiveState, get_release, list_active_transfer_lines, list_summaries};
 use dss_core::store::open_in_memory;
 use dss_core::testing::{load_release, load_releases, save_release};
 use proptest::prelude::*;
@@ -413,6 +413,30 @@ fn an_unchanged_save_writes_nothing_and_a_track_change_writes_the_track_and_the_
     );
 }
 
+/// Up to 2.5 a track could be stored with both waits, and its hunt wait was searched without end.
+#[test]
+fn a_track_stored_with_two_waits_loads_with_the_one_that_is_still_scheduled() {
+    let conn = open_in_memory().unwrap();
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1", "2"])
+        .hunting(Timestamp(1))
+        .build()
+        .unwrap();
+    save_release(&conn, None, &release).unwrap();
+    conn.execute_batch(
+        "UPDATE tracks SET hunt_misses = 2, hunt_next_try_at = 5, retry_attempts = 1, retry_next_try_at = 9
+             WHERE position = '1';
+         UPDATE tracks SET hunt_misses = 2, hunt_next_try_at = 5, retry_attempts = 5 WHERE position = '2';",
+    )
+    .unwrap();
+
+    let loaded = load_release(&conn, ReleaseId(1)).unwrap().unwrap();
+
+    assert_eq!(loaded.check_invariants(), Ok(()));
+    assert!(loaded.tracks[0].hunt.is_none() && loaded.tracks[0].retry.is_some());
+    assert!(loaded.tracks[1].hunt.is_some() && loaded.tracks[1].retry.is_none());
+}
+
 #[test]
 fn unknown_release_loads_as_none() {
     let conn = open_in_memory().unwrap();
@@ -525,8 +549,9 @@ fn active_transfer_lines_are_ordered_like_the_list_and_exclude_finished_files() 
     assert_eq!(lines[0].transfer.id.0, "t3");
     assert_eq!(
         lines[0].transfer.state,
-        TransferState::QueuedAtPeer {
-            since: Timestamp(5)
+        ActiveState::Queued {
+            since: Timestamp(5),
+            moves_on_at: Timestamp(300_005),
         }
     );
     assert_eq!(lines[1].summary.id, first.id);
@@ -536,7 +561,7 @@ fn active_transfer_lines_are_ordered_like_the_list_and_exclude_finished_files() 
     assert_eq!(lines[2].transfer.id.0, "t2");
     assert_eq!(
         lines[2].transfer.state,
-        TransferState::InProgress { bytes: 10 }
+        ActiveState::Downloading { bytes: 10 }
     );
 }
 

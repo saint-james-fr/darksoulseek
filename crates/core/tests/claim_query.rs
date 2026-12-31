@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use domain::{JobPayload, ReleaseId, Timestamp, TransferId};
+use domain::{JobPayload, ReleaseId, Timestamp};
 use dss_core::jobs::{Claim, Gates, JobError, JobId, Origin, Window};
 use dss_core::store::open_in_memory;
 use dss_core::testing::{claim, enqueue, finish, release, renew, save_release};
@@ -26,7 +26,11 @@ fn search(release: i64) -> JobPayload {
 fn cancel(release: i64) -> JobPayload {
     JobPayload::CancelTransfers {
         release: ReleaseId(release),
-        transfers: vec![TransferId::from("t")],
+        downloads: vec![domain::Download {
+            transfer: "t".into(),
+            peer: "peer".into(),
+            remote_path: "a.flac".into(),
+        }],
     }
 }
 
@@ -210,7 +214,7 @@ fn the_same_work_is_enqueued_once() {
     let conn = open_in_memory().unwrap();
     let first = enqueue(&conn, &search(1), Origin::Auto, T0).unwrap();
     assert!(first.is_some());
-    assert_eq!(enqueue(&conn, &search(1), Origin::User, T0).unwrap(), None);
+    assert_eq!(enqueue(&conn, &search(1), Origin::Auto, T0).unwrap(), None);
 
     let running = claimed(&conn, T0).unwrap();
     assert_eq!(enqueue(&conn, &search(1), Origin::User, T0).unwrap(), None);
@@ -220,6 +224,49 @@ fn the_same_work_is_enqueued_once() {
             .unwrap()
             .is_some()
     );
+}
+
+/// The user asks for work automation already queued: that copy becomes the user's, so it stops waiting for the window
+/// and for its turn. The other way round nothing changes, and automation cannot cut a wait short.
+#[test]
+fn a_better_ask_raises_the_queued_copy() {
+    let conn = open_in_memory().unwrap();
+    let later = T0.plus(Duration::from_mins(10));
+    let queued = add(&conn, &search(1), Origin::Background, later);
+
+    assert_eq!(
+        enqueue(&conn, &search(1), Origin::Background, T0).unwrap(),
+        None
+    );
+    assert_eq!(claimed(&conn, T0), None, "the wait stands");
+
+    let raised = enqueue(&conn, &search(1), Origin::User, T0).unwrap();
+    assert_eq!(raised, Some(queued), "the same row, not a second one");
+    assert_eq!(
+        enqueue(&conn, &search(1), Origin::Background, T0).unwrap(),
+        None
+    );
+    let Claim::Job(job) = claim(&conn, T0, LEASE, CLOSED.gates(true), CLOSED).unwrap() else {
+        panic!("the user's work runs while the window is closed");
+    };
+    assert_eq!((job.id, job.origin), (queued, Origin::User));
+}
+
+/// A failed try waits before the next one. Asking again is the user saying "now".
+#[test]
+fn the_user_asking_again_ends_the_wait() {
+    let conn = open_in_memory().unwrap();
+    let id = add(&conn, &search(1), Origin::User, T0);
+    let running = claimed(&conn, T0).unwrap();
+    let retry = JobError::retry(Duration::from_mins(10), "slskd hiccup");
+    done(&conn, running, Err(retry), T0);
+    assert_eq!(claimed(&conn, T0), None);
+
+    assert_eq!(
+        enqueue(&conn, &search(1), Origin::User, T0).unwrap(),
+        Some(id)
+    );
+    assert_eq!(claimed(&conn, T0), Some(id));
 }
 
 #[test]
@@ -327,6 +374,68 @@ fn a_released_run_is_queued_again_without_spending_an_attempt() {
         panic!("a released job is claimable at once");
     };
     assert_eq!(job.attempt, 1);
+}
+
+/// Closed until eight hours after `T0`.
+const CLOSED: Window = Window {
+    open: false,
+    opens_at: Some(Timestamp(T0.0 + 8 * 3_600_000)),
+};
+
+fn next_due(conn: &Connection, window: Window) -> Option<Timestamp> {
+    match claim(conn, T0, LEASE, window.gates(true), window).unwrap() {
+        Claim::Idle { next_due } => next_due,
+        Claim::Job(job) => panic!("nothing is due yet, but {job:?} was claimed"),
+    }
+}
+
+#[test]
+fn the_runner_wakes_for_the_earliest_job_whatever_its_priority() {
+    let conn = open_in_memory().unwrap();
+    let later = T0.plus(Duration::from_mins(10));
+    add(&conn, &search(1), Origin::User, later);
+    let soon = T0.plus(Duration::from_mins(1));
+    add(&conn, &search(2), Origin::Background, soon);
+
+    assert_eq!(next_due(&conn, Window::ALWAYS_OPEN), Some(soon));
+}
+
+#[test]
+fn a_closed_window_hides_only_the_work_it_holds() {
+    let conn = open_in_memory().unwrap();
+    let minutes = |minutes| T0.plus(Duration::from_mins(minutes));
+    add(&conn, &search(1), Origin::Auto, minutes(1));
+    assert_eq!(
+        next_due(&conn, CLOSED),
+        CLOSED.opens_at,
+        "an automatic search waits for the opening"
+    );
+
+    let sync = JobPayload::DiscogsSync { full: false };
+    add(&conn, &sync, Origin::Background, minutes(5));
+    assert_eq!(
+        next_due(&conn, CLOSED),
+        Some(minutes(5)),
+        "Discogs work never waits for the window"
+    );
+
+    add(&conn, &search(2), Origin::User, minutes(3));
+    assert_eq!(
+        next_due(&conn, CLOSED),
+        Some(minutes(3)),
+        "nor does the user's"
+    );
+}
+
+/// A run a crash left behind goes back to the queue when its lease ends, not when the window opens.
+#[test]
+fn a_closed_window_does_not_hide_a_lease_that_runs_out() {
+    let conn = open_in_memory().unwrap();
+    add(&conn, &search(1), Origin::User, T0);
+    let run = claim(&conn, T0, LEASE, CLOSED.gates(true), CLOSED).unwrap();
+    assert!(matches!(run, Claim::Job(_)));
+
+    assert_eq!(next_due(&conn, CLOSED), Some(T0.plus(LEASE)));
 }
 
 /// `just bench-claim`: the claim against its release budget, where timing is meaningful.

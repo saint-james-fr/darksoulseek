@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use domain::schedule::Weekday;
-use domain::{ReleaseStatus, Schedule};
-use dss_testkit::{FakePeer, World, release_tracks};
+use domain::{JobPayload, ReleaseStatus, Schedule};
+use dss_testkit::{FakePeer, HealthyAuto, World, release_tracks};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
 const TRACKS: [&str; 2] = ["Paper Girl", "Microscopic"];
@@ -30,7 +30,7 @@ fn a_closed_schedule_window_holds_back_everything_but_user_work() {
             ..Default::default()
         })
         .unwrap();
-    w.auto_pass(&dss_core::auto_hunt::HealthyAuto);
+    w.auto_pass(&HealthyAuto);
     assert_eq!(
         w.view(id).summary.rollup.status(),
         ReleaseStatus::Hunting,
@@ -64,7 +64,7 @@ fn schedule_window_respected() {
             ..Default::default()
         })
         .unwrap();
-    let pass = w.auto_pass(&dss_core::auto_hunt::HealthyAuto);
+    let pass = w.auto_pass(&HealthyAuto);
     assert_eq!(
         pass.started, 1,
         "the hunt itself is recorded; its search waits for a slot"
@@ -92,6 +92,28 @@ fn schedule_window_respected() {
     );
 }
 
+/// The track's own wait ends while the window is closed, so a held search is already queued when the user clicks.
+#[test]
+fn search_now_runs_although_an_automatic_search_waits_for_the_window() {
+    let mut w = World::new();
+    let id = w.sync(&release_tracks(1, "Broadcast - Tender Buttons", &POSITIONS));
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().save_schedule(closed_now()).unwrap();
+    w.advance(Duration::from_mins(16));
+    assert_eq!(w.run_until_idle(), [], "held by the window");
+
+    w.user().search_now(id, "A1").unwrap();
+
+    assert_eq!(
+        w.run_until_idle(),
+        [JobPayload::TrackSearch {
+            release: id,
+            track: "A1".into(),
+        }]
+    );
+}
+
 #[test]
 fn no_schedule_means_automation_always_runs() {
     let mut w = World::new();
@@ -105,7 +127,7 @@ fn no_schedule_means_automation_always_runs() {
             ..Default::default()
         })
         .unwrap();
-    w.auto_pass(&dss_core::auto_hunt::HealthyAuto);
+    w.auto_pass(&HealthyAuto);
 
     assert_eq!(
         w.view(id).summary.rollup.status(),
@@ -129,7 +151,7 @@ fn a_window_with_no_weekday_never_opens() {
             ..Default::default()
         })
         .unwrap();
-    w.auto_pass(&dss_core::auto_hunt::HealthyAuto);
+    w.auto_pass(&HealthyAuto);
 
     // A week of time changes nothing: automation stays held.
     w.advance(Duration::from_hours(24 * 7));
@@ -157,4 +179,50 @@ fn the_saved_window_reads_back() {
         "minutes and weekdays round-trip through the settings row"
     );
     assert!(Weekday::from_name("mon").is_some());
+}
+
+/// A release downloading from its first peer, asked for by the user while the window is closed.
+fn downloading_outside_the_window(peers: &[&str]) -> (World, domain::ReleaseId) {
+    let mut w = World::new();
+    w.user().save_schedule(closed_now()).unwrap();
+    for peer in peers {
+        w.slskd()
+            .add_peer(FakePeer::new(peer).sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    }
+    let id = w.sync(&release_tracks(1, "Broadcast - Tender Buttons", &POSITIONS));
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().download_tracks(id, &["A1"]).unwrap();
+    w.run_jobs_only();
+    (w, id)
+}
+
+/// The file is on this disk already: neither the schedule nor Soulseek has anything to say about it.
+#[test]
+fn a_finished_download_is_filed_outside_the_window_and_with_the_engine_down() {
+    let (mut w, id) = downloading_outside_the_window(&["alice"]);
+    while w.poll_transfers() > 0 {}
+    w.engine_down();
+
+    w.run_jobs_only();
+
+    assert_eq!(w.view(id).summary.rollup.filed, 1);
+}
+
+#[test]
+fn a_users_download_moves_to_the_next_peer_outside_the_window() {
+    let (mut w, id) = downloading_outside_the_window(&["alice", "bob"]);
+    w.handle(
+        id,
+        domain::Input::TransferObserved {
+            transfer: "1:A1".into(),
+            state: domain::TransferState::Failed(domain::FailureReason::Stalled),
+        },
+        dss_core::jobs::Origin::Background,
+    )
+    .unwrap();
+
+    w.run_until_idle();
+
+    assert_eq!(w.view(id).summary.rollup.filed, 1, "the other peer had it");
 }

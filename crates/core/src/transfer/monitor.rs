@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::PoisonError;
 use std::time::Duration;
 
-use domain::{FailureReason, Input, PeerName, Timestamp, TransferId, TransferState, moves_on_at};
+use domain::{Download, FailureReason, Timestamp, TransferState, moves_on_at};
 use futures_util::future::join_all;
 
 use crate::App;
@@ -34,41 +34,38 @@ const MISSING_GRACE: Duration = Duration::from_secs(15);
 /// take seconds; sixteen in flight keeps a tick close to its slowest request without flooding slskd.
 const POLL_CONCURRENCY: usize = 16;
 
-/// A transfer is one id on one peer: failover reuses the id, so the peer is part of what the monitor remembers.
-type TransferKey = (TransferId, PeerName);
-
 /// What the monitor needs to remember between ticks (it has no store of its own). The app owns the lock.
 #[derive(Debug, Default)]
 pub(crate) struct MonitorMemory {
     /// When this request was first seen, for the states that carry no time of their own.
-    requested_since: HashMap<TransferKey, Timestamp>,
+    requested_since: HashMap<Download, Timestamp>,
     /// Consecutive polls where slskd denied knowing the transfer.
-    missing: HashMap<TransferKey, u8>,
+    missing: HashMap<Download, u8>,
 }
 
 impl MonitorMemory {
-    fn seen_at(&mut self, key: &TransferKey, now: Timestamp) -> Timestamp {
+    fn seen_at(&mut self, key: &Download, now: Timestamp) -> Timestamp {
         *self.requested_since.entry(key.clone()).or_insert(now)
     }
 
-    fn note_missing(&mut self, key: &TransferKey) -> u8 {
+    fn note_missing(&mut self, key: &Download) -> u8 {
         let misses = self.missing.entry(key.clone()).or_insert(0);
         *misses = misses.saturating_add(1);
         *misses
     }
 
-    fn clear_missing(&mut self, key: &TransferKey) {
+    fn clear_missing(&mut self, key: &Download) {
         self.missing.remove(key);
     }
 
     /// A transfer given up on is forgotten whole: its failover may reuse the id on the same peer, and that request
     /// must get its own patience rather than inherit the one just spent.
-    fn forget(&mut self, key: &TransferKey) {
+    fn forget(&mut self, key: &Download) {
         self.requested_since.remove(key);
         self.missing.remove(key);
     }
 
-    fn retain(&mut self, active: &HashSet<TransferKey>) {
+    fn retain(&mut self, active: &HashSet<Download>) {
         self.requested_since.retain(|key, _| active.contains(key));
         self.missing.retain(|key, _| active.contains(key));
     }
@@ -89,7 +86,7 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
     let samples: Vec<(String, u64)> = actives
         .iter()
         .filter_map(|row| match row.state {
-            TransferState::InProgress { bytes } => Some((row.id.0.clone(), bytes)),
+            TransferState::InProgress { bytes } => Some((row.download.transfer.0.clone(), bytes)),
             // Listed so a new state has to say whether it carries bytes worth sampling.
             TransferState::Requested
             | TransferState::QueuedAtPeer { .. }
@@ -100,47 +97,48 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
     // A transfer requested by a job that has not run yet is not "missing": the request is still queued behind
     // a burst or a slow enqueue, and failing it over would skip the source the user picked.
     let awaiting_request = app.read(pending_request_transfers).await?;
-    let wait_ms = app
+    let queue_wait_minutes = app
         .read(read_settings)
         .await?
         .preferences
         .queue_wait_minutes;
-    let wait_ms = u64::from(wait_ms).saturating_mul(60_000);
     let now = app.clock().now();
     let mut updates = 0;
-    let mut active: HashSet<TransferKey> = HashSet::new();
+    let mut active: HashSet<Download> = HashSet::new();
     // The rows that still need slskd's answer, in the order they will be applied. Timeouts are settled first
     // because they cost a cancel call; every other row is one independent poll.
-    let mut polls: Vec<(&ActiveTransferRow, TransferKey, bool, Timestamp)> = Vec::new();
+    let mut polls: Vec<(&ActiveTransferRow, Timestamp)> = Vec::new();
     for row in &actives {
-        let key: TransferKey = (row.id.clone(), row.peer.clone());
+        let key = &row.download;
         active.insert(key.clone());
-        let seen = memory(app).seen_at(&key, now);
-        // A request that never becomes a queue place is stuck; fail over rather than wait on it. A request job
-        // that is still queued or running owns the wait: before it runs, slskd cannot know the transfer at all.
-        let awaiting = awaiting_request.contains(&key);
-        if matches!(row.state, TransferState::Requested)
-            && !awaiting
-            && now >= seen.plus(REQUEST_GIVE_UP)
-        {
-            if give_up(app, slskd, row, FailureReason::QueueTimeout, origin).await {
+        // A request job that is still queued or running owns the wait: before it has run, slskd cannot know the
+        // transfer at all.
+        if awaiting_request.contains(key) {
+            memory(app).forget(key);
+            continue;
+        }
+        let seen = memory(app).seen_at(key, now);
+        // A request that never becomes a queue place is stuck; fail over rather than wait on it. The peer's queue was
+        // never reached, so this is not the timeout that lowers its rank.
+        if matches!(row.state, TransferState::Requested) && now >= seen.plus(REQUEST_GIVE_UP) {
+            if give_up(app, slskd, row, FailureReason::TransferLost, origin).await {
                 updates += 1;
+                memory(app).forget(key);
             }
-            memory(app).forget(&key);
             continue;
         }
         // Past the queue limit: stop the transfer at the peer and record it as a timeout, so the track fails over
         // through the same path slskd's own `TimedOut` takes.
         if let TransferState::QueuedAtPeer { since } = row.state
-            && now >= moves_on_at(since, wait_ms)
+            && now >= moves_on_at(since, queue_wait_minutes)
         {
             if give_up(app, slskd, row, FailureReason::QueueTimeout, origin).await {
                 updates += 1;
+                memory(app).forget(key);
             }
-            memory(app).forget(&key);
             continue;
         }
-        polls.push((row, key, awaiting, seen));
+        polls.push((row, seen));
     }
     // Waves of at most `POLL_CONCURRENCY`, each wave overlapped and joined in order. No closure over the rows:
     // a `Map` iterator whose future borrows its item is not general enough over the lifetime once the monitor's
@@ -154,10 +152,11 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
         }
         answers.extend(join_all(futures).await);
     }
-    for ((row, key, awaiting, seen), answer) in polls.into_iter().zip(answers) {
+    for ((row, seen), answer) in polls.into_iter().zip(answers) {
+        let key = &row.download;
         match answer {
             Ok(Some(state)) => {
-                memory(app).clear_missing(&key);
+                memory(app).clear_missing(key);
                 // slskd's "queued" carries no clock; keep the start the store already holds so a poll is not read as
                 // a change on every tick.
                 let state = match (state, &row.state) {
@@ -169,42 +168,31 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
                 if state == row.state {
                     continue;
                 }
-                let transfer = row.id.clone();
                 match app
-                    .handle(
-                        row.release_id,
-                        Input::TransferObserved {
-                            transfer: transfer.clone(),
-                            state,
-                        },
-                        origin,
-                    )
+                    .observe_transfer(row.release_id, key.clone(), state, origin)
                     .await
                 {
                     Ok(()) => updates += 1,
                     Err(error) => {
-                        warn!(%error, transfer = %transfer.0, "transfer observation rejected");
+                        warn!(%error, transfer = %key.transfer.0, "transfer observation rejected");
                     }
                 }
             }
-            // slskd does not know this transfer. After a restart of either side that is permanent, and the store
-            // would otherwise show "Requesting" forever; a few ticks of grace cover a batch being written.
-            Ok(None) if awaiting => {
-                // slskd has not been asked yet. The grace exists for a batch being written, not for a request job
-                // that has not been claimed.
-                memory(app).clear_missing(&key);
-            }
+            // slskd does not know this transfer, and looked for it by peer and path too, so a restart of the app is not
+            // the reason. The store would otherwise show "Requesting" forever; a few ticks of grace cover a batch being
+            // written.
             Ok(None) => {
-                let misses = memory(app).note_missing(&key);
-                if now >= seen.plus(MISSING_GRACE) && misses >= MISSING_POLLS_BEFORE_LOST {
-                    if give_up(app, slskd, row, FailureReason::TransferLost, origin).await {
-                        updates += 1;
-                    }
-                    memory(app).forget(&key);
+                let misses = memory(app).note_missing(key);
+                if now >= seen.plus(MISSING_GRACE)
+                    && misses >= MISSING_POLLS_BEFORE_LOST
+                    && give_up(app, slskd, row, FailureReason::TransferLost, origin).await
+                {
+                    updates += 1;
+                    memory(app).forget(key);
                 }
             }
             Err(error) => {
-                warn!(%error, transfer = %row.id.0, "slskd transfer poll failed");
+                warn!(%error, transfer = %key.transfer.0, "slskd transfer poll failed");
             }
         }
     }
@@ -230,11 +218,12 @@ async fn poll_one<S: Slskd>(
     slskd: &S,
     row: &ActiveTransferRow,
 ) -> Result<Option<TransferState>, SlskdError> {
-    slskd.poll_transfer(&row.id).await
+    slskd.poll_transfer(&row.download).await
 }
 
 /// Stops the transfer at slskd and records why, which makes the track fail over to the next source. Returns whether
-/// the observation was accepted.
+/// the observation was accepted. Nothing is recorded while slskd cannot be told to stop: the old download would keep
+/// running beside its replacement, so the next tick tries again.
 async fn give_up<S: Slskd>(
     app: &App,
     slskd: &S,
@@ -242,19 +231,14 @@ async fn give_up<S: Slskd>(
     reason: FailureReason,
     origin: Origin,
 ) -> bool {
-    let transfer = row.id.clone();
-    if let Err(error) = slskd.cancel_transfer(&row.id).await {
+    let transfer = &row.download.transfer;
+    if let Err(error) = slskd.cancel_transfer(&row.download).await {
         warn!(%error, transfer = %transfer.0, "could not give up a transfer");
+        return false;
     }
+    let failed = TransferState::Failed(reason);
     match app
-        .handle(
-            row.release_id,
-            Input::TransferObserved {
-                transfer: row.id.clone(),
-                state: TransferState::Failed(reason),
-            },
-            origin,
-        )
+        .observe_transfer(row.release_id, row.download.clone(), failed, origin)
         .await
     {
         Ok(()) => true,

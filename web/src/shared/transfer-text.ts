@@ -1,5 +1,8 @@
 import type { ActiveTransferDto, TransferStateDto } from "@/shared/ipc";
 
+/** How many automatic tries a track gets before it asks for a person (`TrackRetry::MAX_ATTEMPTS` in the domain). */
+export const MAX_ATTEMPTS = 5;
+
 /** Human label for slskd transfer state (story 6.1). */
 const transferStateLabel = (state: TransferStateDto): string => {
   switch (state.kind) {

@@ -66,7 +66,7 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
       return [];
     case "invalidate_all":
       // Notices were lost, so anything may have changed: the empty key matches every query.
-      return [[]];
+      return [EVERYTHING];
     default: {
       const unhandled: never = notice;
       return unhandled;
@@ -81,8 +81,12 @@ const SLOW_MS = 1_000;
 
 const keyId = (key: QueryKey): string => JSON.stringify(key);
 
+/** Matches every query: what a lost notice refreshes. */
+const EVERYTHING: QueryKey = [];
+
 /** Keys whose read is library-sized or transfer-detail-heavy, so a burst cannot refetch them on the fast window. */
 const slowKeys = new Set([
+  keyId(EVERYTHING),
   keyId(needsYouQuery.queryKey),
   keyId(handlingQuery.queryKey),
   keyId(releaseKeys.lists()),
@@ -90,6 +94,38 @@ const slowKeys = new Set([
   keyId(transfersDetailsKey),
   keyId(runningQuery.queryKey),
 ]);
+
+/** Collects keys to refresh and refreshes them together, at most once per window. */
+const coalesce = (client: QueryClient, windowMs: number) => {
+  const pending = new Map<string, QueryKey>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let lastFlushAt = 0;
+
+  const drop = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    pending.clear();
+  };
+
+  const flush = () => {
+    // A full refresh covers the narrower ones beside it.
+    const due = pending.has(keyId(EVERYTHING)) ? [EVERYTHING] : [...pending.values()];
+    drop();
+    lastFlushAt = Date.now();
+    for (const queryKey of due) {
+      void client.invalidateQueries({ queryKey });
+    }
+  };
+
+  const schedule = (queryKey: QueryKey) => {
+    pending.set(keyId(queryKey), queryKey);
+    // A timer already owns the next refresh; later notices join it instead of pushing it back (a trailing timer
+    // that every notice resets would never fire during a download).
+    timer ??= setTimeout(flush, Math.max(0, windowMs - (Date.now() - lastFlushAt)));
+  };
+
+  return { schedule, drop };
+};
 
 /**
  * Listens for notices for the app's lifetime. Returns the unlisten function.
@@ -102,64 +138,8 @@ const slowKeys = new Set([
  * event saturates the read pool and never catches up.
  */
 export const bridgeNotices = (client: QueryClient, router?: Router) => {
-  let pending: Pending = { keys: new Map(), everything: false };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let lastFlushAt = 0;
-  let slowPending: Pending = { keys: new Map(), everything: false };
-  let slowTimer: ReturnType<typeof setTimeout> | undefined;
-  let slowLastFlushAt = 0;
-
-  const flush = () => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-    const { keys, everything } = pending;
-    pending = { keys: new Map(), everything: false };
-    lastFlushAt = Date.now();
-    if (everything) {
-      void client.invalidateQueries({ queryKey: [] });
-      return;
-    }
-    for (const queryKey of keys.values()) {
-      void client.invalidateQueries({ queryKey });
-    }
-  };
-
-  const schedule = (queryKey: QueryKey) => {
-    pending.keys.set(keyId(queryKey), queryKey);
-    // A timer already owns the next refresh; later notices join it instead of pushing it back (a trailing timer
-    // that every notice resets would never fire during a download).
-    if (timer !== undefined) {
-      return;
-    }
-    timer = setTimeout(flush, Math.max(0, SETTLE_MS - (Date.now() - lastFlushAt)));
-  };
-
-  const flushSlow = () => {
-    if (slowTimer !== undefined) {
-      clearTimeout(slowTimer);
-      slowTimer = undefined;
-    }
-    const { keys, everything } = slowPending;
-    slowPending = { keys: new Map(), everything: false };
-    slowLastFlushAt = Date.now();
-    if (everything) {
-      void client.invalidateQueries({ queryKey: [] });
-      return;
-    }
-    for (const queryKey of keys.values()) {
-      void client.invalidateQueries({ queryKey });
-    }
-  };
-
-  const scheduleSlow = (queryKey: QueryKey) => {
-    slowPending.keys.set(keyId(queryKey), queryKey);
-    if (slowTimer !== undefined) {
-      return;
-    }
-    slowTimer = setTimeout(flushSlow, Math.max(0, SLOW_MS - (Date.now() - slowLastFlushAt)));
-  };
+  const fast = coalesce(client, SETTLE_MS);
+  const slow = coalesce(client, SLOW_MS);
 
   const listening = events.notice.listen(({ payload }) => {
     if (payload.kind === "show_page") {
@@ -170,41 +150,17 @@ export const bridgeNotices = (client: QueryClient, router?: Router) => {
       return;
     }
     if (payload.kind === "invalidate_all") {
-      // Full invalidation subsumes narrower pending work. Coalesce on the slow window so a lag or reconnect during a
-      // refetch cannot schedule hundreds of full refetches per minute.
-      if (timer !== undefined) {
-        clearTimeout(timer);
-        timer = undefined;
-      }
-      pending = { keys: new Map(), everything: false };
-      slowPending = { keys: new Map(), everything: true };
-      if (slowTimer !== undefined) {
-        return;
-      }
-      slowTimer = setTimeout(flushSlow, Math.max(0, SLOW_MS - (Date.now() - slowLastFlushAt)));
-      return;
+      // The full refresh it schedules below covers what was waiting here.
+      fast.drop();
     }
     for (const queryKey of invalidatedBy(payload)) {
-      if (slowKeys.has(keyId(queryKey))) {
-        scheduleSlow(queryKey);
-      } else {
-        schedule(queryKey);
-      }
+      (slowKeys.has(keyId(queryKey)) ? slow : fast).schedule(queryKey);
     }
   });
 
   return listening.then((unlisten) => () => {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      timer = undefined;
-    }
-    if (slowTimer !== undefined) {
-      clearTimeout(slowTimer);
-      slowTimer = undefined;
-    }
+    fast.drop();
+    slow.drop();
     unlisten();
   });
 };
-
-/** What a window of notices left to refresh: the keys, or "everything" after a lost notice. */
-type Pending = { keys: Map<string, QueryKey>; everything: boolean };

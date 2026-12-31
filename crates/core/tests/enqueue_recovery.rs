@@ -11,7 +11,6 @@ use dss_core::settings::Folders;
 use dss_core::store::{Writer, open_in_memory};
 use dss_core::testing::{load_release, save_release, with_connection};
 use dss_core::transfer::run_request_transfer;
-use dss_core::volumes::{AlwaysReadable, Volumes};
 use dss_testkit::{FakeSlskd, MemorySecrets};
 use tempfile::TempDir;
 
@@ -21,7 +20,6 @@ async fn request_transfer_job_is_idempotent_when_retried() {
     let clock = Arc::new(ManualClock::new(Timestamp(1_000_000)));
     let app = App::new(writer, clock, Arc::new(MemorySecrets::default()));
     let slskd = Arc::new(FakeSlskd::default());
-    slskd.set_deferred_transfers(true);
 
     let release = ReleaseBuilder::new(ReleaseId(1))
         .tracks(&["1"])
@@ -49,7 +47,6 @@ async fn request_transfer_job_is_idempotent_when_retried() {
     .await
     .unwrap();
     let space: SharedVolumeSpace = Arc::new(UnknownVolumeSpace);
-    let volumes: &dyn Volumes = &AlwaysReadable;
 
     let payload = JobPayload::RequestTransfers {
         release: ReleaseId(1),
@@ -65,26 +62,12 @@ async fn request_transfer_job_is_idempotent_when_retried() {
         origin: Origin::User,
     };
 
-    run_request_transfer(
-        &app,
-        slskd.as_ref(),
-        volumes,
-        space.as_ref(),
-        &job(1),
-        &payload,
-    )
-    .await
-    .unwrap();
-    run_request_transfer(
-        &app,
-        slskd.as_ref(),
-        volumes,
-        space.as_ref(),
-        &job(2),
-        &payload,
-    )
-    .await
-    .unwrap();
+    run_request_transfer(&app, slskd.as_ref(), space.as_ref(), &job(1), &payload)
+        .await
+        .unwrap();
+    run_request_transfer(&app, slskd.as_ref(), space.as_ref(), &job(2), &payload)
+        .await
+        .unwrap();
 
     let transfers = with_connection(&app, |conn| {
         load_release(conn, ReleaseId(1)).map(|release| release.map(|r| r.transfers.len()))

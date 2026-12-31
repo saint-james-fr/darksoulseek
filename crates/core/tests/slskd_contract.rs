@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use domain::{Download, TransferState};
 use dss_core::jobs::JobId;
 use dss_core::slskd::{HttpSlskd, SearchId, SearchRequest, Slskd, SlskdApiKey, SlskdError};
 use dss_testkit::{FakePeer, FakeSlskd};
@@ -15,6 +16,11 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 /// Set by `deploy/test-contract.sh` to the slskd it started.
 const URL: &str = "DSS_SLSKD_CONTRACT_URL";
 const KEY: &str = "DSS_SLSKD_CONTRACT_KEY";
+/// A file to download for real, as `peer`, its full remote path and its size in bytes. Only for a slskd that is
+/// signed in; the script's own is not, and leaves them unset.
+const PEER: &str = "DSS_SLSKD_CONTRACT_PEER";
+const FILE: &str = "DSS_SLSKD_CONTRACT_FILE";
+const SIZE: &str = "DSS_SLSKD_CONTRACT_SIZE";
 
 fn fake() -> FakeSlskd {
     let fake = FakeSlskd::default();
@@ -76,6 +82,7 @@ contract!(
     an_unknown_search_is_not_found,
     a_blank_query_is_refused,
     a_reused_id_is_a_server_error,
+    an_unknown_download_is_unknown_and_nothing_to_cancel,
 );
 
 async fn logged_out_server_says_so(slskd: &impl Slskd) {
@@ -193,4 +200,77 @@ async fn the_fake_answers_in_the_recorded_shape() {
     assert!(fake.search(&request.id).await.unwrap().complete);
 
     assert_eq!(fake.responses(&request.id).await.unwrap(), parsed);
+}
+
+async fn an_unknown_download_is_unknown_and_nothing_to_cancel(slskd: &impl Slskd) {
+    let unknown = Download {
+        transfer: "contract:unknown".into(),
+        peer: "nobody".into(),
+        remote_path: "Music\\nothing.flac".into(),
+    };
+    assert_eq!(slskd.poll_transfer(&unknown).await, Ok(None));
+    assert_eq!(slskd.cancel_transfer(&unknown).await, Ok(()));
+}
+
+/// A download one client starts is found and stopped by another, as after a restart of the app or the engine.
+async fn a_download_outlives_the_client_that_asked_for_it<S: Slskd>(
+    before: &S,
+    after: &S,
+    download: &Download,
+    size: u64,
+) {
+    let asked = before
+        .request_download(
+            &download.transfer,
+            &download.peer,
+            &download.remote_path,
+            size,
+        )
+        .await
+        .unwrap();
+    assert!(asked.is_active(), "it starts: {asked:?}");
+    let seen = after.poll_transfer(download).await.unwrap();
+    assert!(seen.is_some(), "the next client finds it");
+    after.cancel_transfer(download).await.unwrap();
+    let stopped = before.poll_transfer(download).await.unwrap();
+    assert!(
+        matches!(stopped, None | Some(TransferState::Failed(_))),
+        "it runs no more: {stopped:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_download_outlives_its_client_on_the_fake() {
+    let fake = FakeSlskd::default();
+    let download = Download {
+        transfer: "contract:1".into(),
+        peer: "peer".into(),
+        remote_path: "Music\\01.flac".into(),
+    };
+    a_download_outlives_the_client_that_asked_for_it(&fake, &fake, &download, 1).await;
+}
+
+/// Talks to Soulseek: it needs a signed-in slskd and a file somebody shares, named by the three variables above.
+#[tokio::test]
+#[ignore = "needs a real slskd that is signed in to Soulseek, and a file to ask for"]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the file comes from whoever runs this by hand; without one there is nothing to ask for"
+)]
+async fn a_download_outlives_its_client_on_soulseek() {
+    let (Ok(peer), Ok(file), Ok(size)) = (
+        std::env::var(PEER),
+        std::env::var(FILE),
+        std::env::var(SIZE),
+    ) else {
+        eprintln!("skipped: {PEER}, {FILE} and {SIZE} name no file to download");
+        return;
+    };
+    let download = Download {
+        transfer: "contract:1".into(),
+        peer: domain::PeerName(peer),
+        remote_path: file,
+    };
+    let size = size.parse().unwrap();
+    a_download_outlives_the_client_that_asked_for_it(&real(), &real(), &download, size).await;
 }

@@ -242,6 +242,9 @@ pub(super) struct DownloadTransfer {
     /// Present on `GET /transfers/downloads` rows; absent on batch poll payloads.
     #[serde(default, deserialize_with = "null_as_default")]
     pub batch_id: String,
+    /// ISO 8601, so the text sorts by time. Tells two downloads of the same file apart.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub requested_at: String,
 }
 
 /// One peer's download tree from `GET /transfers/downloads` (attach an already-queued file).

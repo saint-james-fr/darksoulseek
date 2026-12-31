@@ -21,7 +21,7 @@ import { useBulkAction } from "@/shared/ui/use-bulk-action";
 import { useSelection } from "@/shared/ui/use-selection";
 
 import { DEFAULT_FILTERS, listRequest } from "./library-url";
-import { queueOptimistically, rollBackRow } from "./optimistic-download";
+import { sendDownloadBest } from "./optimistic-download";
 import { isAllGreen, rowMeta, rowState } from "./row-text";
 import TrackProgressBar from "./TrackProgressBar.vue";
 
@@ -113,19 +113,13 @@ const tabs = computed((): TabItem[] => {
   }));
 });
 
-/** Queue every missing track's best above-floor source. */
 const client = useQueryClient();
 const sendDownload = async (release: ReleaseRow) => {
   queued.value.add(release.id);
-  // The row turns Downloading in this frame: the command commits that same state before it answers.
-  const snapshot = queueOptimistically(client, release.id);
   try {
-    await commands.downloadBest(release.id);
+    await sendDownloadBest(client, release.id);
   } catch (error) {
-    // A refusal commits nothing: put the row back now, then refresh what else the store shows.
     queued.value.delete(release.id);
-    rollBackRow(client, snapshot, release.id);
-    void client.invalidateQueries({ queryKey: releaseKeys.lists() });
     throw error;
   }
 };

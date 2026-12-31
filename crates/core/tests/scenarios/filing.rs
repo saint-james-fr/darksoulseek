@@ -167,6 +167,8 @@ fn a_download_never_shares_a_file_another_release_is_filed_on() {
     ));
     let album = world.library_root().join("Broadcast - Tender Buttons");
     let taken = album.join("Paper Girl.flac");
+    // The folder is there, so the file that cannot be found is not taken for an unplugged drive.
+    std::fs::create_dir_all(&album).unwrap();
     world
         .handle(
             other,

@@ -1,11 +1,13 @@
 //! Search jobs and the commands that start hunts.
 
 mod job;
+mod run;
 
 use domain::{Input, Position, ReleaseId};
 
-pub use self::job::SearchTuning;
 pub(crate) use self::job::run_search;
+pub use self::run::SearchError;
+pub(crate) use self::run::{Patience, run_one};
 use crate::App;
 use crate::jobs::Origin;
 use crate::release::list::huntable;

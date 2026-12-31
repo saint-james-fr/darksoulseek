@@ -16,6 +16,7 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiEmptyState from "@/shared/ui/UiEmptyState.vue";
 import UiPill, { type PillTone } from "@/shared/ui/UiPill.vue";
 import UiSegmentedControl, { type Segment } from "@/shared/ui/UiSegmentedControl.vue";
+import UiSection from "@/shared/ui/UiSection.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
@@ -209,15 +210,11 @@ const busy = computed(() => jobs.isFetching.value);
 </script>
 
 <template>
-  <section class="section" aria-labelledby="jobs-title" :aria-busy="jobs.isPending.value">
-    <header class="section-head">
-      <h2 id="jobs-title">Jobs</h2>
-      <p class="section-note">
-        Background work the app has queued, is running, or has given up on, one row per problem. It keeps the
-        last 100 failures; clearing them leaves each release's own failure history alone.
-      </p>
-    </header>
-
+  <UiSection
+    title="Jobs"
+    note="Background work the app has queued, is running, or has given up on, one row per problem. It keeps the last 100 failures; clearing them leaves each release's own failure history alone."
+    :aria-busy="jobs.isPending.value"
+  >
     <div class="monitor">
       <UiSegmentedControl v-model="filter" class="states" label="Job state" :options="filters" />
       <UiTextField
@@ -280,7 +277,7 @@ const busy = computed(() => jobs.isFetching.value);
     </UiEmptyState>
 
     <template v-else>
-      <ul class="jobs" aria-labelledby="jobs-title">
+      <ul class="jobs" aria-label="Jobs">
         <li
           v-for="group in shown"
           :key="`${group.state}-${group.kind}-${String(group.release)}`"
@@ -331,36 +328,10 @@ const busy = computed(() => jobs.isFetching.value);
       </RouterLink>
       — it includes this queue, the checks, and recent log lines.
     </p>
-  </section>
+  </UiSection>
 </template>
 
 <style scoped>
-.section {
-  display: grid;
-  gap: var(--space-lg);
-}
-
-.section-head {
-  display: grid;
-  gap: var(--space-2xs);
-}
-
-.section-head h2 {
-  margin: 0;
-  color: var(--color-fg);
-  font-size: var(--font-size-title-2);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-title-2);
-}
-
-.section-note {
-  max-width: 64ch;
-  margin: 0;
-  color: var(--color-fg-2);
-  font-size: var(--font-size-callout);
-  line-height: var(--line-height-callout);
-}
-
 .monitor {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

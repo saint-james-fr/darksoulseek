@@ -9,7 +9,6 @@ use std::time::Duration;
 use domain::{FileId, ReleaseBuilder, ReleaseId, TrackOutcome};
 use dss_core::App;
 use dss_core::clock::SystemClock;
-use dss_core::settings::Folders;
 use dss_core::store::{Readers, Writer, open};
 use dss_core::testing::{save_release, with_connection};
 use dss_runtime::Paths;
@@ -137,18 +136,23 @@ impl Daemon {
         }
     }
 
-    fn library(&self) -> PathBuf {
-        self.dir.path().join("library")
-    }
-
-    async fn save_folders(&self) {
-        let folders = Folders {
-            downloads: self.dir.path().join("downloads"),
-            incomplete: self.dir.path().join("incomplete"),
-            library: self.library(),
-            shared: None,
-        };
-        self.ctx.api.app.save_folders(folders).await.unwrap();
+    /// The library folder, made and saved in the settings.
+    async fn library(&self) -> PathBuf {
+        let library = self.dir.path().join("library");
+        let elsewhere = self.dir.path().join("downloads");
+        std::fs::create_dir_all(&library).unwrap();
+        self.ctx
+            .api
+            .app
+            .save_folders(dss_core::settings::Folders {
+                downloads: elsewhere.clone(),
+                incomplete: elsewhere,
+                library: library.clone(),
+                shared: None,
+            })
+            .await
+            .unwrap();
+        library
     }
 
     /// Files `path` as the only track of `release`.
@@ -208,9 +212,7 @@ async fn hang_up(connection: TcpStream) {
 async fn an_apply_finishes_its_records_after_the_browser_hangs_up() {
     let (daemon, cookie) = Daemon::signed_in().await;
     let mut events = daemon.ctx.events.subscribe();
-    let library = daemon.library();
-    std::fs::create_dir_all(&library).unwrap();
-    daemon.save_folders().await;
+    let library = daemon.library().await;
     let kept = library.join("Track.flac");
     let copy = library.join("Track.mp3");
     let gone = library.join("gone.flac");
@@ -222,20 +224,20 @@ async fn an_apply_finishes_its_records_after_the_browser_hangs_up() {
         &kept,
     )
     .unwrap();
-    // A real copy: the apply only deletes a file whose name and length say it is one.
+    // A real copy: a delete checks again that both files hold the same track.
     let encoded = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
         .args([&kept, &copy])
-        .status();
-    assert!(encoded.unwrap().success());
+        .status()
+        .unwrap();
+    assert!(encoded.success());
     daemon.file(1, &kept).await;
     daemon.file(2, &gone).await;
     let report = daemon.dir.path().join("reports/maintenance-1.json");
     std::fs::create_dir_all(report.parent().unwrap()).unwrap();
     std::fs::write(&report, report_json(&kept, &copy, &gone)).unwrap();
 
-    // The first record is written once the files are tagged and before the copy goes: holding the writer stops the pass
-    // exactly there.
+    // The pass records the files it tagged through the writer: holding the writer stops it exactly there.
     let untagged = std::fs::read(&kept).unwrap();
     let (release_writer, held) = std::sync::mpsc::channel::<()>();
     let app = daemon.ctx.api.app.clone();
@@ -252,15 +254,16 @@ async fn an_apply_finishes_its_records_after_the_browser_hangs_up() {
         })
         .to_string(),
     );
-    eventually("the file is tagged", || {
+    eventually("the file is retagged", || {
         std::fs::read(&kept).unwrap() != untagged
     })
     .await;
     hang_up(request).await;
-    assert!(copy.exists());
+    assert!(copy.exists(), "the pass is half way");
     release_writer.send(()).unwrap();
     holding.await.unwrap();
 
+    eventually("the copy is deleted", || !copy.exists()).await;
     let log = daemon.dir.path().join("library-deletes.tsv");
     eventually("the delete log names the copy", || {
         std::fs::read_to_string(&log).is_ok_and(|text| text.contains("Track.mp3"))
@@ -314,8 +317,7 @@ fn report_json(kept: &Path, copy: &Path, gone: &Path) -> String {
 )]
 async fn a_scan_saves_its_report_after_the_browser_hangs_up() {
     let (daemon, cookie) = Daemon::signed_in().await;
-    let library = daemon.library();
-    std::fs::create_dir_all(&library).unwrap();
+    let library = daemon.library().await;
     let slow = library.join("slow.flac");
     let made = std::process::Command::new("mkfifo").arg(&slow).status();
     assert!(made.unwrap().success());
@@ -537,24 +539,10 @@ fn a_byte_range_is_read_the_way_players_send_it() {
 #[expect(clippy::disallowed_methods, reason = "the test writes a library file")]
 async fn audio_is_streamed_whole_or_by_range() {
     let (daemon, cookie) = Daemon::signed_in().await;
-    let library = daemon.library();
-    std::fs::create_dir_all(&library).unwrap();
+    let library = daemon.library().await;
     let path = library.join("track.flac");
     let audio: Vec<u8> = (0..200_000_u32).map(|n| (n % 251) as u8).collect();
     std::fs::write(&path, &audio).unwrap();
-    let elsewhere = daemon.dir.path().join("downloads");
-    daemon
-        .ctx
-        .api
-        .app
-        .save_folders(Folders {
-            downloads: elsewhere.clone(),
-            incomplete: elsewhere,
-            library,
-            shared: None,
-        })
-        .await
-        .unwrap();
     let url = format!("/library/audio?path={}", path.display());
 
     let whole = daemon.send("GET", &url, &[&cookie], "");

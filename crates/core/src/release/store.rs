@@ -11,8 +11,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use domain::{
-    Catalog, DiscogsId, FileId, HuntState, PeerName, Position, Release, ReleaseId, Rollup,
-    Timestamp, Track, TrackHunt, TrackOutcome, TrackRetry, Transfer, TransferId, TransferState,
+    Catalog, DiscogsId, Download, FileId, HuntState, PeerName, Position, Release, ReleaseId,
+    Rollup, Timestamp, Track, TrackHunt, TrackOutcome, TrackRetry, Transfer, TransferId,
+    TransferState,
 };
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, named_params};
 
@@ -66,8 +67,7 @@ pub(crate) fn create_empty_release(conn: &Connection) -> Result<ReleaseId, Store
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActiveTransferRow {
     pub release_id: ReleaseId,
-    pub id: TransferId,
-    pub peer: PeerName,
+    pub download: Download,
     pub state: TransferState,
 }
 
@@ -75,7 +75,7 @@ pub(crate) fn list_active_transfers(
     conn: &Connection,
 ) -> Result<Vec<ActiveTransferRow>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT release_id, id, peer, state, queued_since, bytes, failure
+        "SELECT release_id, id, peer, state, queued_since, bytes, failure, remote_path
          FROM transfers
          WHERE state IN ('requested', 'queued_at_peer', 'in_progress')
          ORDER BY release_id, ordinal",
@@ -85,8 +85,11 @@ pub(crate) fn list_active_transfers(
     while let Some(row) = rows.next()? {
         actives.push(ActiveTransferRow {
             release_id: ReleaseId(row.get(0)?),
-            id: TransferId(row.get(1)?),
-            peer: PeerName(row.get(2)?),
+            download: Download {
+                transfer: TransferId(row.get(1)?),
+                peer: PeerName(row.get(2)?),
+                remote_path: row.get(7)?,
+            },
             state: transfer_state_from_columns(
                 &row.get::<_, String>(3)?,
                 row.get(4)?,
@@ -692,6 +695,15 @@ fn track_from_row(row: &Row<'_>) -> Result<Track, StoreError> {
             });
         }
     };
+    // Older versions could store both waits. The one that still has a next try stands, the retry first: the same
+    // `COALESCE` the job queue finds due tracks with.
+    let mut hunt = hunt_from_columns(row)?;
+    let mut retry = retry_from_columns(row)?;
+    if hunt.is_some() && retry.is_some_and(|retry| retry.next_try_at.is_some()) {
+        hunt = None;
+    } else if hunt.is_some() {
+        retry = None;
+    }
     Ok(Track {
         position: Position(row.get(0)?),
         title: row.get(1)?,
@@ -702,8 +714,8 @@ fn track_from_row(row: &Row<'_>) -> Result<Track, StoreError> {
         wanted: row.get(3)?,
         outcome,
         query_memory: memory_from_sql(row.get(6)?, "tracks.query_memory")?,
-        hunt: hunt_from_columns(row)?,
-        retry: retry_from_columns(row)?,
+        hunt,
+        retry,
     })
 }
 

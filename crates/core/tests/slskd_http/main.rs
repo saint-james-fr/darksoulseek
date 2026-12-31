@@ -2,6 +2,8 @@
 //! `fixtures/slskd/README.md`).
 #![cfg(test)]
 
+mod restart;
+
 use std::net::TcpListener;
 use std::time::Duration;
 
@@ -28,6 +30,14 @@ fn json(status: u16, name: &str) -> ResponseTemplate {
 
 fn slskd(server: &MockServer) -> HttpSlskd {
     HttpSlskd::new(Url::parse(&server.uri()).unwrap(), &SlskdApiKey::new(KEY)).unwrap()
+}
+
+fn download(transfer: &domain::TransferId, remote_path: &str) -> domain::Download {
+    domain::Download {
+        transfer: transfer.clone(),
+        peer: "peer".into(),
+        remote_path: remote_path.to_owned(),
+    }
 }
 
 fn id() -> SearchId {
@@ -520,7 +530,10 @@ async fn already_in_progress_attaches_the_existing_batch() {
         "attach returns the listed row's state"
     );
     assert_eq!(
-        slskd.poll_transfer(&transfer).await.unwrap(),
+        slskd
+            .poll_transfer(&download(&transfer, remote_path))
+            .await
+            .unwrap(),
         Some(domain::TransferState::InProgress { bytes: 150 }),
         "TrackedDownload must be set so the monitor can poll"
     );
@@ -604,14 +617,21 @@ async fn enqueue_and_poll_a_download_batch() {
         Some("rebuild-transfer-1")
     );
 
-    let polled = slskd.poll_transfer(&transfer).await.unwrap().unwrap();
+    let polled = slskd
+        .poll_transfer(&download(&transfer, remote_path))
+        .await
+        .unwrap()
+        .unwrap();
     assert!(matches!(
         polled,
         domain::TransferState::InProgress { bytes: 1024 }
     ));
 
     // slskd cancels a file by the file's own id; given the batch's, it answers 204 and keeps downloading.
-    slskd.cancel_transfer(&transfer).await.unwrap();
+    slskd
+        .cancel_transfer(&download(&transfer, remote_path))
+        .await
+        .unwrap();
     let requests = server.received_requests().await.unwrap();
     let delete = requests
         .iter()

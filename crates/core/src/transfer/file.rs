@@ -1,23 +1,25 @@
 use std::time::Duration;
 
-use domain::{FileId, Input, JobPayload};
+use domain::{FailureReason, FileId, Input, JobPayload, ReleaseId, TransferId, TransferState};
+use tracing::warn;
 
 use crate::App;
-use crate::jobs::{ClaimedJob, JobError};
+use crate::jobs::{ClaimedJob, JobError, Origin};
 use crate::library::guard::guard_disk;
 use crate::library::{
-    LibraryError, LibraryFs, TagWriter, VolumeSpace, file_into_library_for_transfer,
+    LibraryError, LibraryFs, LocalFileError, TagWriter, VolumeSpace, file_into_library_for_transfer,
 };
+use crate::release::HandleError;
 use crate::release::store::{claimed_library_paths, load_release, next_file_id};
 use crate::settings::read_settings;
 use crate::store::StoreError;
-use crate::volumes::{VolumeOffline, Volumes, folders_listable};
+use crate::volumes::{VolumeOffline, folders_listable};
 
 const VOLUME_RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 #[error("release {0} not found")]
-struct UnknownRelease(domain::ReleaseId);
+struct UnknownRelease(ReleaseId);
 
 #[derive(Debug, thiserror::Error)]
 #[error("folders are not configured")]
@@ -25,7 +27,57 @@ struct NoFolders;
 
 pub async fn run_file_track(
     app: &App,
-    volumes: &dyn Volumes,
+    volume_space: &dyn VolumeSpace,
+    library: &dyn LibraryFs,
+    tagger: &dyn TagWriter,
+    job: &ClaimedJob,
+    payload: &JobPayload,
+) -> Result<(), JobError> {
+    let filed = file(app, volume_space, library, tagger, job, payload).await;
+    // Nothing files this download any more: the release has to say so, or it waits for a file nobody is writing.
+    if let Err(error) = &filed
+        && job.is_ended_by(error)
+        && let JobPayload::FileTrack {
+            release,
+            transfer,
+            remote_path,
+            ..
+        } = payload
+        && let Err(error) = give_up(app, *release, transfer, remote_path, job.origin).await
+    {
+        warn!(%error, "could not record a download that was not filed");
+    }
+    filed
+}
+
+/// Marks the finished download as one the library could not take, unless the track has moved on to another file.
+async fn give_up(
+    app: &App,
+    release: ReleaseId,
+    transfer: &TransferId,
+    remote_path: &str,
+    origin: Origin,
+) -> Result<(), HandleError> {
+    let finished = app
+        .read(move |conn| load_release(conn, release))
+        .await?
+        .and_then(|release| {
+            release.transfers.into_iter().find(|row| {
+                row.id == *transfer
+                    && row.remote_path == remote_path
+                    && row.state == TransferState::Completed
+            })
+        });
+    let Some(finished) = finished else {
+        return Ok(());
+    };
+    let failed = TransferState::Failed(FailureReason::LibraryWrite);
+    app.observe_transfer(release, finished.download(), failed, origin)
+        .await
+}
+
+async fn file(
+    app: &App,
     volume_space: &dyn VolumeSpace,
     library: &dyn LibraryFs,
     tagger: &dyn TagWriter,
@@ -62,8 +114,18 @@ pub async fn run_file_track(
     let release_row = release_row.ok_or_else(|| JobError::permanent(UnknownRelease(release_id)))?;
     let folders = folders.ok_or_else(|| JobError::permanent(NoFolders))?;
 
-    if !volumes.readable() || !folders_listable(&folders) {
-        return Err(JobError::retry(VOLUME_RETRY, VolumeOffline));
+    if !folders_listable(&folders) {
+        return Err(JobError::retry_refunding(VOLUME_RETRY, VolumeOffline));
+    }
+    if app
+        .library_is_away(library, &folders.library)
+        .await
+        .map_err(store_to_job)?
+    {
+        return Err(JobError::retry_refunding(
+            VOLUME_RETRY,
+            LocalFileError::LibraryUnavailable(folders.library),
+        ));
     }
 
     guard_disk(disk_space, Some(&folders), volume_space)?;
@@ -90,7 +152,7 @@ pub async fn run_file_track(
                 release_id,
                 Input::TransferObserved {
                     transfer: transfer_id,
-                    state: domain::TransferState::Failed(domain::FailureReason::SizeCheckFailed),
+                    state: TransferState::Failed(FailureReason::SizeCheckFailed),
                 },
                 job.origin,
             )
@@ -106,7 +168,7 @@ pub async fn run_file_track(
                 release_id,
                 Input::TransferObserved {
                     transfer: transfer_id,
-                    state: domain::TransferState::Failed(domain::FailureReason::FileUnusable),
+                    state: TransferState::Failed(FailureReason::FileUnusable),
                 },
                 job.origin,
             )
@@ -127,7 +189,6 @@ pub async fn run_file_track(
         release_id,
         Input::TrackFiled {
             transfer: transfer_id,
-            position,
             file,
             album_folder,
             path: library_path,

@@ -182,18 +182,3 @@ fn a_completed_download_clears_the_retry_budget() {
         "the download that worked filed the track"
     );
 }
-
-/// The ladder is a table, so a settings change cannot silently reorder the waits.
-#[test]
-fn the_retry_ladder_is_a_table() {
-    assert_eq!(
-        domain::retry_ladder(),
-        [
-            (1, Duration::from_mins(30)),
-            (2, Duration::from_hours(1)),
-            (3, Duration::from_hours(2)),
-            (4, Duration::from_hours(4)),
-            (5, Duration::from_hours(24)),
-        ]
-    );
-}

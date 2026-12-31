@@ -9,19 +9,18 @@
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use domain::{JobPayload, Timestamp};
+use domain::{JobPayload, ReleaseId, Timestamp, Withdraw};
 use rusqlite::{Connection, OptionalExtension, named_params};
 
-use super::kinds::{SLOT_GROUPS, meta};
+use super::kinds::{SLOT_GROUPS, meta, withdrawn_key};
 use super::{ClaimedJob, JobError, JobId, Origin};
 use crate::store::{StoreError, text_column};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Claim {
     Job(ClaimedJob),
-    /// Nothing may run now. `next_due` is when that can change without anyone enqueuing or finishing a job:
-    /// the next `run_after` in the future, or the next lease to expire. The schedule window's next opening
-    /// is not included yet (S11 lands in M4).
+    /// Nothing may run now. `next_due` is when that can change without anyone enqueuing or finishing a job: the next
+    /// wait to end, the next lease to expire, or the schedule window's next opening.
     Idle {
         next_due: Option<Timestamp>,
     },
@@ -41,7 +40,9 @@ const fn priority(origin: Origin) -> i64 {
     }
 }
 
-/// Adds a job. Returns `None` when the same work (same dedupe key) is already queued or running.
+/// Adds a job. The same work (same dedupe key) is kept once: a queued copy takes the better origin and the earlier
+/// start, so what the user asks for is not held back by the copy automation queued before. The same or a lower origin
+/// leaves its wait alone, except for the user, who can end one. Returns `None` when nothing changed.
 pub fn enqueue(
     conn: &Connection,
     payload: &JobPayload,
@@ -57,7 +58,12 @@ pub fn enqueue(
                  state, run_after, max_attempts)
              VALUES (:kind, :release_id, :payload, :origin, :priority, :slot_group, :serial_key, :dedupe_key,
                  'queued', :run_after, :max_attempts)
-             ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed' DO NOTHING
+             ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed' DO UPDATE
+                 SET origin = excluded.origin, priority = excluded.priority,
+                     run_after = min(run_after, excluded.run_after)
+                 WHERE state = 'queued'
+                   AND (excluded.priority < priority
+                        OR (excluded.origin = 'user' AND excluded.run_after < run_after))
              RETURNING id",
             named_params! {
                 ":kind": kind,
@@ -81,7 +87,7 @@ pub fn enqueue(
 /// not seen them yet: the transfer monitor must not count that as a transfer slskd forgot.
 pub(crate) fn pending_request_transfers(
     conn: &Connection,
-) -> Result<std::collections::HashSet<(domain::TransferId, domain::PeerName)>, StoreError> {
+) -> Result<std::collections::HashSet<domain::Download>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT payload FROM jobs WHERE kind = 'request_transfers' AND state IN ('queued', 'running')",
     )?;
@@ -89,8 +95,18 @@ pub(crate) fn pending_request_transfers(
     let mut pending = std::collections::HashSet::new();
     for payload in rows {
         let payload: JobPayload = serde_json::from_str(&payload?)?;
-        if let JobPayload::RequestTransfers { transfer, peer, .. } = payload {
-            pending.insert((transfer, peer));
+        if let JobPayload::RequestTransfers {
+            transfer,
+            peer,
+            remote_path,
+            ..
+        } = payload
+        {
+            pending.insert(domain::Download {
+                transfer,
+                peer,
+                remote_path,
+            });
         }
     }
     Ok(pending)
@@ -98,15 +114,10 @@ pub(crate) fn pending_request_transfers(
 
 /// Removes a queued copy of the job. A running copy finishes; `decide` ignores a result nobody waits for any more.
 /// Returns whether a job was removed.
-pub(crate) fn withdraw(conn: &Connection, payload: &JobPayload) -> Result<bool, StoreError> {
-    let removed = match meta(payload).dedupe_key {
-        Some(key) => conn
-            .prepare_cached("DELETE FROM jobs WHERE dedupe_key = ?1 AND state = 'queued'")?
-            .execute([key])?,
-        None => conn
-            .prepare_cached("DELETE FROM jobs WHERE payload = ?1 AND state = 'queued'")?
-            .execute([serde_json::to_value(payload)?.to_string()])?,
-    };
+pub(crate) fn withdraw(conn: &Connection, work: &Withdraw) -> Result<bool, StoreError> {
+    let removed = conn
+        .prepare_cached("DELETE FROM jobs WHERE dedupe_key = ?1 AND state = 'queued'")?
+        .execute([withdrawn_key(work)])?;
     Ok(removed > 0)
 }
 
@@ -209,8 +220,6 @@ pub fn claim(
     window: Window,
 ) -> Result<Claim, StoreError> {
     requeue_expired(conn, now)?;
-    enqueue_due_track_searches(conn, now)?;
-    enqueue_due_retries(conn, now)?;
     enqueue_unsearched_hunts(conn, now)?;
     let mut statement = conn.prepare_cached(&CLAIM)?;
     loop {
@@ -370,155 +379,107 @@ fn after_failure(conn: &Connection, id: JobId, now: Timestamp) {
     }
 }
 
-/// 10.2: a failed track whose wait has ended gets one automatic retry, as a track search that asks the peers
-/// again. Dispatching **advances the wait to the next rung in the same statement**, so a claim can never see it
-/// due twice — that was an endless loop. The budget (`TrackRetry::MAX_ATTEMPTS`) ends the ladder, and the last
-/// rung asks for a fresh release search (10.4).
-fn enqueue_due_retries(conn: &Connection, now: Timestamp) -> Result<usize, StoreError> {
-    let enqueued = conn.execute(
-        "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, serial_key, dedupe_key,
-             state, run_after, max_attempts)
-         SELECT 'track_search', t.release_id,
-             json_object('kind', 'track_search', 'release', t.release_id, 'track', t.position),
-             'auto', 1, 'search', NULL,
-             'track-search:' || t.release_id || ':' || t.position,
-             'queued', :now, 5
-         FROM tracks t JOIN releases r ON r.id = t.release_id
-         WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
-           AND t.retry_next_try_at IS NOT NULL AND t.retry_next_try_at <= :now
-           AND t.retry_attempts < :max
-         ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed' DO NOTHING",
-        named_params! { ":now": now.0, ":max": i64::from(domain::TrackRetry::MAX_ATTEMPTS) },
-    )?;
-    if enqueued == 0 {
-        return Ok(0);
-    }
-    // One attempt spent, next wait already running. The last attempt leaves no wait, so nothing retries it again.
-    conn.execute(
-        "UPDATE tracks
-         SET retry_attempts = retry_attempts + 1,
-             retry_next_try_at = CASE WHEN retry_attempts + 1 >= :max THEN NULL
-                 ELSE :now + CASE retry_attempts + 1
-                     WHEN 1 THEN 1800000 WHEN 2 THEN 3600000 WHEN 3 THEN 7200000
-                     WHEN 4 THEN 14400000 ELSE 86400000 END END
-         WHERE wanted = 1 AND outcome = 'missing'
-           AND retry_next_try_at IS NOT NULL AND retry_next_try_at <= :now
-           AND retry_attempts < :max",
-        named_params! { ":now": now.0, ":max": i64::from(domain::TrackRetry::MAX_ATTEMPTS) },
-    )?;
-    Ok(enqueued)
-}
-
 /// A hunt that has never had a release search, and has no whole-folder source left, gets one. That is a manual
 /// pick whose folder failed: per-track searches only rebuild a mix, while a release search finds another peer
 /// holding the whole record. Excluded once any release-search job exists, so a failed search is not re-queued on
 /// every claim.
-fn enqueue_unsearched_hunts(conn: &Connection, now: Timestamp) -> Result<usize, StoreError> {
-    let enqueued = conn.execute(
-        "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, serial_key, dedupe_key,
-             state, run_after, max_attempts)
-         SELECT 'release_search', r.id,
-             json_object('kind', 'release_search', 'release', r.id),
-             'user', 0, 'search', NULL,
-             'release-search:' || r.id,
-             'queued', :now, 5
-         FROM releases r
-         WHERE r.hunt = 'hunting'
-           AND EXISTS (SELECT 1 FROM tracks t
-                       WHERE t.release_id = r.id AND t.wanted = 1 AND t.outcome = 'missing')
-           AND NOT EXISTS (SELECT 1 FROM jobs j
-                       WHERE j.release_id = r.id AND j.kind = 'release_search')
-           AND (
-               (r.last_search_at IS NULL
-                AND NOT EXISTS (SELECT 1 FROM sources s
-                            WHERE s.release_id = r.id AND s.found_by = 'release_search'
-                              AND s.rejected_at IS NULL))
-               OR (r.download_requested_at IS NOT NULL
-                   AND r.download_requested_at > COALESCE(r.last_search_at, 0)
-                   AND NOT EXISTS (SELECT 1 FROM transfers t
-                               WHERE t.release_id = r.id
-                                 AND t.state IN ('requested', 'queued_at_peer', 'in_progress')))
-           )",
-        named_params! { ":now": now.0 },
-    )?;
-    Ok(enqueued)
+fn enqueue_unsearched_hunts(conn: &Connection, now: Timestamp) -> Result<(), StoreError> {
+    let unsearched = conn
+        .prepare_cached(
+            "SELECT r.id FROM releases r
+             WHERE r.hunt = 'hunting'
+               AND EXISTS (SELECT 1 FROM tracks t
+                           WHERE t.release_id = r.id AND t.wanted = 1 AND t.outcome = 'missing')
+               AND NOT EXISTS (SELECT 1 FROM jobs j
+                           WHERE j.release_id = r.id AND j.kind = 'release_search')
+               AND (
+                   (r.last_search_at IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM sources s
+                                WHERE s.release_id = r.id AND s.found_by = 'release_search'
+                                  AND s.rejected_at IS NULL))
+                   OR (r.download_requested_at IS NOT NULL
+                       AND r.download_requested_at > COALESCE(r.last_search_at, 0)
+                       AND NOT EXISTS (SELECT 1 FROM transfers t
+                                   WHERE t.release_id = r.id
+                                     AND t.state <> 'failed'))
+               )",
+        )?
+        .query_map([], |row| row.get(0).map(ReleaseId))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for release in unsearched {
+        enqueue(
+            conn,
+            &JobPayload::ReleaseSearch { release },
+            Origin::User,
+            now,
+        )?;
+    }
+    Ok(())
 }
 
-/// P8: a missing track whose wait has ended is queued for another search. The wait lives on the track row, so it
-/// survives a restart, and the claim materializes it — the job that set the wait has already finished, so its
-/// dedupe key is free by now.
-fn enqueue_due_track_searches(conn: &Connection, now: Timestamp) -> Result<usize, StoreError> {
-    let enqueued = conn.execute(
-        "INSERT INTO jobs (kind, release_id, payload, origin, priority, slot_group, serial_key, dedupe_key,
-             state, run_after, max_attempts)
-         SELECT 'track_search', t.release_id,
-             json_object('kind', 'track_search', 'release', t.release_id, 'track', t.position),
-             'background', 2, 'search', NULL,
-             'track-search:' || t.release_id || ':' || t.position,
-             'queued', :now, 5
-         FROM tracks t JOIN releases r ON r.id = t.release_id
-         WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
-           AND t.hunt_next_try_at IS NOT NULL AND t.hunt_next_try_at <= :now
-         ON CONFLICT (dedupe_key) WHERE dedupe_key IS NOT NULL AND state <> 'failed' DO NOTHING",
-        named_params! { ":now": now.0 },
-    )?;
-    Ok(enqueued)
-}
-
-fn next_due(
-    conn: &Connection,
-    now: Timestamp,
-    window: Window,
-) -> Result<Option<Timestamp>, StoreError> {
-    // The jobs branches walk `jobs_claimable` in order and stop at the first row, never an aggregate: `min(run_after)`
-    // cannot use the `run_after` prefix of the index, so it reads every queued job to find the row the ordered scan
-    // finds first (1.4 ms against 0.03 ms with 50k queued jobs). Each arm is a subquery because `ORDER BY … LIMIT`
-    // cannot attach to a `UNION ALL` arm directly. The track branches keep `min`, because no index orders `tracks` by
-    // their schedule and `ORDER BY … LIMIT 1` would sort the table instead.
-    let due: Option<i64> = conn.query_row(
+/// Built once: one arm per priority, so each walks `jobs_claimable` in order and stops at its first row. A `min` over
+/// the whole queue would read every queued job (1.4 ms against 0.03 ms with 50k of them). Each arm is a subquery
+/// because `ORDER BY … LIMIT` cannot attach to a `UNION ALL` arm directly. The track arm keeps `min`: no index orders
+/// `tracks` by their schedule.
+static NEXT_DUE: LazyLock<String> = LazyLock::new(|| {
+    let unscheduled = SLOT_GROUPS
+        .iter()
+        .filter(|slot| !slot.scheduled)
+        .map(|slot| format!("'{}'", slot.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let queued = [Origin::User, Origin::Auto, Origin::Background]
+        .map(|origin| {
+            format!(
+                "SELECT at FROM (
+                     SELECT run_after AS at FROM jobs
+                     WHERE state = 'queued' AND priority = {} AND run_after > :now
+                       AND (:window_open OR origin = 'user' OR slot_group IN ({unscheduled}))
+                     ORDER BY run_after LIMIT 1)",
+                priority(origin)
+            )
+        })
+        .join(" UNION ALL ");
+    format!(
         "SELECT min(at) FROM (
-             SELECT at FROM (
-                 SELECT run_after AS at FROM jobs WHERE state = 'queued' AND run_after > :now
-                     ORDER BY priority, run_after, id LIMIT 1)
+             {queued}
              UNION ALL
              SELECT at FROM (
                  SELECT lease_until AS at FROM jobs WHERE state = 'running'
                      ORDER BY lease_until LIMIT 1)
              UNION ALL
-             SELECT min(t.hunt_next_try_at) AS at FROM tracks t JOIN releases r ON r.id = t.release_id
-                 WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
-                   AND t.hunt_next_try_at > :now
+             SELECT min(COALESCE(t.retry_next_try_at, t.hunt_next_try_at)) AS at
+                 FROM tracks t JOIN releases r ON r.id = t.release_id
+                 WHERE :window_open AND t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
+                   AND COALESCE(t.retry_next_try_at, t.hunt_next_try_at) > :now
              UNION ALL
-             SELECT min(t.retry_next_try_at) AS at FROM tracks t JOIN releases r ON r.id = t.release_id
-                 WHERE t.wanted = 1 AND t.outcome = 'missing' AND r.hunt = 'hunting'
-                   AND t.retry_next_try_at > :now AND t.retry_attempts < :max)",
-        named_params! { ":now": now.0, ":max": i64::from(domain::TrackRetry::MAX_ATTEMPTS) },
-        |row| row.get(0),
-    )?;
-    let due = due.map(Timestamp);
-    match (window.open, window.opens_at) {
-        // A closed window with non-user work waiting: waking at the opening is the only thing that helps.
-        (false, Some(opens_at)) if !user_work_waiting(conn, now)? => Ok(Some(opens_at)),
-        _ => Ok(due),
-    }
-}
+             SELECT :opens_at AS at)"
+    )
+});
 
-/// Whether any queued job that the window holds could run once it opens, or is already waiting only on a slot.
-fn user_work_waiting(conn: &Connection, now: Timestamp) -> Result<bool, StoreError> {
-    let count: i64 = conn.query_row(
-        "SELECT count(*) FROM jobs j
-         WHERE j.state = 'queued' AND j.origin = 'user' AND j.run_after > ?1",
-        [now.0],
+/// When something can start without anyone enqueuing or finishing a job: the earliest wait that ends, among the work
+/// the window lets through, or the window's next opening.
+fn next_due(
+    conn: &Connection,
+    now: Timestamp,
+    window: Window,
+) -> Result<Option<Timestamp>, StoreError> {
+    let due: Option<i64> = conn.prepare_cached(&NEXT_DUE)?.query_row(
+        named_params! {
+            ":now": now.0,
+            ":window_open": window.open,
+            ":opens_at": window.opens_at.map(|at| at.0),
+        },
         |row| row.get(0),
     )?;
-    Ok(count > 0)
+    Ok(due.map(Timestamp))
 }
 
 #[cfg(test)]
 mod tests {
     use rusqlite::named_params;
 
-    use super::CLAIM;
+    use super::{CLAIM, NEXT_DUE};
     use crate::store::open_in_memory;
 
     /// The claim must be a seek on `jobs_claimable` and not a scan. Timed in a test, this either fails on a busy
@@ -552,5 +513,28 @@ mod tests {
             !plan.contains("TEMP B-TREE"),
             "the claim orders from the index rather than sorting the queue:\n{plan}"
         );
+    }
+
+    /// Every idle claim asks this, so it must not read the whole queue either.
+    #[test]
+    fn next_due_reads_one_row_per_priority() {
+        let conn = open_in_memory().unwrap();
+        let sql = format!("EXPLAIN QUERY PLAN {}", &*NEXT_DUE);
+        let mut statement = conn.prepare(&sql).unwrap();
+        let plan = statement
+            .query_map(
+                named_params! { ":now": 0, ":window_open": 1, ":opens_at": 0 },
+                |row| row.get::<_, String>(3),
+            )
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+            .join("\n");
+
+        let seeks = plan
+            .matches("jobs_claimable (priority=? AND run_after>?)")
+            .count();
+        assert_eq!(seeks, 3, "{plan}");
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
     }
 }

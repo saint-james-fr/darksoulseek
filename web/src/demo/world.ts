@@ -285,13 +285,6 @@ const primaryOf = (release: DemoRelease, plan: PlanDto): ReleaseView["primary"] 
 export const viewOf = (release: DemoRelease): ReleaseView => {
   const { record } = release;
   const plan = planOf(release);
-  const availability = (position: string) => {
-    if (plan.picks.some((pick) => pick.position === position)) {
-      return "pick" as const;
-    }
-    const left = plan.leftOut.find((each) => each.position === position);
-    return left === undefined ? null : left.why === "below_floor" ? "below-floor" : "no-source";
-  };
   return {
     release: rowOf(release),
     genres: [record.genre],
@@ -314,7 +307,6 @@ export const viewOf = (release: DemoRelease): ReleaseView => {
       nextSearchAt: track.nextSearchAt,
       retryAttempts: track.retry?.attempts ?? null,
       nextRetryAt: track.retry?.at ?? null,
-      planAvailability: availability(track.position),
     })),
     candidates: missing(release).length === 0 ? [] : ranked(release),
     plan,

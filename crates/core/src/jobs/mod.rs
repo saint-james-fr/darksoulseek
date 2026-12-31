@@ -1,6 +1,7 @@
 //! The durable job runtime: one table, one claim query, one runner. Job kinds' behavior lives with the
 //! capability that owns them; this module only schedules.
 
+mod due;
 pub(crate) mod failures;
 mod kinds;
 pub(crate) mod queue;
@@ -36,6 +37,21 @@ pub struct ClaimedJob {
     pub origin: Origin,
     /// 1 on the first run. Also the claim token: finishing a run that is no longer current is ignored.
     pub attempt: u32,
+}
+
+impl ClaimedJob {
+    /// No run follows this one when it fails.
+    pub(crate) fn is_last_attempt(&self) -> bool {
+        self.attempt >= kinds::meta(&self.payload).max_attempts
+    }
+
+    /// Whether `error` is the end of this job, so its transfer needs a verdict: nothing runs again to give it one.
+    pub(crate) fn is_ended_by(&self, error: &JobError) -> bool {
+        match error {
+            JobError::Retry { refund_attempt, .. } => !refund_attempt && self.is_last_attempt(),
+            JobError::Permanent(_) => true,
+        }
+    }
 }
 
 type Cause = Box<dyn Error + Send + Sync>;

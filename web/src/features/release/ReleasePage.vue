@@ -37,7 +37,6 @@ import { useReleaseArtwork } from "./use-release-artwork";
 import ReleaseSourcesPane from "./ReleaseSourcesPane.vue";
 import ReleaseTracklist from "./ReleaseTracklist.vue";
 import type { SourceScope } from "./source-scope";
-import { primaryAction } from "./release-action";
 import { menuActionKeys, repickMenuLabel, type MenuActionKey } from "./release-menu";
 import { libraryCounts, missingWithSources, sourcesTeaser } from "./library-metrics";
 import { belowFloorPicks } from "./take-anyway";
@@ -63,8 +62,6 @@ const artwork = useReleaseArtwork(
   () => releaseId,
   () => hasFiledTracks.value,
 );
-
-const showArtworkPanel = computed(() => hasFiledTracks.value);
 
 const artworkError = computed(() =>
   artwork.isError.value && artwork.error.value ? errorMessage(artwork.error.value) : undefined,
@@ -238,9 +235,7 @@ const belowFloorCount = computed(
   () => view.value?.plan.leftOut.filter((left) => left.why === "below_floor").length ?? 0,
 );
 
-const primary = computed(() =>
-  view.value ? primaryAction(view.value) : { kind: "none" as const, label: "" },
-);
+const primary = computed(() => view.value?.primary ?? { kind: "none" as const, label: "" });
 
 const primaryIcon = computed<IconName>(() => {
   switch (primary.value.kind) {
@@ -416,7 +411,8 @@ const confirmRemove = async () => {
   const line = `${current.release.artist} — ${current.release.title}`;
   const confirmed = await confirmAction(
     `Remove “${line}” from the app?\n\n` +
-      "Its tracklist, sources and timeline are deleted. Files already filed stay on disk.",
+      "Its tracklist, sources and timeline are deleted and its running downloads are stopped. " +
+      "Files already filed stay on disk.",
   );
   if (confirmed) {
     remove.mutate(undefined, {
@@ -665,8 +661,6 @@ const actions = computed((): ReleaseAction[] => {
   });
 });
 
-const menuActions = computed(() => actions.value);
-
 const searchAlternatives = useMutation({
   mutationFn: () => commands.searchDiscogs(alternativesFor.value, 10),
   ...refusal("search-discogs", () => "search Discogs"),
@@ -757,7 +751,7 @@ const applyMetadata = useMutation({
         :primary="primary"
         :primary-icon="primaryIcon"
         :primary-busy="primaryBusy"
-        :menu="menuActions"
+        :menu="actions"
         :discogs-url="view.discogsUrl ?? undefined"
         @primary="runPrimary"
         @open-discogs="openLink(view.discogsUrl ?? '')"
@@ -861,7 +855,7 @@ const applyMetadata = useMutation({
       />
 
       <ReleaseArtworkPanel
-        v-if="showArtworkPanel"
+        v-if="hasFiledTracks"
         :release-id="releaseId"
         :scan="artwork.data.value"
         :loading="artwork.isPending.value && artwork.data.value === undefined"

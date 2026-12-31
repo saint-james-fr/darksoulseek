@@ -19,7 +19,6 @@ use dss_core::secrets::{SecretKey, SecretStore};
 use dss_core::settings::{Folders, SettingsError, SettingsView};
 use dss_core::store::{StoreError, Writer, open_in_memory};
 use dss_core::transfer::tick as transfer_monitor_tick;
-use dss_core::volumes::{FakeVolumes, SharedVolumes};
 
 mod manual;
 use dss_core::{App, Executor, Notice};
@@ -53,7 +52,6 @@ pub struct World {
     pub(crate) clock: Arc<ManualClock>,
     pub(crate) discogs: Arc<FakeDiscogs>,
     pub(crate) slskd: Arc<FakeSlskd>,
-    pub(crate) volumes: Arc<FakeVolumes>,
     pub(crate) library: Arc<FakeLibraryFs>,
     pub(crate) tagger: Arc<FakeTagger>,
     pub(crate) secrets: Arc<MemorySecrets>,
@@ -95,7 +93,7 @@ impl World {
             .user()
             .connect_discogs(DISCOGS_TOKEN)
             .expect("connect Discogs");
-        let folders = world.listable_folders();
+        let folders = world.folders();
         world.user().save_folders(folders).expect("save folders");
         world.forget_setup_notices();
         world
@@ -114,20 +112,11 @@ impl World {
 
     /// Real directories on disk so volume reachability and transfer jobs match production.
     pub fn folders(&self) -> Folders {
-        self.listable_folders()
-    }
-
-    fn listable_folders(&self) -> Folders {
-        let downloads = self.folder_roots.path().join("downloads");
-        let incomplete = self.folder_roots.path().join("incomplete");
-        let library = self.folder_roots.path().join("library");
-        std::fs::create_dir_all(&downloads).expect("downloads folder");
-        std::fs::create_dir_all(&incomplete).expect("incomplete folder");
-        std::fs::create_dir_all(&library).expect("library folder");
+        let root = self.folder_roots.path();
         Folders {
-            downloads,
-            incomplete,
-            library,
+            downloads: root.join("downloads"),
+            incomplete: root.join("incomplete"),
+            library: root.join("library"),
             shared: None,
         }
     }
@@ -152,16 +141,13 @@ impl World {
         app.set_engine_state(EngineState::Ready);
         let discogs = Arc::new(FakeDiscogs::default());
         let slskd = Arc::new(FakeSlskd::default());
-        let volumes = Arc::new(FakeVolumes::new());
         let library = Arc::new(FakeLibraryFs::new());
         let tagger = Arc::new(FakeTagger::new());
-        let executor_volumes: SharedVolumes = Arc::clone(&volumes) as SharedVolumes;
         let (executor_library, executor_space) = shared_library_fs(Arc::clone(&library));
         let (executor, ran) = Recorded::new(Executor::with_jobs_ports(
             app.clone(),
             Arc::clone(&discogs),
             Arc::clone(&slskd),
-            executor_volumes,
             executor_library,
             executor_space,
             shared_tagger(Arc::clone(&tagger)),
@@ -169,6 +155,9 @@ impl World {
         let runner = app.runner(Arc::new(executor), RunnerConfig::default());
         let notices = app.subscribe();
         let folder_roots = TempDir::new().expect("scenario folder roots");
+        for folder in ["downloads", "incomplete", "library"] {
+            std::fs::create_dir(folder_roots.path().join(folder)).expect("scenario folder");
+        }
         slskd.write_downloads_into(Arc::clone(&library), folder_roots.path().join("downloads"));
         Self {
             runtime,
@@ -176,7 +165,6 @@ impl World {
             clock,
             discogs,
             slskd,
-            volumes,
             library,
             tagger,
             secrets,
@@ -230,8 +218,26 @@ impl World {
             .set_volume_space(folders.library.as_path(), free_bytes);
     }
 
+    /// Takes the volume that holds the downloads folder away, or brings it back with everything on it.
     pub fn set_volumes_readable(&self, readable: bool) {
-        self.volumes.set_readable(readable);
+        let mounted = self.folder_roots.path().join("downloads");
+        let away = self.folder_roots.path().join("unmounted");
+        let (from, to) = if readable {
+            (away, mounted)
+        } else {
+            (mounted, away)
+        };
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "test fake: a volume going away, not a file write"
+        )]
+        std::fs::rename(from, to).expect("the downloads folder moves");
+    }
+
+    /// Unplugs the library's drive: the folder it was mounted on stays, empty. Or plugs it back in.
+    pub fn set_library_plugged(&self, plugged: bool) {
+        self.library
+            .set_plugged(self.folders().library.as_path(), plugged);
     }
 
     /// Whoever watches slskd says it can't take searches (down, or logged out of Soulseek).
@@ -353,10 +359,7 @@ impl World {
         let before_hist = self.history_by_release();
         let before_rollup = self.release_rollups();
         loop {
-            let ran = self
-                .runtime
-                .block_on(self.runner.run_until_idle())
-                .expect("job runner");
+            let ran = self.drain_jobs();
             if ran.is_empty()
                 && self
                     .runtime
@@ -410,6 +413,24 @@ impl World {
         ran
     }
 
+    /// Runs due jobs. The clock moves only while one of them sleeps on it, as a search waiting for its answers does.
+    fn drain_jobs(&self) -> Vec<dss_core::jobs::JobId> {
+        self.runtime.block_on(async {
+            let mut jobs = std::pin::pin!(self.runner.run_until_idle());
+            loop {
+                tokio::select! {
+                    biased;
+                    ran = &mut jobs => break ran.expect("job runner"),
+                    () = tokio::task::yield_now() => {
+                        if self.clock.is_awaited() {
+                            self.clock.advance(Duration::from_millis(250));
+                        }
+                    }
+                }
+            }
+        })
+    }
+
     /// Runs due jobs but not the transfer monitor, for a test that must act while a transfer is still in flight.
     ///
     /// Notices are drained but not compared: a transfer moving between active states (queued → in progress) is a
@@ -418,10 +439,7 @@ impl World {
     /// `run_until_idle`.
     pub fn run_jobs_only(&mut self) -> Vec<JobPayload> {
         loop {
-            let ran = self
-                .runtime
-                .block_on(self.runner.run_until_idle())
-                .expect("job runner");
+            let ran = self.drain_jobs();
             if ran.is_empty() {
                 break;
             }
@@ -434,6 +452,42 @@ impl World {
             ran.push(payload);
         }
         ran
+    }
+
+    /// Runs at most `limit` due jobs, without the transfer monitor. For a test that must end even when the queue
+    /// would refill itself for ever, or that must stop between two jobs.
+    pub fn run_at_most(&mut self, limit: usize) -> Vec<JobPayload> {
+        for _ in 0..limit {
+            let ran = self
+                .runtime
+                .block_on(self.runner.run_one())
+                .expect("job runner");
+            if ran.is_none() {
+                break;
+            }
+        }
+        drop(self.drain_notices());
+        let mut ran = Vec::new();
+        while let Ok(payload) = self.ran.try_recv() {
+            self.timeline
+                .record(self.clock.now(), "job", format!("ran {payload:?}"));
+            ran.push(payload);
+        }
+        ran
+    }
+
+    /// One transfer monitor tick. Returns how many transfers changed.
+    pub fn poll_transfers(&mut self) -> usize {
+        let changed = self
+            .runtime
+            .block_on(transfer_monitor_tick(
+                &self.app,
+                &self.slskd,
+                Origin::Background,
+            ))
+            .expect("transfer monitor");
+        drop(self.drain_notices());
+        changed
     }
 
     pub fn advance(&mut self, by: Duration) {
@@ -771,10 +825,15 @@ impl World {
         })
     }
 
-    pub(crate) fn release_rollups(&self) -> BTreeMap<ReleaseId, (i64, i64, i64, String)> {
+    /// The stored rollups, with what changes without a history entry or a new count: the sum of each release's waits
+    /// (a due search moves one) and its finished downloads that wait to be filed.
+    pub(crate) fn release_rollups(&self) -> BTreeMap<ReleaseId, (i64, i64, i64, String, i64, i64)> {
         self.read(|conn| {
             let mut statement = conn.prepare(
-                "SELECT id, filed_count, wanted_missing_count, active_transfer_count, status \
+                "SELECT id, filed_count, wanted_missing_count, active_transfer_count, status, \
+                 (SELECT COALESCE(SUM(COALESCE(hunt_next_try_at, 0) + COALESCE(retry_next_try_at, 0)), 0) \
+                  FROM tracks WHERE release_id = releases.id), \
+                 (SELECT COUNT(*) FROM transfers WHERE release_id = releases.id AND state = 'completed') \
                  FROM releases",
             )?;
             let rows = statement
@@ -786,6 +845,8 @@ impl World {
                             row.get(2)?,
                             row.get(3)?,
                             row.get::<_, String>(4)?,
+                            row.get(5)?,
+                            row.get(6)?,
                         ),
                     ))
                 })?
