@@ -637,11 +637,14 @@ fn unskip_release(release: &Release, ctx: &Context) -> Result<Decision, Rejected
         track.wanted = true;
         track.hunt = None;
     }
+    // A release whose every track is filed has nothing to search for.
+    let missing = next.wanted_missing().next().is_some();
+    let search = missing.then_some(JobPayload::ReleaseSearch {
+        release: release.id,
+    });
     Ok(Decision {
         release: next,
-        jobs: vec![JobPayload::ReleaseSearch {
-            release: release.id,
-        }],
+        jobs: search.into_iter().collect(),
         withdraw: Vec::new(),
         peer_signals: Vec::new(),
         history: vec![History::HuntStarted],

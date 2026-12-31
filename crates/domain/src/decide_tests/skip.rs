@@ -196,3 +196,19 @@ fn a_download_that_completed_before_the_untick_is_still_filed() {
     assert!(filed.tracks[0].outcome.is_filed());
     assert_eq!(filed.transfers, []);
 }
+
+#[test]
+fn unskipping_an_album_that_is_complete_searches_nothing() {
+    let mut release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1"])
+        .filed("1", FileId(7))
+        .unwanted("1")
+        .build()
+        .unwrap();
+    release.skipped_at = Some(Timestamp(1));
+
+    let d = decide(&release, Input::UnskipRelease, &now_ctx()).unwrap();
+    assert_eq!(d.release.skipped_at, None);
+    assert!(!d.release.is_hunting());
+    assert_eq!(d.jobs, []);
+}
