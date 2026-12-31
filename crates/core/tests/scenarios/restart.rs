@@ -106,3 +106,54 @@ fn an_abandoned_run_is_claimed_again_with_its_attempt_count() {
     );
     assert_eq!(again.attempt, 2, "on its second attempt");
 }
+
+/// The app dies after slskd took the request and before it wrote that down, while another track is halfway.
+#[test]
+fn downloads_that_were_running_at_a_restart_are_picked_up_not_asked_for_again() {
+    let mut w = World::new();
+    w.slskd()
+        .add_peer(FakePeer::new("p").sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+    let id = w.sync(&tender_buttons());
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.slskd().set_transfer_polls_to_complete(5);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_jobs_only();
+    w.poll_transfers();
+
+    w.user().download_tracks(id, &["2"]).unwrap();
+    let JobPayload::RequestTransfers {
+        transfer,
+        peer,
+        remote_path,
+        size,
+        ..
+    } = w.claim_one().payload
+    else {
+        panic!("the second download is requested next");
+    };
+    let asked = w.block_on(dss_core::slskd::Slskd::request_download(
+        w.slskd(),
+        &transfer,
+        &peer,
+        &remote_path,
+        size,
+    ));
+    assert!(asked.unwrap().is_active());
+
+    // The dead run's lease has to expire first.
+    w.advance(Duration::from_mins(6));
+    w.launch();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 2);
+    assert_eq!(view.summary.rollup.active_transfers, 0);
+    assert_eq!(w.peer_burns("p"), 0);
+    assert!(
+        !w.slskd()
+            .requests()
+            .iter()
+            .any(|request| request.starts_with("cancel ")),
+        "nothing was stopped and started over"
+    );
+}

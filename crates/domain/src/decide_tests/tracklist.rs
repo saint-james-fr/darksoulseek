@@ -211,7 +211,7 @@ fn replacing_the_tracklist_stops_the_downloads_of_the_rows_it_drops() {
         d.jobs,
         [JobPayload::CancelTransfers {
             release: ReleaseId(1),
-            transfers: vec!["1:1".into()],
+            downloads: vec![release.transfers[0].download()],
         }]
     );
     assert_eq!(

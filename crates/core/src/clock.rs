@@ -60,6 +60,11 @@ impl ManualClock {
     pub fn advance(&self, by: Duration) {
         self.now.send_modify(|now| *now = now.plus(by));
     }
+
+    /// Whether something sleeps on this clock, and so waits for a test to move it.
+    pub fn is_awaited(&self) -> bool {
+        self.now.receiver_count() > 0
+    }
 }
 
 impl Clock for ManualClock {

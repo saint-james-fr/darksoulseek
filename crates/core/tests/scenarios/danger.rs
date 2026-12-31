@@ -38,15 +38,9 @@ fn peers(w: &mut World) {
         ));
 }
 
-/// A download that stays in flight, so a cancel has something to cancel.
-fn slow_download(w: &mut World, position: &str) {
-    w.slskd().set_deferred_transfers(true);
+/// Downloads stay in flight, so a cancel has something to cancel.
+fn slow_downloads(w: &World) {
     w.slskd().set_transfer_polls_to_complete(50);
-    w.slskd().register_deferred(
-        &domain::TransferId(format!("1:{position}")),
-        &domain::PeerName("flac-full".into()),
-        "",
-    );
 }
 
 #[test]
@@ -121,7 +115,7 @@ fn cancelling_all_downloads_stops_every_transfer_in_flight() {
     let mut w = World::new();
     peers(&mut w);
     let id = w.sync(&tender_buttons());
-    slow_download(&mut w, "1");
+    slow_downloads(&w);
     w.user().hunt(id).unwrap();
     w.run_until_idle();
     w.user().download_tracks(id, &["1"]).unwrap();
@@ -189,7 +183,7 @@ fn stopping_automation_can_cancel_downloads_in_the_same_step() {
     let mut w = World::new();
     peers(&mut w);
     let id = w.sync(&tender_buttons());
-    slow_download(&mut w, "1");
+    slow_downloads(&w);
     w.user().hunt(id).unwrap();
     w.run_until_idle();
     w.user().download_tracks(id, &["1"]).unwrap();

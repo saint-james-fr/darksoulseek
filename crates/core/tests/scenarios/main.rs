@@ -8,6 +8,7 @@ mod cancel;
 mod collection;
 mod danger;
 mod deadlines;
+mod faults;
 mod file_actions;
 mod filing;
 mod filing_wait;

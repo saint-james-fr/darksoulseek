@@ -137,12 +137,23 @@ impl ReleaseBuilder {
         self
     }
 
+    /// A download of the file `source` lists for this track when it is given the same peer and the release's positions.
     pub fn transfer(mut self, id: &str, position: &str, peer: &str, state: TransferState) -> Self {
+        let track = Position::from(position);
+        let remote_path = self
+            .release
+            .tracks
+            .iter()
+            .zip(1..)
+            .find(|(candidate, _)| candidate.position == track)
+            .map_or_else(String::new, |(track, number)| {
+                format!("Music\\{peer}\\Album\\{number:02} {}.flac", track.title)
+            });
         self.release.transfers.push(Transfer {
             id: id.into(),
-            track: position.into(),
+            track,
             peer: peer.into(),
-            remote_path: String::new(),
+            remote_path,
             state,
         });
         self

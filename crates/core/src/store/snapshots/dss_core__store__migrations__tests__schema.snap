@@ -239,7 +239,8 @@ CREATE TABLE "transfers" (
                      'peer_offline', 'peer_refused', 'peer_refused_non_sharer', 'queue_timeout', 'stalled',
                      'transfer_lost', 'size_check_failed', 'library_write', 'engine_unreachable',
                      'file_unusable')),
-    remote_path  TEXT NOT NULL DEFAULT '',
+    remote_path  TEXT NOT NULL DEFAULT '', origin TEXT NOT NULL DEFAULT 'background'
+    CHECK (origin IN ('user', 'auto', 'background')),
     FOREIGN KEY (release_id, position) REFERENCES tracks (release_id, position) ON DELETE CASCADE,
     CHECK ((state = 'queued_at_peer') = (queued_since IS NOT NULL)),
     CHECK ((state = 'in_progress') = (bytes IS NOT NULL)),

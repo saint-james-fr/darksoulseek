@@ -99,12 +99,12 @@ impl<S: Slskd> Slskd for EngineSlskd<S> {
 
     async fn poll_transfer(
         &self,
-        transfer: &domain::TransferId,
+        download: &domain::Download,
     ) -> Result<Option<domain::TransferState>, SlskdError> {
-        self.current()?.poll_transfer(transfer).await
+        self.current()?.poll_transfer(download).await
     }
 
-    async fn cancel_transfer(&self, transfer: &domain::TransferId) -> Result<(), SlskdError> {
-        self.current()?.cancel_transfer(transfer).await
+    async fn cancel_transfer(&self, download: &domain::Download) -> Result<(), SlskdError> {
+        self.current()?.cancel_transfer(download).await
     }
 }

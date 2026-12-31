@@ -71,7 +71,7 @@ fn no_search_starts_beside_the_filing_of_the_last_files() {
     w.advance(Duration::from_secs(1));
     w.user().download_best(id).unwrap();
     w.run_at_most(TRACKS.len());
-    w.tick_transfers();
+    while w.poll_transfers() > 0 {}
 
     let claimed = w.claim_one().payload;
     assert!(

@@ -39,6 +39,21 @@ pub struct ClaimedJob {
     pub attempt: u32,
 }
 
+impl ClaimedJob {
+    /// No run follows this one when it fails.
+    pub(crate) fn is_last_attempt(&self) -> bool {
+        self.attempt >= kinds::meta(&self.payload).max_attempts
+    }
+
+    /// Whether `error` is the end of this job, so its transfer needs a verdict: nothing runs again to give it one.
+    pub(crate) fn is_ended_by(&self, error: &JobError) -> bool {
+        match error {
+            JobError::Retry { refund_attempt, .. } => !refund_attempt && self.is_last_attempt(),
+            JobError::Permanent(_) => true,
+        }
+    }
+}
+
 type Cause = Box<dyn Error + Send + Sync>;
 
 #[derive(Debug, thiserror::Error)]
