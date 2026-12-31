@@ -94,6 +94,24 @@ fn timeline_records_attempts() {
     );
 }
 
+/// Without the hunt there is nothing else to say, and the timeline would end on a skip that no longer holds.
+#[test]
+fn undoing_a_skip_is_on_the_timeline_with_or_without_a_hunt() {
+    for hunting in [false, true] {
+        let mut w = World::new();
+        let id = w.sync(&tender_buttons());
+        w.user().skip(id).unwrap();
+        let skipped = w.history(id);
+        assert_eq!(skipped.last(), Some(&History::Skipped));
+
+        w.user().undo_skip(id, &["1", "2"], hunting).unwrap();
+
+        let undone = w.history(id).split_off(skipped.len());
+        assert_eq!(undone.first(), Some(&History::SkipUndone));
+        assert_eq!(undone.contains(&History::HuntStarted), hunting);
+    }
+}
+
 #[test]
 fn an_input_that_changes_nothing_writes_no_line() {
     let mut w = World::new();

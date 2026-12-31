@@ -105,11 +105,7 @@ pub(crate) fn read_peer_filters(
     })
 }
 
-pub(crate) fn apply_signals(
-    conn: &Connection,
-    now: Timestamp,
-    signals: &[PeerSignal],
-) -> Result<(), StoreError> {
+pub(crate) fn apply_signals(conn: &Connection, signals: &[PeerSignal]) -> Result<(), StoreError> {
     for signal in signals {
         match signal {
             PeerSignal::OfflineSkip { peer, window_ms } => {
@@ -142,7 +138,6 @@ pub(crate) fn apply_signals(
             }
         }
     }
-    let _ = now;
     Ok(())
 }
 
@@ -167,12 +162,8 @@ mod tests {
         let peer = PeerName::from("burner");
 
         for expected in 1..=3 {
-            apply_signals(
-                &conn,
-                Timestamp(0),
-                &[PeerSignal::QueueExpired { peer: peer.clone() }],
-            )
-            .expect("the signal");
+            apply_signals(&conn, &[PeerSignal::QueueExpired { peer: peer.clone() }])
+                .expect("the signal");
             assert_eq!(
                 burns_of(&conn, "burner"),
                 expected,
@@ -186,12 +177,8 @@ mod tests {
         let conn = open_in_memory().unwrap_or_else(|error| panic!("a store: {error}"));
         let peer = PeerName::from("burner");
         for _ in 0..5 {
-            apply_signals(
-                &conn,
-                Timestamp(0),
-                &[PeerSignal::QueueExpired { peer: peer.clone() }],
-            )
-            .expect("the signal");
+            apply_signals(&conn, &[PeerSignal::QueueExpired { peer: peer.clone() }])
+                .expect("the signal");
         }
 
         let filters = read_peer_filters(&conn, Timestamp(0)).expect("filters");
@@ -221,7 +208,7 @@ mod tests {
             peer: peer.clone(),
             window_ms: 3_600_000,
         };
-        apply_signals(&conn, Timestamp(0), &[skip]).expect("the signal");
+        apply_signals(&conn, &[skip]).expect("the signal");
         let skipped = |conn: &Connection, at: Timestamp| {
             accrue_skips(conn, at).expect("accrue");
             let filters = read_peer_filters(conn, at).expect("filters");
@@ -237,7 +224,6 @@ mod tests {
         let conn = open_in_memory().unwrap_or_else(|error| panic!("a store: {error}"));
         apply_signals(
             &conn,
-            Timestamp(0),
             &[
                 PeerSignal::OfflineSkip {
                     peer: PeerName::from("offline"),
