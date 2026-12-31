@@ -317,6 +317,48 @@ async fn a_job_stopped_at_shutdown_goes_back_to_the_queue_with_its_attempt() {
     assert_eq!(job_states(&app).await, [("queued".into(), 0, None)]);
 }
 
+/// A run that outlives its lease is still running, not abandoned: the loop pushes the lease forward meanwhile.
+#[tokio::test]
+async fn a_long_run_keeps_its_lease_and_is_not_started_twice() {
+    let (app, clock) = app();
+    add(&app, search(1)).await;
+    let (started, mut runs) = mpsc::unbounded_channel();
+    let runner = app.runner(Arc::new(Hangs { started }), config());
+    let cancel_token = CancellationToken::new();
+    let loop_task = {
+        let cancel_token = cancel_token.clone();
+        tokio::spawn(async move { runner.run(cancel_token).await })
+    };
+    assert_eq!(timeout(GUARD, runs.recv()).await.unwrap(), Some(search(1)));
+
+    for _ in 0..4 {
+        clock.advance(LEASE / 2);
+        let safe_until = clock.now().plus(LEASE / 2);
+        timeout(GUARD, async {
+            while lease_until(&app).await < Some(safe_until) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the lease moves with the clock");
+    }
+
+    assert_eq!(job_states(&app).await, [("running".into(), 1, None)]);
+    cancel_token.cancel();
+    timeout(GUARD, loop_task).await.unwrap().unwrap().unwrap();
+}
+
+async fn lease_until(app: &App) -> Option<Timestamp> {
+    with_connection(app, |conn| {
+        conn.query_row("SELECT lease_until FROM jobs", [], |row| {
+            row.get::<_, Option<i64>>(0)
+        })
+    })
+    .await
+    .unwrap()
+    .map(Timestamp)
+}
+
 #[derive(Debug)]
 struct Reporting {
     started: mpsc::UnboundedSender<JobPayload>,
