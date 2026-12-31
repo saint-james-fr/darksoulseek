@@ -132,6 +132,9 @@ impl From<CommandError> for ApiError {
     fn from(error: CommandError) -> Self {
         match error {
             CommandError::Invalid { message } => Self::invalid(message),
+            CommandError::Unverified { message } => {
+                Self::new(StatusCode::BAD_REQUEST, "unverified", message)
+            }
             CommandError::Unavailable { message } => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message)
             }
@@ -732,7 +735,7 @@ async fn library_maintenance(
 async fn apply_library_maintenance(
     State(ctx): State<Ctx>,
     body: axum::body::Bytes,
-) -> Result<Json<dss_api::tools::EnrichReportDto>, ApiError> {
+) -> Result<Json<dss_api::tools::MaintenanceAppliedDto>, ApiError> {
     let body = decode(&body)?;
     let events = ctx.events.clone();
     let out = dss_api::tools::apply_library_maintenance(
@@ -868,7 +871,6 @@ commands! {
     "save_auto_scope" => dss_api::settings::save_auto_scope, (scope: AutoScopeDto),
     "finish_onboarding" => dss_api::settings::finish_onboarding, (),
     "load_library_maintenance" => dss_api::tools::load_library_maintenance, (json_path: Option<String>),
-    "rename_track" => dss_api::tools::rename_track, (release: u32, position: String),
     "rename_tracks" => dss_api::tools::rename_tracks, (rows: Vec<BatchRowDto>),
     "file_tracks" => dss_api::tools::file_tracks, (rows: Vec<BatchRowDto>),
     "clear_stale_filed" => dss_api::tools::clear_stale_filed, (release: u32, position: String),
@@ -881,7 +883,6 @@ commands! {
     "read_library_path_log" => dss_api::tools::read_library_path_log, (kind: String),
     "check_tracklist" => dss_api::tools::check_tracklist, (release: u32),
     "refresh_tracklist" => dss_api::tools::refresh_tracklist, (release: u32),
-    "file_local_file" => dss_api::tools::file_local_file, (release: u32, position: String, path: String),
     "adopt_orphan_folder" => dss_api::tools::adopt_orphan_folder, (folder: String, discogs_release: u32, scope: dss_api::library::ScopeDto),
     "repoint_preview" => dss_api::tools::repoint_preview, (from: String),
     "repoint_library_root" => dss_api::tools::repoint_library_root, (from: String, to: String),
