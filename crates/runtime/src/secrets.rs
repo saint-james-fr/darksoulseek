@@ -41,7 +41,14 @@ impl FileSecrets {
 
     fn read(&self) -> Result<BTreeMap<String, String>, SecretError> {
         match std::fs::read_to_string(&self.path) {
-            Ok(body) => serde_json::from_str(&body).map_err(|error| SecretError(error.to_string())),
+            // An interrupted save of an older version left an empty file. It holds nothing, so the app asks again.
+            Ok(body) if body.trim().is_empty() => Ok(BTreeMap::new()),
+            Ok(body) => serde_json::from_str(&body).map_err(|error| {
+                SecretError(format!(
+                    "{} is damaged ({error}). Move it away, then enter the tokens and passwords again",
+                    self.path.display()
+                ))
+            }),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
             Err(error) => Err(SecretError(error.to_string())),
         }
@@ -108,6 +115,26 @@ mod tests {
             .delete(SecretKey::DiscogsToken)
             .expect("deleting twice is harmless");
         assert_eq!(reopened.get(SecretKey::DiscogsToken).expect("a read"), None);
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test writes the file the way an interrupted save left it"
+    )]
+    fn an_empty_file_is_filled_again_and_a_damaged_one_is_named() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let store = FileSecrets::new(dir.path());
+        std::fs::write(dir.path().join(FILE), "").expect("the file");
+        assert_eq!(store.get(SecretKey::DiscogsToken).expect("a read"), None);
+        store.set(SecretKey::DiscogsToken, "tok").expect("a write");
+
+        std::fs::write(dir.path().join(FILE), "{\"discogs-tok").expect("the file");
+        let error = store
+            .get(SecretKey::DiscogsToken)
+            .expect_err("half a file is damage");
+        assert!(error.0.contains(FILE), "{error}");
+        assert!(!error.0.contains("discogs-tok"), "{error}");
     }
 
     #[test]
