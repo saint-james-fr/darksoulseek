@@ -184,8 +184,8 @@ pub async fn drop_duplicate_copy<D, S, C>(
 }
 
 /// Clears a filed track whose library path is gone or unusable.
-pub async fn clear_stale_filed<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn clear_stale_filed(
+    app: &App,
     release: u32,
     position: String,
 ) -> Result<(), CommandError> {
@@ -302,8 +302,8 @@ pub async fn rename_tracks<D, S, C>(
 ///
 /// Filing tags the file and marks the track filed; it never moves it. The page chunks the list the same way it chunks
 /// a rename, so a long rescue list shows progress.
-pub async fn file_tracks<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn file_tracks(
+    app: &App,
     rows: Vec<BatchRowDto>,
 ) -> Result<BatchResultDto, CommandError> {
     let mut result = BatchResultDto::default();
@@ -333,8 +333,8 @@ pub async fn file_tracks<D, S, C>(
 }
 
 /// Writes the release's title and track number into a filed file.
-pub async fn write_track_tags<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn write_track_tags(
+    app: &App,
     release: u32,
     position: String,
 ) -> Result<(), CommandError> {
@@ -508,14 +508,14 @@ pub(crate) fn local_error(error: &LocalFileError) -> CommandError {
 
 /// Stops the running cleanup pass at its next file or folder. It writes nothing and its command reports
 /// `canceled: true`, so the page does not pretend a report exists.
-pub fn cancel_cleanup<D, S, C>(api: &Api<D, S, C>) {
-    api.app.cancel_cleanup();
+pub fn cancel_cleanup(app: &App) {
+    app.cancel_cleanup();
 }
 
 /// Rewrites every filed path from the old library root to the new one. The files are assumed already moved (the
 /// user moved the folder); this only makes the store agree.
-pub async fn repoint_library_root<D, S, C>(
-    app: &Api<D, S, C>,
+pub async fn repoint_library_root(
+    app: &App,
     from: String,
     to: String,
 ) -> Result<u32, CommandError> {
@@ -666,10 +666,7 @@ pub async fn read_library_path_log<D, S, C>(
 }
 
 /// A filed audio file under the configured library folder, for browser preview.
-pub async fn resolve_library_audio_path<D, S, C>(
-    app: &Api<D, S, C>,
-    path: &str,
-) -> Result<PathBuf, CommandError> {
+pub async fn resolve_library_audio_path(app: &App, path: &str) -> Result<PathBuf, CommandError> {
     let folders = app
         .read(dss_core::settings::current_settings)
         .await?
