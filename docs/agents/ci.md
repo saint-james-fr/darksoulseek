@@ -40,10 +40,10 @@ on `develop`** (rehearsal). Every job builds the same commit SHA that **prepare*
 | **prepare** | Resolves tag/version/SHA; refuses a tag that disagrees with `VERSION`. |
 | **verify release gate** | `just verify-release` (full check, corpus, release benches, slskd contract, release symbols, advisories). |
 | **desktop** | macOS arm64 and x64 (both on `macos-15-intel`), Windows x64 (`windows-2022`). Stages the sidecar and FFmpeg, verifies the bundled ffmpeg (thumbnail, remux, attached cover), builds DMG / NSIS + MSI, runs the packaged boot smoke on macOS x64 and the real `slskd.exe` sidecar test on Windows. The two Mac jobs also build the Mac daemons. |
-| **smoke (macOS arm64)** | Installs the arm64 DMG on an Apple silicon runner, checks its ffmpeg and boots the app. A failure blocks the release; no runner available does not. |
+| **smoke (macOS arm64)** | Installs the arm64 DMG on an Apple silicon runner, checks its ffmpeg and boots the app. A failure blocks the release; no runner available does not. Skipped when the arm64 app was built on Apple silicon: the desktop job already started it. |
 | **daemon** | `darksoulseekd` release builds for Linux x64 and Windows x64, as `.tar.gz`. |
 | **server image** | Builds `deploy/Dockerfile` for linux/amd64; pushes `ghcr.io/<owner>/darksoulseek:<version>` and `:latest` when publishing. |
-| **publish** | Collects artifacts, writes `SHA256SUMS.txt`, creates/updates the GitHub Release with `.github/release-notes/<tag>.md`. |
+| **publish** | Waits for the smoke (`scripts/await-arm64-smoke.sh`), collects artifacts, writes `SHA256SUMS.txt`, creates/updates the GitHub Release with `.github/release-notes/<tag>.md`. |
 
 Keep a release fast and dependable:
 
@@ -61,7 +61,8 @@ Keep a release fast and dependable:
 1. **Native arm64 build (optional, maintainer's Mac).** Cross-compiling the arm64 desktop on an Intel runner takes over an
    hour. The repo is public, so never leave a self-hosted runner up: start a one-job runner (`release-mac-runner`, a script on
    that Mac) in the background **before** pushing the tag. It sets the repo variable `MACOS_ARM64_RUNNER`, which
-   `release.yml` reads, and removes it on exit. Afterwards, check that no run still waits for the `release-mac` label.
+   `release.yml` reads once, in **prepare**, and removes it on exit. A re-run keeps that choice: if the arm64 build itself
+   has to run again, start the runner again first. Afterwards, check that no run still waits for the `release-mac` label.
 2. **Bring `main` to the released commit, without a merge commit:** `git push origin origin/develop:main` (fast-forward; an
    admin bypasses the branch ruleset). A release PR would be rebased, get new SHAs, and make `main` diverge.
 3. **Tag that commit** `v<VERSION>` and push the tag.
