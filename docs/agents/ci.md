@@ -65,7 +65,8 @@ Keep a release fast and dependable:
    has to run again, start the runner again first. Afterwards, check that no run still waits for the `release-mac` label.
 2. **Bring `main` to the released commit, without a merge commit:** `git push origin origin/develop:main` (fast-forward; an
    admin bypasses the branch ruleset). A release PR would be rebased, get new SHAs, and make `main` diverge.
-3. **Tag that commit** `v<VERSION>` and push the tag.
+3. **Check the server on mele first:** `/healthz` of its `soulseekd` must return the new version. If it does not, do not tag.
+4. **Tag that commit** `v<VERSION>` and push the tag.
 
 The desktop pipeline mirrors local release day:
 
