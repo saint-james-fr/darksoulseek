@@ -356,6 +356,82 @@ it("forgets the tick of a row that its own button fixed", async () => {
   });
 });
 
+const tagRow = (album: string, release: number, position: string) => ({
+  ...health().rows[1],
+  release,
+  album,
+  position,
+  path: `/lib/${album}.flac`,
+});
+
+const withRows = (...rows: object[]) => ({
+  ...maintenance(),
+  health: { ...health(), rows } as ReturnType<typeof health>,
+});
+
+it("still offers Stop for a run the user left and came back to", async () => {
+  const answers: (() => void)[] = [];
+  const writeTrackTags = vi.fn(
+    () =>
+      new Promise<null>((resolve) => {
+        answers.push(() => {
+          resolve(null);
+        });
+      }),
+  );
+  const rows = ["First", "Second", "Third"].map((album) => tagRow(album, 1, album));
+  const { router } = await scanned({ libraryMaintenance: () => withRows(...rows), writeTrackTags });
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Select every row" }));
+  await userEvent.click(selectionBar().getByRole("button", { name: "Write tags" }));
+
+  await router.push("/needs-you");
+  answers[0]?.();
+  await waitFor(() => {
+    expect(writeTrackTags).toHaveBeenCalledTimes(2);
+  });
+  await router.push("/library/maintenance");
+  expect(await screen.findByText("Writing tags to 1 of 3…")).toBeTruthy();
+  // What was done meanwhile is not a finding any more.
+  await waitFor(() => {
+    expect(screen.queryByRole("checkbox", { name: "Select Artist — First" })).toBeNull();
+  });
+
+  await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+  answers[1]?.();
+  const toast = await toastRegion().findByRole("group", { name: "2 of 3 files retagged" });
+  expect(toast.textContent).toContain("Stopped before the end.");
+  expect(writeTrackTags).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+});
+
+it("shows only the row it works on as busy, whatever positions other releases have", async () => {
+  await scanned({
+    libraryMaintenance: () => withRows(tagRow("One", 1, "A1"), tagRow("Two", 2, "A1")),
+    writeTrackTags: () => new Promise<null>(() => undefined),
+  });
+  const buttons = await screen.findAllByRole("button", { name: "Write tag" });
+  await userEvent.click(buttons[1] as HTMLElement);
+
+  await waitFor(() => {
+    expect(buttons.map((button) => button.getAttribute("aria-disabled"))).toEqual([null, "true"]);
+  });
+});
+
+it("says that the last group of copies is done before it goes", async () => {
+  await scanned({ dropDuplicateCopy: () => null });
+  await openLane(/Duplicates/);
+  await userEvent.click(await screen.findByRole("button", { name: "Review copies" }));
+  const group = screen.getByRole("list", { name: "Duplicate copies" });
+  const seen: string[] = [];
+  new MutationObserver(() => {
+    seen.push(group.innerHTML);
+  }).observe(group, { childList: true, subtree: true });
+  await userEvent.click(screen.getByRole("button", { name: "Drop other copies" }));
+
+  expect(await screen.findByText("No duplicate copies")).toBeTruthy();
+  expect(seen.some((html) => html.includes('aria-label="Done"'))).toBe(true);
+});
+
 it("keeps every file when a delete is refused", async () => {
   const deleteUntracked = vi.fn(() => null);
   await scanned({ deleteUntracked });

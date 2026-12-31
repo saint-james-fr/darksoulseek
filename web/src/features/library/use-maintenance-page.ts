@@ -51,7 +51,7 @@ import {
   maintenanceApplyLabel,
   reportMaintenanceApply,
 } from "./maintenance-page-apply";
-import { maintenanceFilesLabel, type MaintenanceRunState } from "./maintenance-page-batch";
+import { maintenanceFilesLabel } from "./maintenance-page-batch";
 import { openLibraryPathLog, openMaintenanceReportFile } from "./maintenance-page-open";
 import {
   createOrphanInspector,
@@ -77,18 +77,18 @@ import { adjustSummaryForSettled, buildMaintenanceSummaryCells } from "./mainten
 import {
   ROW_SETTLE_MS,
   auditRowKey,
-  dupeGroupRowKey,
   missingRowKey,
   orphanRowKey,
   untrackedRowKey,
   type DupeGroup,
 } from "./maintenance-row-settle";
-import { bindMaintenanceSessionIdentity } from "./maintenance-session-identity";
+import { maintenanceSession } from "./maintenance-session";
 
 export const useMaintenancePage = () => {
   const route = useRoute();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const session = maintenanceSession(queryClient);
   const scope = ref<number | null>(releaseFromRoute(route.query));
 
   /** A stopped scan hands back the session before it, so the data alone cannot tell the two apart. */
@@ -219,26 +219,19 @@ export const useMaintenancePage = () => {
     rows,
     missingOnDisk,
     untracked,
-    settleRow,
+    duplicateGroups,
+    orphanFolders,
+    droppedCopies,
     isRowSettling,
     completeAuditRow,
     completeMissingRow,
     completeUntrackedRow,
     completeDupeGroup,
+    completeOrphan,
     reset: resetRows,
-  } = createMaintenanceRows(view);
+  } = createMaintenanceRows(view, session.rows);
 
-  const droppedDupes = ref<string[]>([]);
   const dupeKeepers = ref<Record<string, string>>({});
-  const duplicateGroups = computed((): DupeGroup[] =>
-    (view.value?.duplicates ?? [])
-      .map((group) => ({
-        ...group,
-        key: dupeGroupRowKey(group),
-        copyPaths: (group.copyPaths ?? []).filter((copy) => !droppedDupes.value.includes(copy.path)),
-      }))
-      .filter((group) => group.copyPaths.length > 1),
-  );
   const missingByPath = computed(() => {
     const map = new Map<string, { release: number; position: string; path: string; title: string }>();
     for (const row of view.value?.missingOnDisk ?? []) {
@@ -269,11 +262,6 @@ export const useMaintenancePage = () => {
   const bulkStaleClears = computed(
     () => (summary.value?.missingFile ?? 0) + (summary.value?.unreadable ?? 0),
   );
-  const resolvedOrphans = ref<string[]>([]);
-  const orphanFolders = computed(() =>
-    (view.value?.orphanFolders ?? []).filter((folder) => !resolvedOrphans.value.includes(folder.folder)),
-  );
-
   const laneCounts = computed((): Record<MaintenanceLane, number> => ({
     names: rows.value.length,
     broken: brokenRows.value.length,
@@ -376,9 +364,12 @@ export const useMaintenancePage = () => {
     try {
       for (const copy of drops) {
         await commands.dropDuplicateCopy(group.release, keeper, copy.path);
-        droppedDupes.value = [...droppedDupes.value, copy.path];
+        droppedCopies.value = [...droppedCopies.value, copy.path];
       }
       completeDupeGroup(group);
+      if (dupeInspectorKey.value === group.key) {
+        closeDupeInspector();
+      }
       notify.success(`Dropped ${String(drops.length)} ${drops.length === 1 ? "copy" : "copies"}`, {
         key,
         description: `Kept ${displayPath(keeper)}`,
@@ -389,15 +380,17 @@ export const useMaintenancePage = () => {
       droppingDupes.value = false;
     }
   };
+  /** The row whose own button is at work. A position alone names a track of every release. */
+  const isRowBusy = (row: HealthRowDto) =>
+    [rename, tag, clearStale].some(
+      ({ isPending, variables }) =>
+        isPending.value && variables.value !== undefined && auditRowKey(variables.value) === auditRowKey(row),
+    );
   const nameCount = computed(() => rows.value.filter((row) => maintenanceRowIsName(row)).length);
   const rescuedCount = computed(() => missingOnDisk.value.length);
   const filingPath = computed(() => (fileIt.isPending.value ? fileIt.variables.value?.path : undefined));
 
-  const running = ref(false);
-  const stopRequested = ref(false);
-  const progress = ref<string>();
-
-  const runState: MaintenanceRunState = { running, stopRequested, progress };
+  const runState = session.run;
 
   const startRename = () => {
     void startRenameAllNames({
@@ -416,7 +409,7 @@ export const useMaintenancePage = () => {
   };
 
   const stop = () => {
-    stopRequested.value = true;
+    runState.stopRequested.value = true;
   };
 
   const folderOf = (release: number) => {
@@ -663,9 +656,7 @@ export const useMaintenancePage = () => {
     })),
     onSuccess: (result, args) => {
       notify.success("Folder adopted", { key: "maintenance-adopt", description: pathFileName(args.folder) });
-      settleRow(orphanRowKey(args.folder), () => {
-        resolvedOrphans.value = [...resolvedOrphans.value, args.folder];
-      });
+      completeOrphan(args.folder);
       closeOrphanInspector();
       void router.push({ name: "release", params: { id: String(result.release) } });
     },
@@ -798,12 +789,7 @@ export const useMaintenancePage = () => {
 
   const resetLaneEphemeral = () => {
     resetRows();
-    droppedDupes.value = [];
     dupeKeepers.value = {};
-    resolvedOrphans.value = [];
-    running.value = false;
-    stopRequested.value = false;
-    progress.value = undefined;
     scanStopping.value = false;
     applyStopping.value = false;
     applySettled.value = false;
@@ -824,7 +810,19 @@ export const useMaintenancePage = () => {
     adoptOrphan.reset();
   };
 
-  bindMaintenanceSessionIdentity(scope, scanResult, resetLaneEphemeral);
+  // What was fixed belongs to one scan. A run goes on across a new one: what it changes is changed for both.
+  watch(
+    () =>
+      scanResult.value &&
+      `${scope.value === null ? "hub" : String(scope.value)}:${scanResult.value.jsonPath}`,
+    (scan) => {
+      if (scan !== undefined && scan !== session.scan) {
+        session.scan = scan;
+        resetLaneEphemeral();
+      }
+    },
+    { immediate: true },
+  );
 
   return {
     maintenance,
@@ -844,8 +842,8 @@ export const useMaintenancePage = () => {
     brokenRows,
     missingOnDisk,
     untracked,
-    progress,
-    running,
+    progress: runState.progress,
+    running: runState.running,
     scanStopping,
     stopScan,
     rename,
@@ -888,6 +886,7 @@ export const useMaintenancePage = () => {
     scanProgressDetail,
     canApplySelected,
     isRowSettling,
+    isRowBusy,
     auditRowKey,
     missingRowKey,
     untrackedRowKey,

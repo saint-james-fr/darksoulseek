@@ -14,6 +14,9 @@ export const orphanRowKey = (folder: string): string => `orphan:${folder}`;
 /** A group on screen: the copies still there, under the key the scan gave it. */
 export type DupeGroup = DuplicateDto & { key: string; copyPaths: DuplicateCopyDto[] };
 
+export const copiesLabel = ({ copyPaths, creditedVariant }: DupeGroup): string =>
+  `${String(copyPaths.length)} ${copyPaths.length === 1 ? "copy" : "copies"}${creditedVariant ? " · matched by name" : ""}`;
+
 /**
  * Names a group by its files as scanned: a release can hold several groups with one title ("Untitled"), and a keeper
  * or an open pane must never pass from one to the other.

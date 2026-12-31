@@ -5,24 +5,32 @@ import type { HealthDto, HealthRowDto } from "@/shared/ipc";
 import {
   ROW_SETTLE_MS,
   auditRowKey,
+  dupeGroupRowKey,
   missingRowKey,
+  orphanRowKey,
   untrackedRowKey,
   type DupeGroup,
 } from "./maintenance-row-settle";
+
+/** What was fixed since the scan on screen, and the rows still showing it. */
+export const freshRowState = () => ({
+  settled: ref<Record<string, number>>({}),
+  fixed: ref<string[]>([]),
+  filed: ref<string[]>([]),
+  deleted: ref<string[]>([]),
+  droppedCopies: ref<string[]>([]),
+  adoptedFolders: ref<string[]>([]),
+  confirming: ref<ReadonlySet<string>>(new Set()),
+  /** Rows of the scan on screen still settling: a new scan must not lose a finding to an older one's timer. */
+  timers: new Set<number>(),
+});
 
 /**
  * Rows that have just been fixed: the short settle animation, and the lane rows the audit hides once a file is
  * filed or deleted. The composable owns the actions; this owns the bookkeeping they share.
  */
-export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>) => {
-  const settled = ref<Record<string, number>>({});
-  const fixed = ref<string[]>([]);
-  const filed = ref<string[]>([]);
-  const deleted = ref<string[]>([]);
-  const confirming = ref<ReadonlySet<string>>(new Set());
-
-  /** Rows of the scan on screen still settling: a new scan must not lose a finding to an older one's timer. */
-  const timers = new Set<number>();
+export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>, state = freshRowState()) => {
+  const { settled, fixed, filed, deleted, droppedCopies, adoptedFolders, confirming, timers } = state;
 
   const settleRow = (key: string, remove: () => void) => {
     confirming.value = new Set([...confirming.value, key]);
@@ -65,6 +73,12 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>) 
     settleRow(group.key, () => undefined);
   };
 
+  const completeOrphan = (folder: string) => {
+    settleRow(orphanRowKey(folder), () => {
+      adoptedFolders.value = [...adoptedFolders.value, folder];
+    });
+  };
+
   const auditRows = computed(() =>
     (view.value?.rows ?? []).filter((row) => !fixed.value.includes(auditRowKey(row))),
   );
@@ -79,6 +93,19 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>) 
   const untracked = computed(() =>
     (view.value?.untracked ?? []).filter((row) => !deleted.value.includes(row.path)),
   );
+  const duplicateGroups = computed((): DupeGroup[] =>
+    (view.value?.duplicates ?? [])
+      .map((group) => ({
+        ...group,
+        key: dupeGroupRowKey(group),
+        copyPaths: (group.copyPaths ?? []).filter((copy) => !droppedCopies.value.includes(copy.path)),
+      }))
+      // With one copy left there is nothing to choose, but the row stays while it says so.
+      .filter((group) => group.copyPaths.length > 1 || isRowSettling(group.key)),
+  );
+  const orphanFolders = computed(() =>
+    (view.value?.orphanFolders ?? []).filter((folder) => !adoptedFolders.value.includes(folder.folder)),
+  );
 
   const reset = () => {
     for (const timer of timers) {
@@ -89,6 +116,8 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>) 
     fixed.value = [];
     filed.value = [];
     deleted.value = [];
+    droppedCopies.value = [];
+    adoptedFolders.value = [];
     confirming.value = new Set();
   };
 
@@ -97,17 +126,19 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>) 
     fixed,
     filed,
     deleted,
-    auditRows,
     brokenRows,
     rows,
     missingOnDisk,
     untracked,
-    settleRow,
+    duplicateGroups,
+    orphanFolders,
+    droppedCopies,
     isRowSettling,
     completeAuditRow,
     completeMissingRow,
     completeUntrackedRow,
     completeDupeGroup,
+    completeOrphan,
     reset,
   };
 };

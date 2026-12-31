@@ -22,6 +22,7 @@ import {
   pathFileName,
   retagPlanLine,
 } from "./maintenance-display";
+import { copiesLabel } from "./maintenance-row-settle";
 import { libraryAudioUrl } from "./library-audio-url";
 import type { MaintenanceLane } from "./maintenance-lanes";
 import type { MaintenancePageContext } from "./use-maintenance-page";
@@ -152,14 +153,14 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
               <UiButton
                 v-if="page.isName(row)"
                 size="sm"
-                :busy="page.rename.isPending.value && page.rename.variables.value?.position === row.position"
+                :busy="page.isRowBusy(row)"
                 @click="page.rename.mutate(row)"
                 >Rename</UiButton
               >
               <UiButton
                 v-else-if="page.isTag(row)"
                 size="sm"
-                :busy="page.tag.isPending.value && page.tag.variables.value?.position === row.position"
+                :busy="page.isRowBusy(row)"
                 @click="page.tag.mutate(row)"
                 >Write tag</UiButton
               >
@@ -235,14 +236,7 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
           </template>
           <template #trailing>
             <MaintenanceRowDone :done="page.isRowSettling(page.auditRowKey(row))">
-              <UiButton
-                size="sm"
-                :busy="
-                  page.clearStale.isPending.value &&
-                  page.clearStale.variables.value?.position === row.position
-                "
-                @click="page.clearStale.mutate(row)"
-              >
+              <UiButton size="sm" :busy="page.isRowBusy(row)" @click="page.clearStale.mutate(row)">
                 Clear reference
               </UiButton>
             </MaintenanceRowDone>
@@ -538,11 +532,7 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
           compact
           :density="density"
           :title="group.title"
-          :meta="
-            group.creditedVariant
-              ? `${String(group.copyPaths.length)} copies · matched by name`
-              : `${String(group.copyPaths.length)} copies`
-          "
+          :meta="copiesLabel(group)"
           :class="rowGrid({ pick: false, cover: false })"
         >
           <template #trailing>

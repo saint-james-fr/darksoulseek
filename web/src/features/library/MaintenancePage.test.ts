@@ -483,7 +483,7 @@ it("gives Stop back when the scan could not be stopped", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
 
   expect(await refusal()).toContain("Could not stop the scanthe engine is gone");
-  expect(screen.getByRole("button", { name: "Stop" }).getAttribute("aria-busy")).not.toBe("true");
+  expect(screen.getByRole("button", { name: "Stop" }).getAttribute("aria-disabled")).not.toBe("true");
 });
 
 it("tells a scan that ends behind another page, and leads back", async () => {
