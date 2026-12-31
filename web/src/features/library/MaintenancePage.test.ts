@@ -321,7 +321,14 @@ it("says why an orphan folder was not adopted, then confirms it", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Map to Discogs" }));
   await userEvent.click(await screen.findByRole("option", { name: /Haha Sound/ }));
 
-  await userEvent.click(screen.getByRole("button", { name: "Adopt folder" }));
+  // Typing another title drops the release picked for the first one.
+  const adopt = screen.getByRole<HTMLButtonElement>("button", { name: "Adopt folder" });
+  expect(adopt.disabled).toBe(false);
+  await userEvent.type(screen.getByRole("textbox", { name: "Release title" }), "s");
+  expect(adopt.disabled).toBe(true);
+  await userEvent.click(await screen.findByRole("option", { name: /Haha Sound/ }));
+
+  await userEvent.click(adopt);
   expect(await refusal()).toContain("Could not adopt Broadcast - Haha Soundthe folder is empty");
 
   works = true;

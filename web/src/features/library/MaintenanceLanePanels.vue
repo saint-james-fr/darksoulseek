@@ -680,7 +680,12 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         </span>
         <div class="dupe-copy-body">
           <span class="dupe-copy-path">{{ copy.position }} · {{ page.displayPath(copy.path) }}</span>
-          <UiMiniWaveform :src="libraryAudioUrl(copy.path)" :label="pathFileName(copy.path)" />
+          <!-- The daemon serves the files; the desktop window has no address to play them from. -->
+          <UiMiniWaveform
+            v-if="!inShell()"
+            :src="libraryAudioUrl(copy.path)"
+            :label="pathFileName(copy.path)"
+          />
         </div>
       </li>
     </ul>

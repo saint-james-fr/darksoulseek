@@ -68,6 +68,8 @@ it("drops the other copies and keeps the one the user chose", async () => {
   await openLane(/Duplicates/);
   await userEvent.click(await screen.findByRole("button", { name: "Review copies" }));
   await userEvent.click(screen.getByRole("checkbox", { name: /^Keep .*b\.flac$/ }));
+  // Only the daemon serves the files, so the desktop window offers no preview that cannot play.
+  expect(screen.queryByRole("button", { name: /^Play/ })).toBeNull();
 
   const refused = answerQuestions(false);
   await userEvent.click(screen.getByRole("button", { name: "Drop other copies" }));
