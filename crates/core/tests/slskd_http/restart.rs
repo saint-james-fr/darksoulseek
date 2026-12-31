@@ -310,17 +310,21 @@ async fn a_cancel_during_the_enqueue_stops_the_download_it_started() {
         save_release(conn, None, &release).unwrap();
     })
     .await;
-    let payload = domain::JobPayload::RequestTransfers {
-        release: domain::ReleaseId(1),
+    let download = domain::Download {
         transfer: "1:A1".into(),
         peer: "peer".into(),
         remote_path: TRACK.into(),
-        size: 1,
     };
     let job = ClaimedJob {
         id: JobId(1),
         attempt: 1,
-        payload: payload.clone(),
+        payload: domain::JobPayload::RequestTransfers {
+            release: domain::ReleaseId(1),
+            transfer: download.transfer.clone(),
+            peer: download.peer.clone(),
+            remote_path: download.remote_path.clone(),
+            size: 1,
+        },
         origin: Origin::User,
     };
 
@@ -331,7 +335,9 @@ async fn a_cancel_during_the_enqueue_stops_the_download_it_started() {
             &slskd,
             &dss_core::library::UnknownVolumeSpace,
             &job,
-            &payload,
+            domain::ReleaseId(1),
+            download,
+            1,
         ),
         async {
             enqueued.notified().await;

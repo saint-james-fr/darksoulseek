@@ -16,7 +16,7 @@ use crate::search::run_search;
 use crate::settings::read_settings;
 use crate::slskd::Slskd;
 use crate::store::StoreError;
-use crate::transfer::{run_file_track, run_request_transfer};
+use crate::transfer::{Filing, run_file_track, run_request_transfer};
 
 /// Runs every job kind against the ports: the one place a payload meets I/O. A job's result goes back
 /// through `handle`, which decides against the state at that time.
@@ -129,13 +129,26 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 )
                 .await
             }
-            JobPayload::RequestTransfers { .. } => {
+            JobPayload::RequestTransfers {
+                release,
+                transfer,
+                peer,
+                remote_path,
+                size,
+            } => {
+                let download = Download {
+                    transfer: transfer.clone(),
+                    peer: peer.clone(),
+                    remote_path: remote_path.clone(),
+                };
                 run_request_transfer(
                     &self.app,
                     &*self.slskd,
                     self.volume_space.as_ref(),
                     &job,
-                    &job.payload,
+                    *release,
+                    download,
+                    *size,
                 )
                 .await
             }
@@ -143,14 +156,24 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 crate::library::cover::ensure_for_release(&self.app, *release).await?;
                 Ok(())
             }
-            JobPayload::FileTrack { .. } => {
+            JobPayload::FileTrack {
+                release,
+                transfer,
+                position,
+                remote_path,
+            } => {
                 run_file_track(
                     &self.app,
                     self.volume_space.as_ref(),
                     self.library.as_ref(),
                     self.tagger.as_ref(),
                     &job,
-                    &job.payload,
+                    Filing {
+                        release: *release,
+                        transfer,
+                        position,
+                        remote_path,
+                    },
                 )
                 .await
             }
