@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Proves the staged ffmpeg can do the four jobs the app asks of it, on the host that will ship it:
-# version, thumbnail resize, container remux, and attached-cover embedding. Run by the release workflow on
+# Proves the staged ffmpeg can do the five jobs the app asks of it, on the host that will ship it:
+# version, thumbnail resize, container remux, attached-cover embedding, and the audio comparison. Run by the release workflow on
 # macOS arm64/x64 and Windows x64; the Windows step is the one the old yupload bundling missed.
 set -euo pipefail
 
@@ -33,11 +33,18 @@ trap 'rm -rf "$tmp"' EXIT
 [[ -s "$tmp/thumb.jpg" ]] || { echo "thumbnail is empty" >&2; exit 1; }
 
 # Container repair: the -c copy remux in core::library::tags_writer.
-"$ffmpeg" -v error -y -i "$tmp/track.flac" -map 0 -c copy "$tmp/remuxed.flac"
+"$ffmpeg" -v error -nostdin -xerror -y -i "$tmp/track.flac" -map 0 -c copy "$tmp/remuxed.flac"
 
 # Cover embedding: the attached-picture stream in core::library::cover.
-"$ffmpeg" -v error -y -i "$tmp/track.flac" -i "$tmp/cover.jpg" \
+"$ffmpeg" -v error -nostdin -xerror -y -i "$tmp/track.flac" -i "$tmp/cover.jpg" \
   -map 0:a -map 1:v -c:a copy -c:v copy -disposition:v attached_pic "$tmp/with-cover.flac"
 "$ffmpeg" -v error -y -i "$tmp/with-cover.flac" -map 0:v -c copy -f null -
+
+# The audio digest and the damage check in core::library::intact. Without them a rewrite is judged by its header only.
+digest() { "$ffmpeg" -v error -nostdin -i "$1" -map 0:a -c copy -f md5 -; }
+[[ "$(digest "$tmp/track.flac")" == MD5=* ]] || { echo "no audio digest" >&2; exit 1; }
+[[ "$(digest "$tmp/track.flac")" == "$(digest "$tmp/with-cover.flac")" ]] || { echo "the digests differ" >&2; exit 1; }
+"$ffmpeg" -v error -nostdin -nostats -xerror -err_detect crccheck -progress pipe:1 -i "$tmp/with-cover.flac" \
+  -map 0:a -f null - | grep -q '^out_time_us=1' || { echo "no decode progress" >&2; exit 1; }
 
 echo "bundled ffmpeg OK on $(uname -s) $(uname -m)"

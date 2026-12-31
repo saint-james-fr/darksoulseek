@@ -23,6 +23,7 @@ use lofty::prelude::ItemKey;
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemValue, Tag, TagItem};
 
+use super::rewrite::{RewriteError, rewrite};
 use super::tags::{TagPatch, TagWriter};
 
 /// Rewrites the file's tags from the patch. A file whose format `lofty` cannot open is an error, because filing it
@@ -39,30 +40,40 @@ impl TagWriter for FileTagWriter {
 /// Writes the patch, and when the container refuses the write, repairs the container and tries once more. Some files
 /// are structurally odd but perfectly decodable — an MP3 with a frame header `lofty` rejects, an AIFF with a stray
 /// chunk — and leaving them untagged forever is the one outcome the library cannot afford.
+///
+/// Both attempts go through [`rewrite`], so the file under its real name is either the old one or the new one, whole.
 fn write_with_repair<F>(path: &Path, patch: &TagPatch, repair: F) -> Result<(), Error>
 where
     F: FnOnce(&Path) -> Result<(), Error>,
 {
-    match write_once(path, patch) {
-        Ok(()) => Ok(()),
-        Err(first) => {
-            // A file the reader cannot parse is content, not I/O: the caller may fail the track over to another
-            // source. A write that failed for another reason (a full disk, a permission) stays an ordinary I/O error.
-            let unreadable = first.kind() == ErrorKind::InvalidData;
-            repair(path).map_err(|repair_error| {
-                let message = format!("{first}; the repair failed too: {repair_error}");
-                if unreadable {
-                    Error::new(ErrorKind::InvalidData, message)
-                } else {
-                    Error::other(message)
-                }
-            })?;
-            write_once(path, patch)
+    let first = match rewrite(path, |work| write_once(work, patch)) {
+        Ok(()) => return Ok(()),
+        // The disk refused, not the container: there is nothing to repair, and the kind says what happened.
+        Err(RewriteError::Files(error)) => return Err(error),
+        Err(RewriteError::Change(error)) => error,
+    };
+    // A file the reader cannot parse is content, not I/O: the caller may fail the track over to another source. A
+    // write that failed for another reason (a full disk, a permission) stays an ordinary I/O error.
+    let kind = if first.kind() == ErrorKind::InvalidData {
+        ErrorKind::InvalidData
+    } else {
+        ErrorKind::Other
+    };
+    rewrite(path, |work| {
+        repair(work)?;
+        write_once(work, patch)
+    })
+    .map_err(|error| match error {
+        RewriteError::Files(error) => error,
+        RewriteError::Change(second) => {
+            Error::new(kind, format!("{first}; the repair failed too: {second}"))
         }
-    }
+    })
 }
 
 fn write_once(path: &Path, patch: &TagPatch) -> Result<(), Error> {
+    // Opened on its own first, so a disk error keeps its kind and only unreadable content is `InvalidData`.
+    drop(std::fs::File::open(path)?);
     let mut tagged = Probe::open(path)
         .map_err(|error| Error::new(ErrorKind::InvalidData, error))?
         .read()
@@ -84,8 +95,9 @@ fn write_once(path: &Path, patch: &TagPatch) -> Result<(), Error> {
         .map_err(Error::other)
 }
 
-/// Copies the audio bit for bit into a clean container of the same kind, then swaps it in atomically. `-c copy` never
-/// re-encodes, so this cannot change what the listener hears; it only rebuilds the container `lofty` could not read.
+/// Copies the audio bit for bit into a clean container of the same kind. `-c copy` never re-encodes, so this cannot
+/// change what the listener hears; it only rebuilds the container `lofty` could not read. `path` is the working copy
+/// [`rewrite`] made, so the result is compared with the original before it replaces anything.
 #[expect(
     clippy::disallowed_methods,
     reason = "a container `lofty` cannot read has to be rebuilt by a decoder; that is process I/O by nature and has no path through `LibraryFs`"
@@ -144,7 +156,10 @@ fn remux(
     use std::process::Command;
 
     let mut command = Command::new(ffmpeg);
-    command.args(["-v", "error", "-y", "-i"]).arg(path);
+    // `-xerror`: without it ffmpeg reports success after a read error and leaves a shorter song.
+    command
+        .args(["-v", "error", "-nostdin", "-xerror", "-y", "-i"])
+        .arg(path);
     if audio_only {
         command.args(["-map", "0:a", "-c:a", "copy"]);
     } else {
@@ -548,10 +563,11 @@ mod tests {
     #[test]
     fn a_failed_write_is_repaired_and_retried_once() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let missing = dir.path().join("not-there.flac");
+        let odd = dir.path().join("odd.flac");
+        fs::write(&odd, b"a container the writer refuses").expect("the fixture");
         let calls = std::cell::Cell::new(0);
 
-        let result = write_with_repair(&missing, &patch(), |_| {
+        let result = write_with_repair(&odd, &patch(), |_| {
             calls.set(calls.get() + 1);
             Ok(())
         });

@@ -280,19 +280,30 @@ fn has_picture(file: &Path) -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
+/// Puts the picture in the file. The audio is copied, not re-encoded, and [`rewrite`] keeps the original unless every
+/// packet of it arrived in the new file.
 fn embed_picture(audio: &Path, image: &Path) -> bool {
-    use std::process::Command;
-    let Some(extension) = extension(audio) else {
-        return false;
-    };
-    let temp = audio.with_file_name(format!(
-        ".{}.cover-tmp.{extension}",
-        audio
-            .file_stem()
-            .map_or("track", |stem| stem.to_str().unwrap_or("track"))
-    ));
-    let status = Command::new(super::ffmpeg::binary())
-        .args(["-v", "error", "-y", "-i"])
+    let embedded = super::rewrite::rewrite(audio, |work| {
+        let done = work.with_file_name(format!(
+            ".embed-{}",
+            work.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        let outcome = run_embed(work, image, &done).and_then(|()| std::fs::rename(&done, work));
+        if outcome.is_err() {
+            let _removed = std::fs::remove_file(&done);
+        }
+        outcome
+    });
+    if let Err(error) = &embedded {
+        tracing::warn!(path = %audio.display(), ?error, "the cover was not embedded");
+    }
+    embedded.is_ok()
+}
+
+fn run_embed(audio: &Path, image: &Path, done: &Path) -> std::io::Result<()> {
+    // `-xerror`: without it ffmpeg reports success after a read error and leaves a shorter song.
+    let status = std::process::Command::new(super::ffmpeg::binary())
+        .args(["-v", "error", "-nostdin", "-xerror", "-y", "-i"])
         .arg(audio)
         .arg("-i")
         .arg(image)
@@ -301,17 +312,13 @@ fn embed_picture(audio: &Path, image: &Path) -> bool {
         .args(["-disposition:v", "attached_pic"])
         .args(["-metadata:s:v", "title=Album cover"])
         .args(["-metadata:s:v", "comment=Cover (front)"])
-        .arg(&temp)
-        .status();
-    let Ok(status) = status else {
-        drop(std::fs::remove_file(&temp));
-        return false;
-    };
-    if !status.success() {
-        drop(std::fs::remove_file(&temp));
-        return false;
+        .arg(done)
+        .status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("ffmpeg refused the cover"))
     }
-    std::fs::rename(&temp, audio).is_ok()
 }
 
 fn is_jpeg(image: &Path) -> bool {

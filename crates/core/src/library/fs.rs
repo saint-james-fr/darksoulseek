@@ -144,9 +144,42 @@ fn move_across_devices(
 ) -> Result<(), io::Error> {
     let partial = partial_path(to);
     copy(from, &partial)?;
-    std::fs::File::open(&partial)?.sync_all()?;
+    let (wanted, written) = (
+        std::fs::metadata(from)?.len(),
+        std::fs::metadata(&partial)?.len(),
+    );
+    if wanted != written {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            format!("copied {written} of {wanted} bytes"),
+        ));
+    }
+    sync_file(&partial)?;
     std::fs::rename(&partial, to)?;
     std::fs::remove_file(from)
+}
+
+/// Pushes a file's bytes to the disk. Windows flushes only through a handle that may write, so that is the one asked
+/// for first. A volume that has no such call (some network shares) is not a reason to refuse the file.
+pub(super) fn sync_file(path: &Path) -> io::Result<()> {
+    let writable = std::fs::OpenOptions::new().write(true).open(path);
+    let may_write = writable.is_ok();
+    let file = writable.or_else(|_| std::fs::File::open(path))?;
+    match file.sync_all() {
+        Err(error) if sync_is_unsupported(&error) => Ok(()),
+        // A read-only file: this handle was never allowed to flush.
+        Err(error) if !may_write && error.kind() == io::ErrorKind::PermissionDenied => Ok(()),
+        other => other,
+    }
+}
+
+fn sync_is_unsupported(error: &io::Error) -> bool {
+    // ENOTTY and macOS's ENOTSUP have no `ErrorKind` of their own.
+    let raw = cfg!(unix) && matches!(error.raw_os_error(), Some(25 | 45));
+    raw || matches!(
+        error.kind(),
+        io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput
+    )
 }
 
 pub fn staging_path(
@@ -170,7 +203,7 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{move_across_devices, partial_path};
+    use super::{LibraryFs as _, StdLibraryFs, move_across_devices, partial_path, sync_file};
 
     fn temp_move() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempdir().expect("a temp dir");
@@ -224,5 +257,53 @@ mod tests {
             b"whole audio bytes",
             "the source stays whole until the copy finishes"
         );
+    }
+
+    #[test]
+    fn a_copy_that_stopped_early_without_an_error_is_refused() {
+        let (_dir, from, to) = temp_move();
+
+        let outcome = move_across_devices(&from, &to, |_, partial| {
+            std::fs::write(partial, b"whole")?;
+            Ok(5)
+        });
+
+        assert!(outcome.is_err());
+        assert!(!to.exists() && from.exists(), "the source is the only copy");
+    }
+
+    #[test]
+    fn a_read_only_file_is_still_synced() {
+        let (_dir, from, _to) = temp_move();
+        let mut permissions = std::fs::metadata(&from).expect("metadata").permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&from, permissions).expect("read-only");
+
+        sync_file(&from).expect("a file without a writable handle is not refused");
+    }
+
+    /// The real move between two volumes, which one temp folder cannot show. `DSS_OTHER_VOLUME` names a folder on
+    /// another volume than the temp folder; the Windows release job runs it across C: and D:.
+    #[test]
+    #[ignore = "needs a second volume: set DSS_OTHER_VOLUME"]
+    fn a_file_moves_between_two_volumes() {
+        let other = std::env::var_os("DSS_OTHER_VOLUME").expect("DSS_OTHER_VOLUME names a folder");
+        let (_dir, from, _to) = temp_move();
+        let away = tempfile::tempdir_in(other).expect("a folder on the other volume");
+        let probe = std::fs::rename(&from, away.path().join("probe"));
+        assert_eq!(
+            probe.map_err(|error| error.kind()),
+            Err(io::ErrorKind::CrossesDevices),
+            "both folders are on one volume, so this proves nothing"
+        );
+
+        let to = away.path().join("Album").join("Paper Girl.flac");
+        StdLibraryFs.rename(&from, &to).expect("the move");
+
+        assert_eq!(
+            std::fs::read(&to).expect("the target"),
+            b"whole audio bytes"
+        );
+        assert!(!from.exists() && !partial_path(&to).exists());
     }
 }

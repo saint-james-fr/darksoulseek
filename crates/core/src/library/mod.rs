@@ -10,12 +10,15 @@ mod filing;
 mod fs;
 pub(crate) mod guard;
 pub mod health_scan;
+pub mod identity;
+mod intact;
 mod local_file;
 mod orphan_adopt;
 mod path;
 mod probe;
 pub mod rename_log;
 pub mod report;
+mod rewrite;
 mod space;
 mod tags;
 mod tags_writer;
@@ -33,6 +36,7 @@ pub use fs::{
     LibraryError, LibraryFs, SharedLibraryFs, StdLibraryFs, base_name, staging_path,
     write_text_file,
 };
+pub use intact::is_damaged;
 pub use local_file::LocalFileError;
 pub use orphan_adopt::{OrphanAdoptError, OrphanAdoptOutcome};
 pub use path::{
