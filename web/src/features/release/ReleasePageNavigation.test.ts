@@ -24,8 +24,7 @@ const onRelease = (title: string) => screen.findByRole("heading", { level: 1, na
 it("shows nothing of the release before while the next one loads", async () => {
   mockApp({
     getSettings: () => onboarded,
-    getRelease: ({ releaseId }) =>
-      releaseId === 8 ? (new Promise<ReleaseView>(() => undefined)) : view,
+    getRelease: ({ releaseId }) => (releaseId === 8 ? new Promise<ReleaseView>(() => undefined) : view),
   });
   const { router } = await renderApp("/release/7");
   await onRelease("Tender Buttons");
