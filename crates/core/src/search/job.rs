@@ -52,6 +52,11 @@ pub(crate) async fn run_search(
     let Some((step, answers)) = found else {
         return Ok(());
     };
+    // The answers are matched to the tracklist of now: a refresh during the search may have put another song at this
+    // position.
+    let Some(loaded) = app.read(move |conn| load_release(conn, release)).await? else {
+        return Err(JobError::permanent(HandleError::UnknownRelease(release)));
+    };
     let sources = sources_from(&loaded, &target, step, &answers, MatchRules::default());
     let finished = FinishedSearch {
         target,
