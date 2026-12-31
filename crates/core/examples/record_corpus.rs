@@ -433,6 +433,7 @@ fn sample_releases(
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
+    // Written by `tools/title-repair`, so only a store that tool has repaired can be recorded from.
     let repairs: BTreeSet<i64> = conn
         .prepare("SELECT DISTINCT release_id FROM title_repairs")?
         .query_map([], |row| row.get(0))?

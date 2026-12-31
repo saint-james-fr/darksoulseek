@@ -57,6 +57,7 @@ scripts/check-release-symbols.sh                       # also run by verify-rele
 scripts/check-corpus.sh                              # fixture ratchet (also CI + verify-release)
 cargo nextest run -p dss-core --no-tests=fail --success-output immediate <scenario>  # World timeline
 cargo test -q -p dss-core --release --features testing --test claim_query claiming_stays_fast  # release benches
+cargo test --manifest-path tools/title-repair/Cargo.toml   # the title repair, a workspace of its own: usage in its main.rs
 ```
 
 Node 26 (`nvm use 26`), yarn in `web/`. Rust is pinned by `rust-toolchain.toml`.

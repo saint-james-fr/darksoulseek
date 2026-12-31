@@ -10,8 +10,11 @@
 //! trace the rename pass needs later: the files will keep their names for now, and when they are renamed the
 //! `old_path` rows say which file a Rekordbox path used to point at.
 //!
-//! Usage:
-//! `DISCOGS_TOKEN=… cargo run -p dss-core --example title_repair -- <db> [--all] [--limit N] [--out FILE] [--apply]
+//! This is a workspace of its own, so the app's build, lint and tests never compile it. Test it from the repo root
+//! with `cargo test --manifest-path tools/title-repair/Cargo.toml`.
+//!
+//! Usage, from the repo root:
+//! `DISCOGS_TOKEN=… cargo run --manifest-path tools/title-repair/Cargo.toml -- <db> [--all] [--limit N] [--out FILE] [--apply]
 //! [--versions] [--complete-only]`
 //!
 //! Without `--all`, only releases holding a title shaped like a file name are examined; with it, every filed
@@ -26,14 +29,15 @@ use dss_core::clock::SystemClock;
 use dss_core::collection::{Discogs, DiscogsError, DiscogsToken, HttpDiscogs};
 use dss_core::library::track_title::{
     align_titles_either_way, file_key, file_key_of_title, fold_text, match_titles_by_name,
-    title_looks_like_a_filename,
 };
 use dss_core::store::open_read_only;
 use rusqlite::Connection;
 
 mod consolidate;
 mod jev;
+mod names;
 mod plan;
+use names::title_looks_like_a_filename;
 use plan::{
     TrackLine, apply_plan, enrich_durations, is_cleanup, plan_of, render, resolve_durations,
 };
@@ -68,7 +72,7 @@ struct Release {
 
 #[expect(
     clippy::print_stdout,
-    reason = "this example exists to show its progress while it asks Discogs"
+    reason = "this tool exists to show its progress while it asks Discogs"
 )]
 fn say(line: &str) {
     println!("{line}");
