@@ -27,7 +27,6 @@ export const view: ReleaseView = {
       nextSearchAt: null,
       retryAttempts: null,
       nextRetryAt: null,
-      planAvailability: null,
     },
     {
       position: "A2",
@@ -40,7 +39,6 @@ export const view: ReleaseView = {
       nextSearchAt: null,
       retryAttempts: null,
       nextRetryAt: null,
-      planAvailability: null,
     },
     {
       position: "B1",
@@ -53,7 +51,6 @@ export const view: ReleaseView = {
       nextSearchAt: null,
       retryAttempts: null,
       nextRetryAt: null,
-      planAvailability: null,
     },
   ],
   candidates: [],

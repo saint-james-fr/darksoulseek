@@ -13,7 +13,7 @@ pub struct Context {
     pub ranking: RankRules,
     /// Offline skips and non-sharer peers, read fresh for each input.
     pub peers: PeerFilters,
-    /// How long an offline skip runs (accrued only while the app runs).
+    /// How long an offline skip runs.
     pub offline_skip_window_ms: u64,
     /// How long a non-sharer refusal is remembered.
     pub non_sharer_memory_ms: u64,
@@ -38,9 +38,17 @@ pub struct Decision {
     pub jobs: Vec<JobPayload>,
     /// Queued jobs that no longer apply, removed in the same transaction. A job already running finishes, and
     /// `decide` ignores what it reports.
-    pub withdraw: Vec<JobPayload>,
+    pub withdraw: Vec<Withdraw>,
     pub peer_signals: Vec<PeerSignal>,
     pub history: Vec<History>,
+}
+
+/// Work to take back, named the way the queue tells one job from another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Withdraw {
+    ReleaseSearch(ReleaseId),
+    TrackSearch(ReleaseId, Position),
+    FileTrack(TransferId),
 }
 
 /// I/O to run later. Enqueued in the same transaction as the state change.

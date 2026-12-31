@@ -78,7 +78,8 @@ pub struct Track {
     /// The query this track's searches start with (S8).
     pub query_memory: Option<QueryMemory>,
     /// Set while track searches keep finding nothing, so the next try waits (P8). Cleared as soon as a search
-    /// finds a source, and never set for a track that is filed or unticked.
+    /// finds a source, and never set for a track that is filed or unticked, or while `retry` is: a track has one
+    /// wait at a time, or a search that moves one of them leaves the other due for ever.
     pub hunt: Option<TrackHunt>,
     /// Set while automatic download retries are running (10.2), and cleared when a download succeeds, when the
     /// track is filed or unticked, or when the budget is spent.
@@ -191,6 +192,8 @@ pub enum InvariantViolation {
     HuntedTrackNotMissing(Position),
     #[error("track {0} is filed or unticked but still waits for a retry")]
     RetriedTrackNotMissing(Position),
+    #[error("track {0} waits for a search and for a retry at once")]
+    TwoWaits(Position),
 }
 
 impl TransferState {
@@ -199,6 +202,12 @@ impl TransferState {
             Self::Requested | Self::QueuedAtPeer { .. } | Self::InProgress { .. } => true,
             Self::Completed | Self::Failed(_) => false,
         }
+    }
+
+    /// The track is spoken for: its file is on the way, or it arrived and waits to be filed. Anything that would fetch
+    /// the track again asks this; `is_active` is only for what slskd can still cancel.
+    pub fn has_claim(&self) -> bool {
+        self.is_active() || matches!(self, Self::Completed)
     }
 }
 
@@ -258,6 +267,13 @@ impl Release {
 
     pub fn track(&self, position: &Position) -> Option<&Track> {
         self.tracks.iter().find(|track| &track.position == position)
+    }
+
+    /// Someone already has this track: a second download would be a duplicate (`TransferState::has_claim`).
+    pub fn is_claimed(&self, position: &Position) -> bool {
+        self.transfers
+            .iter()
+            .any(|transfer| transfer.track == *position && transfer.state.has_claim())
     }
 
     pub fn active_transfers_for<'a>(
@@ -335,6 +351,9 @@ impl Release {
                 return Err(InvariantViolation::RetriedTrackNotMissing(
                     track.position.clone(),
                 ));
+            }
+            if track.hunt.is_some() && track.retry.is_some() {
+                return Err(InvariantViolation::TwoWaits(track.position.clone()));
             }
         }
         for source in &self.sources {

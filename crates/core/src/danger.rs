@@ -116,7 +116,7 @@ pub fn hunting_releases(conn: &Connection) -> Result<Vec<domain::ReleaseId>, Sto
     Ok(ids)
 }
 
-/// Releases with a transfer the user could still cancel.
+/// Releases with a transfer on its way. One that only waits to be filed refuses the cancel, which is counted as nothing.
 pub fn downloading_releases(conn: &Connection) -> Result<Vec<domain::ReleaseId>, StoreError> {
     crate::release::list::downloading_release_ids(conn)
 }

@@ -413,6 +413,30 @@ fn an_unchanged_save_writes_nothing_and_a_track_change_writes_the_track_and_the_
     );
 }
 
+/// Up to 2.5 a track could be stored with both waits, and its hunt wait was searched without end.
+#[test]
+fn a_track_stored_with_two_waits_loads_with_the_one_that_is_still_scheduled() {
+    let conn = open_in_memory().unwrap();
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1", "2"])
+        .hunting(Timestamp(1))
+        .build()
+        .unwrap();
+    save_release(&conn, None, &release).unwrap();
+    conn.execute_batch(
+        "UPDATE tracks SET hunt_misses = 2, hunt_next_try_at = 5, retry_attempts = 1, retry_next_try_at = 9
+             WHERE position = '1';
+         UPDATE tracks SET hunt_misses = 2, hunt_next_try_at = 5, retry_attempts = 5 WHERE position = '2';",
+    )
+    .unwrap();
+
+    let loaded = load_release(&conn, ReleaseId(1)).unwrap().unwrap();
+
+    assert_eq!(loaded.check_invariants(), Ok(()));
+    assert!(loaded.tracks[0].hunt.is_none() && loaded.tracks[0].retry.is_some());
+    assert!(loaded.tracks[1].hunt.is_some() && loaded.tracks[1].retry.is_none());
+}
+
 #[test]
 fn unknown_release_loads_as_none() {
     let conn = open_in_memory().unwrap();

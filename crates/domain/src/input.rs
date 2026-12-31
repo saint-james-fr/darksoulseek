@@ -37,6 +37,11 @@ pub enum Input {
     SearchTrackNow {
         position: Position,
     },
+    /// The job queue saw one track's wait end, on the hunt loop (P8) or the retry ladder (10.2): queue its search and
+    /// move the wait on in the same transaction, so a search that fails for good cannot leave it due.
+    SearchDue {
+        position: Position,
+    },
     /// Manual search picked a Discogs release the library does not hold (P6, story 13.1): it becomes an "Other"
     /// release with every track wanted. The auto stages never feed an "Other" release.
     ManualRelease(Box<FetchedRelease>),
@@ -48,24 +53,9 @@ pub enum Input {
     /// credit is read off the folder (`lookup::guess_credit`); linking Discogs afterwards is `ManualRelease`, which
     /// keeps the tracks and sources already there.
     PickedFolder(Box<PickedFolder>),
-    /// Every automatic download retry for one track is spent: search the release again, above the floor (10.4).
-    RetriesExhausted {
-        position: Position,
-    },
-    /// Queue every wanted, missing track from the best ranked source (story 6.2). The user asked, so a source a
-    /// failure rejected is tried again and the retry ladder is skipped.
-    DownloadBest,
-    /// Automation's `DownloadBest`: the same queueing, except a source that already failed this release stays
-    /// rejected, and a track waiting on its retry ladder (10.2) is left for the ladder. Without this the auto pass
-    /// re-downloaded a failed release every 30 s from the same peer, ignoring both.
-    AutoDownloadBest,
-    /// The same, taking a source below the quality floor: only ever sent because the user chose "Take anyway"
-    /// (story 8.2). `DownloadBest` stays strict, so automation can never slip below the floor.
-    DownloadBestAnyway,
-    /// `DownloadBest` without the title and length check: only ever sent because the user chose "Download anyway"
-    /// after a refusal named a file the matcher does not trust. The quality floor still applies, and automation
-    /// never sends it, so an unattended hunt stays strict.
-    DownloadBestUnverified,
+    /// Queue every wanted, missing track from the best ranked source (story 6.2). A source below the quality floor is
+    /// never taken this way: "Take anyway" sends the exact files as `DownloadPicks`.
+    DownloadBest(Taking),
     /// The user cancelled the active downloads (story 6.2): the tracks stop transferring and go back to missing.
     CancelTransfers,
     /// Cancel the one active transfer for a track, leaving its siblings running.
@@ -92,7 +82,6 @@ pub enum Input {
     /// The library job finished; the track now holds `file`.
     TrackFiled {
         transfer: TransferId,
-        position: Position,
         file: FileId,
         album_folder: String,
         /// The library file itself, so the library tools can find it later.
@@ -204,4 +193,19 @@ pub struct DiscogsMatch {
     pub catalog_number: Option<String>,
     pub thumb_url: Option<String>,
     pub cover_url: Option<String>,
+}
+
+/// Who asks for the best the sources offer, and which files they accept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Taking {
+    /// The user's Download: every file is checked against its track's title and length. A source a failure rejected is
+    /// tried again and the retry ladder is skipped.
+    Verified,
+    /// The user's Download without that check: only sent because they chose "Download anyway" after a refusal named a
+    /// file the matcher does not trust.
+    Unverified,
+    /// Automation: as strict as `Verified`, and a source that already failed this release stays rejected, and a track
+    /// waiting on its retry ladder (10.2) is left for the ladder. Without this the auto pass downloaded a failed
+    /// release again every 30 s from the same peer.
+    Automatic,
 }

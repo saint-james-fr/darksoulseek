@@ -254,10 +254,24 @@ fn deleting_a_file_withdraws_its_pending_file_job() {
     )
     .unwrap();
 
-    assert!(decision.withdraw.contains(&JobPayload::FileTrack {
-        release: ReleaseId(1),
-        transfer: "t1".into(),
-        position: "A1".into(),
-        remote_path: String::new(),
-    }));
+    assert_eq!(decision.withdraw, [Withdraw::FileTrack("t1".into())]);
+    assert_eq!(decision.release.transfers, []);
+}
+
+/// Two windows, or one double click: the second clear finds what it asked for already done.
+#[test]
+fn clearing_a_file_that_is_not_filed_changes_nothing() {
+    let release = synced(&["A1"]);
+    let clear = |position: &str| Input::ClearStaleFile {
+        position: position.into(),
+    };
+
+    assert_eq!(
+        decide(&release, clear("A1"), &now_ctx()),
+        Ok(Decision::unchanged(&release))
+    );
+    assert_eq!(
+        decide(&release, clear("Z9"), &now_ctx()),
+        Err(Rejected::UnknownTrack("Z9".into()))
+    );
 }

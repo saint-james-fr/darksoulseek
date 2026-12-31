@@ -8,7 +8,8 @@ use domain::{
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 use super::store::{insert_empty_release, load_release, save_release};
-use crate::app::App;
+use crate::app::{Announcer, App};
+use crate::clock::Clock;
 use crate::jobs::{Origin, enqueue, withdraw};
 use crate::peers::{
     DEFAULT_NON_SHARER_MEMORY_MS, DEFAULT_OFFLINE_SKIP_MS, accrue_skips, apply_signals,
@@ -128,32 +129,58 @@ impl App {
         let clock = Arc::clone(self.clock());
         let announcer = self.announcer();
         self.writer()
-            .call(move |conn| {
-                let committed = in_transaction(conn, |conn| {
-                    let now = clock.now();
-                    let (before, input) = load(conn)?;
-                    accrue_skips(conn, now)?;
-                    let ranking = read_ranking(conn)?;
-                    let peers = read_peer_filters(conn, now)?;
-                    let decision = decide(
-                        &before,
-                        input,
-                        &Context {
-                            now,
-                            ranking,
-                            peers,
-                            offline_skip_window_ms: DEFAULT_OFFLINE_SKIP_MS,
-                            non_sharer_memory_ms: DEFAULT_NON_SHARER_MEMORY_MS,
-                        },
-                    )?;
-                    write(conn, &before, &decision, origin, now)
-                })?;
-                announcer.committed(committed);
-                Ok(committed)
-            })
+            .call(move |conn| commit(conn, &*clock, &announcer, origin, load))
             .await
             .map_err(StoreError::from)?
     }
+}
+
+/// `App::handle` for a caller already on the writer thread: the job queue moving a due wait.
+pub(crate) fn handle_on_writer(
+    conn: &mut Connection,
+    clock: &dyn Clock,
+    announcer: &Announcer,
+    release: ReleaseId,
+    input: Input,
+    origin: Origin,
+) -> Result<(), HandleError> {
+    commit(conn, clock, announcer, origin, |conn| {
+        load_release(conn, release)?
+            .map(|before| (before, input))
+            .ok_or(HandleError::UnknownRelease(release))
+    })
+    .map(drop)
+}
+
+/// Load, decide and save in one transaction, then announce.
+fn commit(
+    conn: &mut Connection,
+    clock: &dyn Clock,
+    announcer: &Announcer,
+    origin: Origin,
+    load: impl FnOnce(&Connection) -> Result<(Release, Input), HandleError>,
+) -> Result<Committed, HandleError> {
+    let committed = in_transaction(conn, |conn| {
+        let now = clock.now();
+        let (before, input) = load(conn)?;
+        accrue_skips(conn, now)?;
+        let ranking = read_ranking(conn)?;
+        let peers = read_peer_filters(conn, now)?;
+        let decision = decide(
+            &before,
+            input,
+            &Context {
+                now,
+                ranking,
+                peers,
+                offline_skip_window_ms: DEFAULT_OFFLINE_SKIP_MS,
+                non_sharer_memory_ms: DEFAULT_NON_SHARER_MEMORY_MS,
+            },
+        )?;
+        write(conn, &before, &decision, origin, now)
+    })?;
+    announcer.committed(committed);
+    Ok(committed)
 }
 
 fn in_transaction(

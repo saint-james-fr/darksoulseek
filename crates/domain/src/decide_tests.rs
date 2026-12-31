@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::builder::ReleaseBuilder;
-use crate::input::{FetchedTrack, PickedFolder};
+use crate::input::{FetchedTrack, PickedFolder, Taking};
 use crate::release::{Catalog, TransferState};
 use crate::source::{FoundBy, Source, SourceFile};
 use crate::values::DiscogsId;
@@ -77,9 +77,9 @@ fn table_test_for(input: &Input) -> fn() {
     match input {
         Input::ReleaseListed(_) => first_listing_creates_the_release_and_asks_for_its_tracklist,
         Input::ReleaseFetched(_) => {
-            fetch_keeps_intent_adds_new_tracks_and_drops_unfiled_removed_ones
+            tracklist::fetch_keeps_intent_adds_new_tracks_and_drops_unfiled_removed_ones
         }
-        Input::SetTrackWanted { .. } => untick_cancels_the_tracks_active_transfer,
+        Input::SetTrackWanted { .. } => skip::untick_cancels_the_tracks_active_transfer,
         Input::HuntRelease => hunt_starts_a_release_search,
         Input::SkipRelease | Input::UnskipRelease => skip::skip_is_permanent_until_unskip,
         Input::UndoSkip { .. } => skip::undo_skip_restores_the_ticks_and_the_hunt,
@@ -95,11 +95,14 @@ fn table_test_for(input: &Input) -> fn() {
         Input::PickedFolder(_) => {
             folders::picking_a_folder_makes_an_other_release_from_its_file_names
         }
-        Input::RetriesExhausted { .. } => crate::hunting::tests::exhausted_retries_search_again,
-        Input::DownloadBest => crate::acquire::tests::download_best_queues_a_transfer_per_track,
-        Input::AutoDownloadBest => crate::acquire::tests::automation_keeps_a_failed_source_rejected,
-        Input::DownloadBestAnyway => crate::acquire::tests::take_anyway_allows_a_below_floor_source,
-        Input::DownloadBestUnverified => {
+        Input::SearchDue { .. } => crate::hunting::tests::a_due_search_moves_its_wait,
+        Input::DownloadBest(Taking::Verified) => {
+            crate::acquire::tests::download_best_queues_a_transfer_per_track
+        }
+        Input::DownloadBest(Taking::Automatic) => {
+            crate::acquire::tests::automation_keeps_a_failed_source_rejected
+        }
+        Input::DownloadBest(Taking::Unverified) => {
             crate::acquire::tests::download_anyway_takes_a_file_the_matcher_doubts
         }
         Input::CancelTransfers => crate::acquire::tests::cancelling_stops_the_active_transfers,
@@ -120,7 +123,7 @@ fn table_test_for(input: &Input) -> fn() {
             crate::acquire::tests::clearing_a_stale_filed_path_marks_the_track_missing
         }
         Input::TracklistReplaced { .. } => {
-            a_tracklist_refresh_carries_a_filed_file_to_its_new_position
+            tracklist::a_tracklist_refresh_carries_a_filed_file_to_its_new_position
         }
         Input::RemoveTrack { .. } => removing_a_row_drops_it_and_its_queued_search,
         Input::FiledFilesDeleted { .. } => {
@@ -160,13 +163,12 @@ fn every_input_variant_has_a_table_test() {
         Input::DiscogsMetadata(Box::new(fetched(&["A1"]))),
         Input::PickedFolder(Box::new(folders::picked())),
         Input::DiscogsMetadata(Box::new(fetched(&["A1"]))),
-        Input::RetriesExhausted {
+        Input::SearchDue {
             position: "1".into(),
         },
-        Input::DownloadBest,
-        Input::AutoDownloadBest,
-        Input::DownloadBestAnyway,
-        Input::DownloadBestUnverified,
+        Input::DownloadBest(Taking::Verified),
+        Input::DownloadBest(Taking::Automatic),
+        Input::DownloadBest(Taking::Unverified),
         Input::CancelTransfers,
         Input::CancelTransfer {
             position: "1".into(),
@@ -188,7 +190,6 @@ fn every_input_variant_has_a_table_test() {
         },
         Input::TrackFiled {
             transfer: "1:1".into(),
-            position: "1".into(),
             file: FileId(1),
             album_folder: "/music/library/Artist - Album".into(),
             path: "/music/library/Artist - Album/Track 1.flac".into(),
@@ -251,10 +252,11 @@ fn removing_a_row_drops_it_and_its_queued_search() {
 
     assert_eq!(decision.release.tracks.len(), 1);
     assert_eq!(decision.release.tracks[0].position, Position("A1".into()));
-    assert!(decision.withdraw.contains(&JobPayload::TrackSearch {
-        release: ReleaseId(1),
-        track: "A2".into(),
-    }));
+    assert!(
+        decision
+            .withdraw
+            .contains(&Withdraw::TrackSearch(ReleaseId(1), "A2".into()))
+    );
     assert!(
         decision
             .release
@@ -322,63 +324,6 @@ fn a_running_transfer_keeps_its_row() {
 }
 
 #[test]
-fn a_tracklist_refresh_carries_a_filed_file_to_its_new_position() {
-    let release = ReleaseBuilder::new(ReleaseId(1))
-        .discogs(DiscogsId(42))
-        .tracks(&["1", "2"])
-        .track_title("1", "The Musician")
-        .track_title("2", "Hello Again")
-        .filed("1", FileId(7))
-        .build()
-        .unwrap();
-    let fetched = FetchedRelease {
-        discogs: DiscogsId(42),
-        master_id: None,
-        catalog: catalog("Musicmagic"),
-        tracks: vec![
-            FetchedTrack {
-                position: "A1".into(),
-                title: "The Musician".into(),
-                duration: None,
-            },
-            FetchedTrack {
-                position: "A2".into(),
-                title: "Hello Again".into(),
-                duration: None,
-            },
-        ],
-    };
-    let decision = decide(
-        &release,
-        Input::TracklistReplaced(Box::new(fetched)),
-        &now_ctx(),
-    )
-    .unwrap();
-    let positions: Vec<String> = decision
-        .release
-        .tracks
-        .iter()
-        .map(|track| track.position.0.clone())
-        .collect();
-    assert_eq!(positions, ["A1", "A2"]);
-    let a1 = decision.release.track(&Position("A1".into())).unwrap();
-    match &a1.outcome {
-        TrackOutcome::Filed { file, path } => {
-            assert_eq!(*file, FileId(7));
-            assert_eq!(path, "/library/Album/1.flac");
-        }
-        TrackOutcome::Missing => panic!("the file must follow the title"),
-    }
-    assert_eq!(
-        decision.history.first(),
-        Some(&History::TracklistFetched {
-            added: vec!["A1".into(), "A2".into()],
-            removed: vec!["1".into(), "2".into()],
-        })
-    );
-}
-
-#[test]
 fn manual_search_creates_an_other_release_with_every_track_wanted() {
     let d = decide(
         &Release::empty(ReleaseId(1)),
@@ -432,43 +377,6 @@ fn a_manual_release_never_becomes_automatic() {
         !matches!(manual.scope, Scope::Collection | Scope::Wantlist),
         "an Other release is outside every automatic scope"
     );
-}
-
-#[test]
-fn re_picking_a_release_keeps_what_is_already_filed() {
-    let fetched_first = decide(
-        &Release::empty(ReleaseId(1)),
-        fetch_input(&["A1", "A2"]),
-        &now_ctx(),
-    )
-    .unwrap()
-    .release;
-    let mut owned = fetched_first;
-    owned.scope = Scope::Collection;
-    owned.tracks[0].outcome = TrackOutcome::Filed {
-        file: FileId(1),
-        path: "/library/Album/A1.flac".into(),
-    };
-
-    let repicked = decide(
-        &owned,
-        Input::ManualRelease(Box::new(fetched(&["A1", "A2", "A3"]))),
-        &now_ctx(),
-    )
-    .unwrap()
-    .release;
-
-    assert_eq!(
-        repicked.scope,
-        Scope::Collection,
-        "an owned release stays owned when it is picked again"
-    );
-    assert!(
-        repicked.tracks[0].outcome.is_filed(),
-        "re-picking never unfiles a track"
-    );
-    assert_eq!(repicked.tracks.len(), 3, "the new pressing's third track");
-    assert!(repicked.tracks[2].wanted);
 }
 
 #[test]
@@ -650,47 +558,6 @@ fn a_release_discogs_lists_no_tracks_for_is_still_fetched() {
 }
 
 #[test]
-fn fetch_keeps_intent_adds_new_tracks_and_drops_unfiled_removed_ones() {
-    let release = ReleaseBuilder::new(ReleaseId(1))
-        .discogs(DiscogsId(42))
-        .tracks(&["A1", "A2", "A3", "A4"])
-        .unwanted("A1")
-        .filed("A3", FileId(7))
-        .build()
-        .unwrap();
-
-    let d = decide(&release, fetch_input(&["A1", "A2", "B1"]), &now_ctx()).unwrap();
-
-    let positions: Vec<_> = d
-        .release
-        .tracks
-        .iter()
-        .map(|t| t.position.0.as_str())
-        .collect();
-    assert_eq!(positions, ["A1", "A2", "B1", "A3"]);
-    assert!(!d.release.track(&"A1".into()).unwrap().wanted);
-    assert!(d.release.track(&"B1".into()).unwrap().wanted);
-    assert_eq!(
-        d.history,
-        [
-            History::TracklistFetched {
-                added: vec!["B1".into()],
-                removed: vec!["A4".into()],
-            },
-            History::CatalogChanged,
-        ]
-    );
-    assert!(d.jobs.is_empty());
-}
-
-#[test]
-fn identical_fetch_is_a_noop() {
-    let release = synced(&["A1", "A2"]);
-    let d = decide(&release, fetch_input(&["A1", "A2"]), &now_ctx()).unwrap();
-    assert!(d.is_noop(&release));
-}
-
-#[test]
 fn input_from_another_discogs_release_is_rejected() {
     let release = synced(&["A1"]);
     let mismatch = Err(Rejected::DiscogsMismatch {
@@ -716,50 +583,6 @@ fn input_from_another_discogs_release_is_rejected() {
             &now_ctx()
         ),
         mismatch
-    );
-}
-
-#[test]
-fn tracklists_with_duplicate_or_blank_positions_are_rejected() {
-    let release = synced(&[]);
-    let cases = [
-        (&["A1", "A1"][..], Rejected::DuplicatePosition("A1".into())),
-        (&["A1", ""][..], Rejected::BlankPosition),
-        (&["A1", "  "][..], Rejected::BlankPosition),
-    ];
-    for (positions, expected) in cases {
-        assert_eq!(
-            decide(&release, fetch_input(positions), &now_ctx()),
-            Err(expected)
-        );
-    }
-}
-
-#[test]
-fn untick_cancels_the_tracks_active_transfer() {
-    let release = ReleaseBuilder::new(ReleaseId(1))
-        .tracks(&["A1", "A2"])
-        .transfer("t1", "A1", "alice", TransferState::InProgress { bytes: 10 })
-        .build()
-        .unwrap();
-
-    let d = decide(
-        &release,
-        Input::SetTrackWanted {
-            position: "A1".into(),
-            wanted: false,
-        },
-        &now_ctx(),
-    )
-    .unwrap();
-
-    assert!(!d.release.track(&"A1".into()).unwrap().wanted);
-    assert_eq!(
-        d.jobs,
-        [JobPayload::CancelTransfers {
-            release: ReleaseId(1),
-            transfers: vec![TransferId::from("t1")],
-        }]
     );
 }
 
@@ -887,7 +710,6 @@ fn each_filing_moves_last_filed_at_on_an_album_still_missing_tracks() {
         &release,
         Input::TrackFiled {
             transfer: TransferId("1:1".into()),
-            position: Position("1".into()),
             file: FileId(42),
             album_folder: "/music/library/Artist - Album".into(),
             path: "/music/library/Artist - Album/Track 1.flac".into(),
@@ -902,7 +724,6 @@ fn each_filing_moves_last_filed_at_on_an_album_still_missing_tracks() {
         &first.release,
         Input::TrackFiled {
             transfer: TransferId("1:2".into()),
-            position: Position("2".into()),
             file: FileId(43),
             album_folder: "/music/library/Artist - Album".into(),
             path: "/music/library/Artist - Album/Track 2.flac".into(),
@@ -973,3 +794,5 @@ fn a_rejected_command_names_values_the_way_a_person_reads_them() {
 mod folders;
 #[path = "decide_tests/skip.rs"]
 mod skip;
+#[path = "decide_tests/tracklist.rs"]
+mod tracklist;

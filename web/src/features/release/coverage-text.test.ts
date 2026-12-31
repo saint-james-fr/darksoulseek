@@ -15,7 +15,6 @@ const track = (position: string, wanted = true): TrackRow => ({
   nextSearchAt: null,
   retryAttempts: null,
   nextRetryAt: null,
-  planAvailability: null,
 });
 
 const candidate = (
