@@ -373,6 +373,9 @@ pub(crate) fn search_due(
     ctx: &Context,
 ) -> Result<Decision, Rejected> {
     check_searchable(release, position)?;
+    if release.is_claimed(position) {
+        return Ok(Decision::unchanged(release));
+    }
     let mut next = release.clone();
     let mut due = false;
     for track in next
@@ -419,7 +422,7 @@ fn check_searchable(release: &Release, position: &Position) -> Result<(), Reject
 }
 
 /// Right after a release search, every wanted missing track no source holds is searched now; a miss is what puts it
-/// in the hunt loop (P8). A track a source holds is not searched.
+/// in the hunt loop (P8). A track a source holds is not searched, nor one that is on its way already.
 fn uncovered_track_searches(release: &Release, ctx: &Context) -> Vec<JobPayload> {
     let ranked = rank_sources(release, ctx.ranking, &ctx.peers);
     release
@@ -427,6 +430,7 @@ fn uncovered_track_searches(release: &Release, ctx: &Context) -> Vec<JobPayload>
         .iter()
         .enumerate()
         .filter(|(_, track)| track.wanted && !track.outcome.is_filed())
+        .filter(|(_, track)| !release.is_claimed(&track.position))
         .filter(|(index, _)| {
             !ranked
                 .iter()

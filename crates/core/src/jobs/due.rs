@@ -43,7 +43,7 @@ pub(super) fn queue_due_searches(
 }
 
 /// Retries first. A track whose search is still queued or running is left alone: it would spend a try on a job the
-/// queue already has.
+/// queue already has. So is a track whose file is on its way or waits to be filed: its wait goes on once that failed.
 fn due_searches(conn: &Connection, now: Timestamp) -> Result<Vec<Due>, StoreError> {
     let due = conn
         .prepare_cached(
@@ -55,6 +55,9 @@ fn due_searches(conn: &Connection, now: Timestamp) -> Result<Vec<Due>, StoreErro
                    SELECT 1 FROM jobs j
                    WHERE j.dedupe_key = 'track-search:' || t.release_id || ':' || t.position
                      AND j.state <> 'failed')
+               AND NOT EXISTS (
+                   SELECT 1 FROM transfers x
+                   WHERE x.release_id = t.release_id AND x.position = t.position AND x.state <> 'failed')
              ORDER BY retrying DESC, COALESCE(t.retry_next_try_at, t.hunt_next_try_at)
              LIMIT :limit",
         )?
