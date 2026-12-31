@@ -16,7 +16,7 @@ const INCOMPLETE: &str = "folders.incomplete";
 const LIBRARY: &str = "folders.library";
 const SHARED: &str = "folders.shared";
 const DISCOGS_USERNAME: &str = "discogs.username";
-const ONBOARDING_DONE: &str = "onboarding.done";
+pub(crate) const ONBOARDING_DONE: &str = "onboarding.done";
 const QUALITY_FLOOR: &str = "preferences.quality_floor";
 const TIER_ORDER: &str = "preferences.tier_order";
 const AUTO_SEARCH: &str = "preferences.auto_search";
@@ -30,7 +30,7 @@ const MIN_FREE_GB: &str = "disk_guard.min_free_gb";
 const QUEUE_WAIT_MINUTES: &str = "transfers.queue_wait_minutes";
 /// S11: `start_minute,end_minute,mon,wed,…` — a subset of weekdays that are switched on.
 const SCHEDULE: &str = "schedule.window";
-const SOULSEEK_USERNAME: &str = "soulseek.username";
+pub(crate) const SOULSEEK_USERNAME: &str = "soulseek.username";
 const ENGINE_MODE: &str = "engine.mode";
 const EXTERNAL_URL: &str = "engine.external_url";
 const EXTERNAL: &str = "external";
@@ -305,7 +305,7 @@ pub(super) fn discogs_change(username: Option<&str>) -> [Change; 3] {
     ]
 }
 
-pub(crate) fn soulseek_username_change(username: &str) -> Change {
+pub(super) fn soulseek_username_change(username: &str) -> Change {
     (SOULSEEK_USERNAME, Some(username.to_owned()))
 }
 
@@ -320,7 +320,7 @@ pub(super) fn engine_changes(mode: &EngineMode) -> Vec<Change> {
     }
 }
 
-pub(crate) fn onboarding_done_change() -> Change {
+pub(super) fn onboarding_done_change() -> Change {
     (ONBOARDING_DONE, Some(flag(true)))
 }
 

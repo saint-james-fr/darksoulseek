@@ -58,16 +58,10 @@ fn the_status_counts_what_the_button_would_bring_over() {
 #[test]
 fn the_account_carries_over_so_setup_does_not_ask_again_for_it() {
     let legacy = a_legacy_database();
-    legacy
-        .write()
-        .execute(
-            "INSERT INTO settings (key, value) VALUES ('soulseek_username', 'digger')",
-            [],
-        )
-        .expect("settings");
+    legacy.with_account();
 
     let mut h = ImportHarness::new();
-    h.import_account(&legacy);
+    h.import_from(&legacy);
 
     let settings = h.settings();
     assert_eq!(
@@ -82,11 +76,67 @@ fn the_account_carries_over_so_setup_does_not_ask_again_for_it() {
 }
 
 #[test]
+fn an_account_set_by_hand_survives_the_import() {
+    let legacy = a_legacy_database();
+    legacy.with_account();
+
+    let mut h = ImportHarness::new();
+    h.save_account("somebody_else", "typed_here");
+    h.import_from(&legacy);
+
+    assert_eq!(
+        h.settings().get("soulseek.username"),
+        Some(&"somebody_else".to_owned())
+    );
+    assert_eq!(
+        h.secret(dss_core::secrets::SecretKey::SoulseekPassword)
+            .as_deref(),
+        Some("typed_here")
+    );
+}
+
+#[test]
+fn the_old_password_is_not_paired_with_another_username() {
+    let legacy = a_legacy_database();
+    legacy.with_account();
+
+    let mut h = ImportHarness::new();
+    h.set_folder("soulseek.username", "somebody_else");
+    h.import_from(&legacy);
+
+    assert_eq!(
+        h.secret(dss_core::secrets::SecretKey::SoulseekPassword),
+        None,
+        "setup asks for this account's password instead"
+    );
+}
+
+#[test]
+fn the_engine_and_the_clients_hear_about_the_import() {
+    let legacy = a_legacy_database();
+    legacy.with_account();
+
+    let mut h = ImportHarness::new();
+    let engine = h.app.engine_settings();
+    let mut notices = h.app.subscribe();
+    h.import_from(&legacy);
+
+    assert!(
+        engine.has_changed().expect("the app is running"),
+        "the bundled slskd starts with the imported account, without a restart of the app"
+    );
+    assert!(
+        std::iter::from_fn(|| notices.try_recv().ok())
+            .any(|notice| notice == dss_core::Notice::SettingsChanged)
+    );
+}
+
+#[test]
 fn no_account_means_setup_stays_the_users_to_finish() {
     let legacy = a_legacy_database();
 
     let mut h = ImportHarness::new();
-    h.import_account(&legacy);
+    h.import_from(&legacy);
 
     assert!(
         !h.settings().contains_key("onboarding.done"),

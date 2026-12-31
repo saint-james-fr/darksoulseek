@@ -6,27 +6,11 @@ use std::path::Path;
 
 use rusqlite::OptionalExtension;
 
-use super::{LegacyAccount, adopt_account};
 use crate::store::StoreError;
 
 #[must_use]
 pub fn legacy_env_path(legacy_db: &Path) -> std::path::PathBuf {
     legacy_db.with_file_name(".env")
-}
-
-/// Reads the old account and writes it into this store. Split from `read_legacy_account` so a test can prove the
-/// account half alone, without importing releases first.
-impl crate::App {
-    pub async fn adopt_legacy_account(&self, legacy: &Path) -> Result<(), StoreError> {
-        let account = LegacyAccount {
-            soulseek_username: read_legacy_account(legacy)?,
-        };
-        self.writer()
-            .call(move |conn| adopt_account(conn, &account))
-            .await
-            .map_err(StoreError::from)??;
-        Ok(())
-    }
 }
 
 /// The Soulseek login the old app's `.env` holds (`SLSKD_SLSK_USERNAME`). It is not in the settings table: the old
@@ -37,21 +21,6 @@ pub fn soulseek_username_from_env(body: &str) -> Option<String> {
         .find(|(key, _)| key == "SLSKD_SLSK_USERNAME")
         .map(|(_, value)| value.trim().to_owned())
         .filter(|username| !username.is_empty())
-}
-
-/// The Soulseek login the old app's settings hold, read from the `settings` table (`soulseek_username`). Read-only,
-/// like everything else here: a database that cannot be opened yields `None` rather than failing the import, which
-/// already happened by then.
-pub fn read_legacy_account(legacy_db: &Path) -> Result<Option<String>, StoreError> {
-    let source = crate::store::open_read_only(legacy_db)?;
-    Ok(source
-        .query_row(
-            "SELECT value FROM settings WHERE key = 'soulseek_username'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()?
-        .filter(|username| !username.trim().is_empty()))
 }
 
 /// The secrets the old `.env` holds that this app keeps in the keychain, by this app's names.
