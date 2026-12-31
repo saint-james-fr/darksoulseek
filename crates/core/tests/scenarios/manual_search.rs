@@ -2,7 +2,7 @@
 //! "Other" release that the auto stages never touch.
 
 use domain::{DiscogsId, ReleaseStatus, Scope};
-use dss_testkit::{FakePeer, World, release_tracks};
+use dss_testkit::{FakePeer, HealthyAuto, World, release_tracks};
 
 fn not_the_collection() -> dss_testkit::DiscogsRelease {
     release_tracks(
@@ -65,7 +65,7 @@ fn a_manual_release_is_never_fed_by_the_auto_stages() {
         })
         .unwrap();
 
-    let pass = w.auto_pass(&dss_core::auto_hunt::HealthyAuto);
+    let pass = w.auto_pass(&HealthyAuto);
 
     assert!(
         !pass.releases.contains(&id),

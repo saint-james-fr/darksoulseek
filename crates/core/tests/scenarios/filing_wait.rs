@@ -3,9 +3,8 @@
 use std::time::Duration;
 
 use domain::{JobPayload, Lane, ReleaseId, ReleaseStatus};
-use dss_core::auto_hunt::HealthyAuto;
 use dss_core::settings::Preferences;
-use dss_testkit::{FakePeer, World, release_tracks};
+use dss_testkit::{FakePeer, HealthyAuto, World, release_tracks};
 
 const TRACKS: [&str; 2] = ["Paper Girl", "Microscopic"];
 

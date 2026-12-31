@@ -4,6 +4,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use domain::{
     DiscogsId, DiscogsMatch, FetchedRelease, JobPayload, ListedRelease, Scope, Timestamp,
 };
+use dss_core::auto_hunt::AutoFacts;
 use dss_core::collection::{Discogs, DiscogsError, DiscogsList, DiscogsToken, Page};
 use dss_core::jobs::{ClaimedJob, JobError, JobExecutor};
 use dss_core::secrets::{SecretError, SecretKey, SecretStore};
@@ -313,5 +314,19 @@ impl<E: JobExecutor> JobExecutor for Recorded<E> {
         // A closed receiver means nobody is reading the record any more; the job still runs.
         drop(self.ran.send(job.payload.clone()));
         self.inner.execute(job).await
+    }
+}
+
+/// Folders that always exist and a disk that always has room, for a pass whose guards are not the subject.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct HealthyAuto;
+
+impl AutoFacts for HealthyAuto {
+    fn disk_ok(&self) -> bool {
+        true
+    }
+
+    fn volumes_readable(&self) -> bool {
+        true
     }
 }

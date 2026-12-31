@@ -52,13 +52,7 @@ impl App {
             search_on: settings.preferences.auto_search,
             transfer_on: settings.preferences.auto_transfer,
             // A volume that went away is the more specific reason, and it also fails the disk probe.
-            blocked: if !facts.volumes_readable() {
-                Some(Paused::VolumeOffline)
-            } else if !facts.disk_ok() {
-                Some(Paused::DiskFull)
-            } else {
-                None
-            },
+            blocked: blocked(facts),
         };
         let query = auto_query(&settings);
         let (scoped, in_flight) = self
@@ -170,21 +164,6 @@ fn blocked(facts: &dyn AutoFacts) -> Option<Paused> {
         Some(Paused::DiskFull)
     } else {
         None
-    }
-}
-
-/// Folders that always exist and a disk that always has room: the default for tests that do not care, and for an
-/// install whose guard is off.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct HealthyAuto;
-
-impl AutoFacts for HealthyAuto {
-    fn disk_ok(&self) -> bool {
-        true
-    }
-
-    fn volumes_readable(&self) -> bool {
-        true
     }
 }
 

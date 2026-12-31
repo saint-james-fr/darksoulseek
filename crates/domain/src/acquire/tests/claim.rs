@@ -1,10 +1,10 @@
 //! A finished download holds its track until it is filed.
 
+use super::plan::plan_gaps;
 use super::*;
 use crate::values::FileId;
 use crate::{
-    GapPlan, PeerFilters, PrimaryKind, ReleaseStatus, Rollup, TrackProgress, plan_gaps,
-    primary_action,
+    GapPlan, PeerFilters, PrimaryKind, ReleaseStatus, Rollup, TrackProgress, primary_action,
 };
 
 fn with_transfer(state: TransferState) -> Release {

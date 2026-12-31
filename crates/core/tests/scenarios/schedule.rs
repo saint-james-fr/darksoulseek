@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use domain::schedule::Weekday;
 use domain::{JobPayload, ReleaseStatus, Schedule};
-use dss_testkit::{FakePeer, World, release_tracks};
+use dss_testkit::{FakePeer, HealthyAuto, World, release_tracks};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
 const TRACKS: [&str; 2] = ["Paper Girl", "Microscopic"];
@@ -30,7 +30,7 @@ fn a_closed_schedule_window_holds_back_everything_but_user_work() {
             ..Default::default()
         })
         .unwrap();
-    w.auto_pass(&dss_core::auto_hunt::HealthyAuto);
+    w.auto_pass(&HealthyAuto);
     assert_eq!(
         w.view(id).summary.rollup.status(),
         ReleaseStatus::Hunting,
@@ -64,7 +64,7 @@ fn schedule_window_respected() {
             ..Default::default()
         })
         .unwrap();
-    let pass = w.auto_pass(&dss_core::auto_hunt::HealthyAuto);
+    let pass = w.auto_pass(&HealthyAuto);
     assert_eq!(
         pass.started, 1,
         "the hunt itself is recorded; its search waits for a slot"
@@ -127,7 +127,7 @@ fn no_schedule_means_automation_always_runs() {
             ..Default::default()
         })
         .unwrap();
-    w.auto_pass(&dss_core::auto_hunt::HealthyAuto);
+    w.auto_pass(&HealthyAuto);
 
     assert_eq!(
         w.view(id).summary.rollup.status(),
@@ -151,7 +151,7 @@ fn a_window_with_no_weekday_never_opens() {
             ..Default::default()
         })
         .unwrap();
-    w.auto_pass(&dss_core::auto_hunt::HealthyAuto);
+    w.auto_pass(&HealthyAuto);
 
     // A week of time changes nothing: automation stays held.
     w.advance(Duration::from_hours(24 * 7));

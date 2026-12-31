@@ -24,7 +24,7 @@ mod source;
 pub mod timeline;
 mod values;
 
-pub use acquire::{GapPlan, LeftOut, LeftOutReason, PlanPick, plan_gaps, plan_ranked};
+pub use acquire::{GapPlan, LeftOut, LeftOutReason, PlanPick, plan_ranked};
 pub use auto_plan::{Action, Facts, Paused as AutoPaused, Plan, Scoped, Stage};
 #[cfg(any(test, debug_assertions, feature = "testing"))]
 pub use builder::{BuildError, ReleaseBuilder};
@@ -50,7 +50,7 @@ pub use release::{
     Catalog, FailureReason, HuntState, InvariantViolation, Release, Scope, Track, TrackHunt,
     TrackOutcome, Transfer, TransferState,
 };
-pub use retry::{TrackRetry, ladder as retry_ladder};
+pub use retry::TrackRetry;
 pub use rollup::{ReleaseStatus, Rollup, TrackProgress};
 pub use schedule::{LocalInstant, Schedule, Weekday, Zone};
 pub use search_plan::{Rung, SearchPlan, plan_search, sources_from};

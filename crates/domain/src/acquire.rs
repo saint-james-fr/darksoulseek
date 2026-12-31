@@ -5,7 +5,7 @@ use std::collections::HashSet;
 mod plan;
 mod signal;
 
-pub use plan::{GapPlan, LeftOut, LeftOutReason, PlanPick, plan_gaps, plan_ranked};
+pub use plan::{GapPlan, LeftOut, LeftOutReason, PlanPick, plan_ranked};
 
 use signal::{marks_source_rejected, peer_signals_for_failure};
 

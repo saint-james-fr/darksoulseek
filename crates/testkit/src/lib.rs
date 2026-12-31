@@ -17,8 +17,8 @@ mod user;
 mod world;
 
 pub use fakes::{
-    DISCOGS_TOKEN, DISCOGS_USER, FakeDiscogs, MemorySecrets, Recorded, SOULSEEK_PASSWORD,
-    SOULSEEK_USER,
+    DISCOGS_TOKEN, DISCOGS_USER, FakeDiscogs, HealthyAuto, MemorySecrets, Recorded,
+    SOULSEEK_PASSWORD, SOULSEEK_USER,
 };
 pub use fixtures::{DiscogsRelease, release, release_tracks, release_tracks_with_durations};
 pub use library::FakeLibraryFs;

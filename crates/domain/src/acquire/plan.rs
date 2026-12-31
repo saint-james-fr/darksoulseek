@@ -1,9 +1,8 @@
 //! The release page's plan: the best file for each wanted, missing track, above the floor.
 
-use crate::input::MixPick;
 use crate::peer::PeerFilters;
 use crate::release::Release;
-use crate::search::{RankRules, rank_sources, verified_match};
+use crate::search::{RankRules, verified_match};
 use crate::source::SourceFile;
 use crate::values::{PeerName, Position};
 
@@ -36,17 +35,6 @@ pub struct PlanPick {
     pub verified: bool,
 }
 
-impl PlanPick {
-    /// The input that queues this pick.
-    pub fn to_mix_pick(&self) -> MixPick {
-        MixPick {
-            position: self.position.clone(),
-            peer: self.peer.clone(),
-            remote_path: self.remote_path.clone(),
-        }
-    }
-}
-
 /// The release page's plan: the best file for each wanted, missing track, above the floor.
 ///
 /// Per track, not per folder. `DownloadBest` prefers one source that covers everything; the page lets a partial
@@ -57,11 +45,6 @@ pub struct GapPlan {
     pub picks: Vec<PlanPick>,
     pub left_out: Vec<LeftOut>,
     pub total_bytes: u64,
-}
-
-pub fn plan_gaps(release: &Release, rules: RankRules, peers: &PeerFilters) -> GapPlan {
-    let ranked = rank_sources(release, rules, peers);
-    plan_ranked(release, &ranked, rules, peers)
 }
 
 /// The release page's plan: what its Download will queue, over the sources the page already ranked.
