@@ -8,6 +8,7 @@ mod cancel;
 mod collection;
 mod danger;
 mod deadlines;
+mod faults;
 mod filing;
 mod gap_policy;
 mod hunt;

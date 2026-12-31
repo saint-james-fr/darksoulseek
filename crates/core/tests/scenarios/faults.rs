@@ -1,0 +1,255 @@
+//! Faults on this side of the network: a disk that is away or full, an engine that refuses the app. They wait or are
+//! reported, and never cost a peer its place.
+
+use std::time::Duration;
+
+use domain::{FailureReason, Lane, ReleaseId, TransferState};
+use dss_core::auto_hunt::HealthyAuto;
+use dss_core::library::GB_BYTES;
+use dss_core::settings::Preferences;
+use dss_core::slskd::SlskdError;
+use dss_core::testing::{load_release, with_connection};
+use dss_testkit::{FakePeer, World, release_tracks};
+
+const FOLDER: &str = "Music\\Broadcast\\Tender Buttons";
+const TRACKS: [&str; 2] = ["Paper Girl", "Microscopic"];
+
+fn hunted(peers: &[&str]) -> (World, ReleaseId) {
+    let mut w = World::new();
+    for peer in peers {
+        w.slskd()
+            .add_peer(FakePeer::new(peer).sharing_album(FOLDER, &TRACKS, "flac"));
+    }
+    let id = w.sync(&release_tracks(
+        1001,
+        "Broadcast - Tender Buttons",
+        &[("1", TRACKS[0]), ("2", TRACKS[1])],
+    ));
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    (w, id)
+}
+
+fn release(w: &World, id: ReleaseId) -> domain::Release {
+    w.block_on(with_connection(w.app(), move |conn| {
+        load_release(conn, id).unwrap().unwrap()
+    }))
+}
+
+fn downloads(w: &World) -> usize {
+    w.slskd()
+        .requests()
+        .iter()
+        .filter(|request| request.starts_with("download "))
+        .count()
+}
+
+/// Every due retry for five minutes, more than any job's attempts last.
+fn wait_five_minutes(w: &mut World) {
+    for _ in 0..10 {
+        w.advance(Duration::from_secs(31));
+        w.run_until_idle();
+    }
+}
+
+#[test]
+fn a_finished_download_waits_for_a_library_that_is_away() {
+    let (mut w, id) = hunted(&["alice"]);
+    w.slskd().hold_completed_copy_at(1);
+    w.user().download_best(id).unwrap();
+    w.run_until_idle();
+    w.slskd().finish_copies();
+    w.set_volumes_readable(false);
+    wait_five_minutes(&mut w);
+    assert_eq!(w.job_count("failed"), 0, "waiting is not a failure");
+
+    w.set_volumes_readable(true);
+    wait_five_minutes(&mut w);
+
+    assert_eq!(w.view(id).summary.rollup.filed, 2);
+    assert_eq!(downloads(&w), 2, "nothing is downloaded twice");
+}
+
+#[test]
+fn a_finished_download_waits_for_free_space() {
+    let (mut w, id) = hunted(&["alice"]);
+    w.slskd().hold_completed_copy_at(1);
+    w.user().download_best(id).unwrap();
+    w.run_until_idle();
+    w.slskd().finish_copies();
+    w.set_disk_free_bytes(GB_BYTES);
+    wait_five_minutes(&mut w);
+    wait_five_minutes(&mut w);
+    assert_eq!(w.job_count("failed"), 0, "waiting is not a failure");
+
+    w.set_disk_free_bytes(1000 * GB_BYTES);
+    w.advance(Duration::from_mins(1));
+    w.run_until_idle();
+
+    assert_eq!(w.view(id).summary.rollup.filed, 2);
+}
+
+#[test]
+fn a_download_that_cannot_be_filed_asks_the_user_and_is_not_downloaded_again() {
+    let (mut w, id) = hunted(&["alice"]);
+    // The copy never finishes, so every filing attempt fails.
+    w.slskd().hold_completed_copy_at(1);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+    for _ in 0..10 {
+        w.advance(Duration::from_secs(31));
+        w.run_jobs_only();
+    }
+
+    assert_eq!(
+        release(&w, id).transfers[0].state,
+        TransferState::Failed(FailureReason::LibraryWrite)
+    );
+    assert!(
+        w.needs_you()
+            .iter()
+            .flat_map(|entry| &entry.lanes)
+            .any(|entry| entry.lane == Lane::CantFile),
+        "Needs you says so"
+    );
+
+    w.user()
+        .save_preferences(Preferences {
+            auto_transfer: true,
+            ..Preferences::default()
+        })
+        .unwrap();
+    w.auto_pass(&HealthyAuto);
+    w.run_until_idle();
+    let asked = w.slskd().requests();
+    assert_eq!(
+        asked
+            .iter()
+            .filter(|request| request.starts_with("download ") && request.contains(TRACKS[0]))
+            .count(),
+        1,
+        "automation leaves the track to the user"
+    );
+}
+
+#[test]
+fn an_offline_library_never_rejects_a_peer_that_was_not_asked() {
+    let (mut w, id) = hunted(&["alice", "bob"]);
+    w.set_volumes_readable(false);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    let first = release(&w, id).transfers[0].peer.clone();
+
+    wait_five_minutes(&mut w);
+
+    let waiting = release(&w, id);
+    assert_eq!(downloads(&w), 0);
+    assert_eq!(waiting.transfers[0].peer, first);
+    assert!(
+        waiting
+            .sources
+            .iter()
+            .all(|source| source.rejected_at.is_none())
+    );
+    assert_eq!(w.peer_burns(&first.0), 0);
+
+    w.set_volumes_readable(true);
+    wait_five_minutes(&mut w);
+    assert_eq!(w.view(id).summary.rollup.filed, 1);
+}
+
+#[test]
+fn an_engine_that_refuses_the_app_blames_no_peer() {
+    for error in [
+        SlskdError::Unauthorized,
+        SlskdError::Malformed("not JSON".into()),
+    ] {
+        let (mut w, id) = hunted(&["alice", "bob"]);
+        w.user().download_tracks(id, &["1"]).unwrap();
+        w.slskd().fail_next(error.clone());
+        w.run_until_idle();
+        w.advance(Duration::from_mins(5));
+        w.run_until_idle();
+
+        let after = release(&w, id);
+        assert_eq!(
+            after.transfers[0].state,
+            TransferState::Failed(FailureReason::EngineUnreachable),
+            "{error}"
+        );
+        assert!(
+            after
+                .sources
+                .iter()
+                .all(|source| source.rejected_at.is_none()),
+            "{error}"
+        );
+        assert!(
+            after.tracks[0].retry.is_some(),
+            "{error}: automation waits before it asks again"
+        );
+        assert_eq!(w.job_count("failed"), 1, "{error}: the reason is kept");
+    }
+}
+
+#[test]
+fn a_peer_slskd_cannot_reach_loses_the_track_but_not_its_place() {
+    let (mut w, id) = hunted(&["alice", "bob"]);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    let first = release(&w, id).transfers[0].peer.clone();
+    // slskd is up, and gives no answer about this peer on any attempt.
+    for _ in 0..5 {
+        w.slskd()
+            .fail_next(SlskdError::Unreachable("timed out".into()));
+        w.run_until_idle();
+        w.advance(Duration::from_secs(31));
+    }
+    w.run_until_idle();
+
+    let after = release(&w, id);
+    assert_eq!(w.view(id).summary.rollup.filed, 1);
+    let asked = w.slskd().requests();
+    let last = asked
+        .iter()
+        .rfind(|request| request.starts_with("download "))
+        .unwrap();
+    assert!(
+        !last.starts_with(&format!("download {} ", first.0)),
+        "the other peer had it: {last}"
+    );
+    assert!(
+        after
+            .sources
+            .iter()
+            .all(|source| source.rejected_at.is_none()),
+        "{first:?} may only be offline"
+    );
+}
+
+#[test]
+fn a_file_slskd_refuses_to_queue_moves_on_at_once() {
+    let (mut w, id) = hunted(&["alice", "bob"]);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    let first = release(&w, id).transfers[0].peer.clone();
+    w.slskd().fail_next(SlskdError::Refused("no".into()));
+    w.run_until_idle();
+
+    assert_eq!(w.view(id).summary.rollup.filed, 1);
+    assert_eq!(w.peer_burns(&first.0), 0, "its queue was never reached");
+}
+
+#[test]
+fn a_request_that_never_reached_the_queue_is_no_queue_timeout() {
+    let (mut w, id) = hunted(&["alice", "bob"]);
+    w.slskd().set_deferred_transfers(true);
+    w.slskd().hold_transfers_as_requested();
+    w.user().download_tracks(id, &["1"]).unwrap();
+    let first = release(&w, id).transfers[0].peer.clone();
+    w.run_jobs_only();
+    for _ in 0..5 {
+        w.poll_transfers();
+        w.advance(Duration::from_secs(31));
+    }
+
+    assert_ne!(release(&w, id).transfers[0].peer, first, "it moved on");
+    assert_eq!(w.peer_burns(&first.0), 0);
+}

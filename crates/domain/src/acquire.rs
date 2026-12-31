@@ -15,7 +15,9 @@ use signal::{marks_source_rejected, peer_signals_for_failure};
 use crate::Rejected;
 use crate::decision::{Context, Decision, DownloadBlocked, History, JobPayload, MatchProblem};
 use crate::input::MixPick;
-use crate::release::{Download, Release, Track, TrackOutcome, Transfer, TransferState};
+use crate::release::{
+    Download, FailureReason, Release, Track, TrackOutcome, Transfer, TransferState,
+};
 use crate::search::{rank_sources, verified_match};
 use crate::source::{FoundBy, SourceFile};
 use crate::values::{FileId, PeerName, Position, Timestamp, TransferId};
@@ -209,6 +211,15 @@ fn waits_for_retry(track: &Track, now: Timestamp) -> bool {
         .is_some_and(|retry| retry.next_try_at.is_some_and(|at| at > now))
 }
 
+/// The file arrived and could not be written to the library. Downloading it again would meet the same disk, so
+/// automation leaves it to the user (Needs you says so).
+fn waits_for_library(release: &Release, track: &Track) -> bool {
+    release.transfers.iter().any(|transfer| {
+        transfer.track == track.position
+            && transfer.state == TransferState::Failed(FailureReason::LibraryWrite)
+    })
+}
+
 /// The source for each wanted, missing track: one source when it covers them all, otherwise the best per track.
 ///
 /// A track with no source at or above the floor is left out, so a partial album still starts downloading. If nothing
@@ -247,7 +258,9 @@ fn best_picks(
                 .next()
                 .is_none()
         })
-        .filter(|track| !automatic || !waits_for_retry(track, ctx.now))
+        .filter(|track| {
+            !automatic || !(waits_for_retry(track, ctx.now) || waits_for_library(release, track))
+        })
         .map(|track| &track.position)
         .collect();
     if selected.is_empty() {
@@ -634,6 +647,20 @@ pub(crate) fn transfer_observed(
     }
 
     next.transfers[index].state = state.clone();
+    // No other peer would do better, but automation must not ask again on every pass either.
+    if matches!(
+        state,
+        TransferState::Failed(FailureReason::EngineUnreachable)
+    ) && let Some(track) = next
+        .tracks
+        .iter_mut()
+        .find(|track| track.position == position)
+    {
+        track.retry = Some(crate::retry::TrackRetry::after_failure(
+            track.retry,
+            ctx.now,
+        ));
+    }
     if matches!(state, TransferState::Completed) {
         let recorded = next.transfers[index].remote_path.clone();
         let remote_path = if recorded.is_empty() {

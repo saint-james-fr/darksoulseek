@@ -26,6 +26,6 @@ pub(crate) fn guard_disk(
             reason = "disk guard retries every sixty seconds"
         )]
         let retry = Duration::from_secs(60);
-        JobError::retry(retry, DiskSpaceShort)
+        JobError::retry_refunding(retry, DiskSpaceShort)
     })
 }

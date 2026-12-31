@@ -119,9 +119,10 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
             continue;
         }
         let seen = memory(app).seen_at(key, now);
-        // A request that never becomes a queue place is stuck; fail over rather than wait on it.
+        // A request that never becomes a queue place is stuck; fail over rather than wait on it. The peer's queue was
+        // never reached, so this is not the timeout that lowers its rank.
         if matches!(row.state, TransferState::Requested) && now >= seen.plus(REQUEST_GIVE_UP) {
-            if give_up(app, slskd, row, FailureReason::QueueTimeout, origin).await {
+            if give_up(app, slskd, row, FailureReason::TransferLost, origin).await {
                 updates += 1;
                 memory(app).forget(key);
             }
