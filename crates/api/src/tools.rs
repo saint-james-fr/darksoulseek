@@ -225,25 +225,6 @@ pub async fn adopt_orphan_folder<D: Discogs, S, C>(
     })
 }
 
-/// Renames a filed track's file to its title and repoints the store.
-pub async fn rename_track<D, S, C>(
-    app: &Api<D, S, C>,
-    release: u32,
-    position: String,
-) -> Result<String, CommandError> {
-    let log = rename_log_path(&app.paths);
-    let renamed = app
-        .rename_filed_track(ReleaseId(i64::from(release)), Position(position), &log)
-        .await
-        .map_err(|error| local_error(&error))?;
-    match renamed.log_error {
-        None => Ok(renamed.path.to_string_lossy().into_owned()),
-        Some(error) => Err(CommandError::Internal {
-            message: format!("the file is now {}, but {error}", renamed.path.display()),
-        }),
-    }
-}
-
 /// One row a batch asked to change.
 #[derive(Debug, Clone, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -479,19 +460,6 @@ pub async fn refresh_tracklist<D: Discogs, S, C>(
     app.replace_tracklist(release, fetched)
         .await
         .map_err(|error| tracklist_error(&error))
-}
-
-/// Files a file the folder already holds into the missing track its name points at.
-pub async fn file_local_file<D, S, C>(
-    app: &Api<D, S, C>,
-    release: u32,
-    position: String,
-    path: String,
-) -> Result<(), CommandError> {
-    let release_id = ReleaseId(i64::from(release));
-    app.file_local_file(release_id, Position(position), PathBuf::from(path))
-        .await
-        .map_err(|error| local_error(&error))
 }
 
 fn orphan_adopt_error(error: OrphanAdoptError) -> CommandError {

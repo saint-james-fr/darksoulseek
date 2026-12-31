@@ -81,17 +81,6 @@ pub(super) async fn apply_library_maintenance(
     .await
 }
 
-/// Renames a filed track's file to its title and repoints the store.
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-pub(super) async fn rename_track(
-    api: State<'_, Api>,
-    release: u32,
-    position: String,
-) -> Result<String, CommandError> {
-    dss_api::tools::rename_track(&api, release, position).await
-}
-
 /// Renames the files behind `rows`, one at a time, and reports every result.
 ///
 /// It goes through `rename_filed_track`, the one rename path: a free name is chosen first (`unique_file_name`) and the
@@ -236,18 +225,6 @@ pub(super) async fn refresh_tracklist(
     release: u32,
 ) -> Result<(), CommandError> {
     dss_api::tools::refresh_tracklist(&api, release).await
-}
-
-/// Files a file the folder already holds into the missing track its name points at.
-#[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
-pub(super) async fn file_local_file(
-    api: State<'_, Api>,
-    release: u32,
-    position: String,
-    path: String,
-) -> Result<(), CommandError> {
-    dss_api::tools::file_local_file(&api, release, position, path).await
 }
 
 /// Stops the running cleanup pass at its next file or folder. It writes nothing and its command reports

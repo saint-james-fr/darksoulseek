@@ -35,7 +35,7 @@ pub enum LocalFileError {
     NoFile(String),
     #[error("the release has no track at position {0}")]
     UnknownTrack(Position),
-    #[error("track {0} is already filed")]
+    #[error("track {0} is already filed on another file")]
     AlreadyFiled(Position),
     #[error("track {0} is already filed on this file")]
     FileInUse(Position),
@@ -67,7 +67,7 @@ pub enum LocalFileError {
 
 impl App {
     /// Files `path` as `position` on `release`: the file is tagged with the release's catalog, then the release
-    /// state marks the track filed and points at it.
+    /// state marks the track filed and points at it. Nothing is left to do when the track is filed on that file.
     pub async fn file_local_file(
         &self,
         release: ReleaseId,
@@ -93,8 +93,12 @@ impl App {
         let track = row
             .track(&position)
             .ok_or_else(|| LocalFileError::UnknownTrack(position.clone()))?;
-        if track.outcome.is_filed() {
-            return Err(LocalFileError::AlreadyFiled(position));
+        if let TrackOutcome::Filed { path: filed, .. } = &track.outcome {
+            return if same_file(Path::new(filed), &path) {
+                Ok(())
+            } else {
+                Err(LocalFileError::AlreadyFiled(position))
+            };
         }
         // One file is one track: filing it twice would write the second title into the first track's file.
         if let Some((_, other, _)) = filed
@@ -142,7 +146,8 @@ impl App {
 }
 
 impl App {
-    /// Clears a filed track whose path is missing or unusable so the track is missing again.
+    /// Clears a filed track whose path is missing or unusable so the track is missing again. A track that is gone or
+    /// not filed any more points at nothing, which is what was asked for.
     ///
     /// The finding comes from an earlier scan, so the file is looked at once more: a drive that was away then may be
     /// back now, and one that is away now makes every file look missing.
@@ -159,25 +164,24 @@ impl App {
                 Ok::<_, StoreError>((row, folders))
             })
             .await?;
-        let filed =
-            row.as_ref()
-                .and_then(|row| row.track(&position))
-                .and_then(|track| match &track.outcome {
-                    TrackOutcome::Filed { path, .. } => Some(PathBuf::from(path)),
-                    TrackOutcome::Missing => None,
-                });
-        if let Some(path) = filed {
-            if read_audio(&path).is_some() {
-                return Err(LocalFileError::NotAllowed(format!(
-                    "the file is there and can be read; scan again: {}",
-                    path.display()
-                )));
-            }
-            if let Some(folders) = folders
-                && !library_is_there(&folders.library)
-            {
-                return Err(LocalFileError::LibraryUnavailable(folders.library));
-            }
+        let Some(TrackOutcome::Filed { path, .. }) = row
+            .as_ref()
+            .and_then(|row| row.track(&position))
+            .map(|track| &track.outcome)
+        else {
+            return Ok(());
+        };
+        let path = PathBuf::from(path);
+        if read_audio(&path).is_some() {
+            return Err(LocalFileError::NotAllowed(format!(
+                "the file is there and can be read; scan again: {}",
+                path.display()
+            )));
+        }
+        if let Some(folders) = folders
+            && !library_is_there(&folders.library)
+        {
+            return Err(LocalFileError::LibraryUnavailable(folders.library));
         }
         self.handle(release, Input::ClearStaleFile { position }, Origin::User)
             .await

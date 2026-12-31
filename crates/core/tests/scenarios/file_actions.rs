@@ -437,6 +437,8 @@ fn a_stale_filing_is_cleared_only_when_the_file_is_gone_or_unreadable() {
     assert_eq!(shelf.filed_at("A1"), None);
     assert_eq!(shelf.filed_at("A2"), None);
     assert!(second.exists(), "clearing never deletes");
+    clear(&shelf, "A1").expect("a reference that is gone already is cleared");
+    clear(&shelf, "Z9").expect("and so is the one of a track that left the release");
 }
 
 // --- filing a file that is already there, tags ---
@@ -457,7 +459,14 @@ fn a_file_on_disk_is_filed_once() {
     let before = fs::read(&path).expect("read");
 
     assert!(matches!(file("B1"), Err(LocalFileError::FileInUse(position)) if position == at("A1")));
-    assert!(matches!(file("A1"), Err(LocalFileError::AlreadyFiled(_))));
+    file("A1").expect("the track already has this file");
+    let other = shelf.on_disk("A1 Intro Blue (1).flac", 5);
+    let taken = shelf.world.block_on(shelf.world.app().file_local_file(
+        shelf.release,
+        at("A1"),
+        other,
+    ));
+    assert!(matches!(taken, Err(LocalFileError::AlreadyFiled(_))));
     assert_eq!(shelf.filed_at("A1"), Some(path.clone()));
     assert_eq!(shelf.filed_at("B1"), None);
     assert_eq!(

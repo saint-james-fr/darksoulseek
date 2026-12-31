@@ -13,7 +13,7 @@ import UiPill from "@/shared/ui/UiPill.vue";
 
 import TrackStateIcon from "./TrackStateIcon.vue";
 import type { DownloadState } from "./manual-store";
-import { checkLabel, coverageOf, durationText, isUnverifiedRefusal } from "./manual-search";
+import { checkLabel, coverageOf, durationText } from "./manual-search";
 
 /**
  * One folder Soulseek offered. The whole row opens the tracklist, like a collection row opens a release; the
@@ -57,8 +57,7 @@ const present = (index: number): boolean =>
 const starting = computed(() => props.download?.status === "starting");
 const started = computed(() => (props.download?.status === "started" ? props.download.release : null));
 const failure = computed(() => (props.download?.status === "failed" ? props.download.error : null));
-/** The refusal is about a file the matcher doubts, so the user may take the folder as it is. */
-const canTakeAnyway = computed(() => failure.value !== null && isUnverifiedRefusal(failure.value));
+const canTakeAnyway = computed(() => props.download?.status === "failed" && props.download.unverified);
 
 /** Anywhere on the row opens it, except a control of its own: Download, Open release, a track's take button, or
  * the open panel. Buttons inside already stop their own click, but the guard keeps the meaning explicit. */

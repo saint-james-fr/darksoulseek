@@ -14,6 +14,7 @@ import DiscogsTitleField from "@/shared/DiscogsTitleField.vue";
 import {
   commands,
   errorMessage,
+  isUnverifiedRefusal,
   events,
   type CatalogDto,
   type MatchDto,
@@ -248,7 +249,11 @@ const download = async (suggestion: SuggestionDto, positions: string[] | null, a
       description: positions === null ? suggestion.name : `One track of ${suggestion.name}`,
     });
   } catch (failure) {
-    downloads[suggestion.rank] = { status: "failed", error: errorMessage(failure) };
+    downloads[suggestion.rank] = {
+      status: "failed",
+      error: errorMessage(failure),
+      unverified: isUnverifiedRefusal(failure),
+    };
     if (state.downloads !== downloads) {
       // Its row is gone, so nothing else would say it.
       notify.failure(`Could not download ${suggestion.name}`, failure, { key: "manual-download" });

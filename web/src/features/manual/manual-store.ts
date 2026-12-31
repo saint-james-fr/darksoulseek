@@ -6,7 +6,10 @@ import { emptyFields, type ManualFields } from "./manual-search";
 
 /** What a click on Download did, per result rank. Several downloads can run at once, so this is keyed, not global. */
 export type DownloadState =
-  { status: "starting" } | { status: "started"; release: number } | { status: "failed"; error: string };
+  | { status: "starting" }
+  | { status: "started"; release: number }
+  /** `unverified`: the refusal is about a file the matcher doubts, so the user may take the folder as it is. */
+  | { status: "failed"; error: string; unverified: boolean };
 
 export type ManualState = {
   fields: ManualFields;

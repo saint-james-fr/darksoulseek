@@ -433,6 +433,13 @@ fn each_command_error_keeps_its_status_and_its_code() {
             "invalid",
         ),
         (
+            CommandError::Unverified {
+                message: message.clone(),
+            },
+            StatusCode::BAD_REQUEST,
+            "unverified",
+        ),
+        (
             CommandError::Unavailable {
                 message: message.clone(),
             },

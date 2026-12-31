@@ -6,7 +6,7 @@ import { answerQuestions } from "@/app/testing-confirm";
 import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
 import type { MaintenanceAppliedDto, MaintenanceApplyOptions } from "@/shared/ipc";
 
-import { health, maintenance, openLane, scanned } from "./maintenance-page-fixtures";
+import { allDone, health, maintenance, openLane, scanned } from "./maintenance-page-fixtures";
 
 /** What the destructive actions of Maintenance send, and that a refused question sends nothing. */
 
@@ -304,7 +304,7 @@ it("starts over with a new scan: the fixed rows and the boxes of the last one ar
       scans += 1;
       return fullPlan(`/data/scan-${String(scans)}.json`);
     },
-    renameTrack: () => "/lib/Album/Paper Girl.flac",
+    renameTracks: allDone,
   });
   await openLane(/Names & tags/);
   await userEvent.click(await screen.findByRole("button", { name: "Rename" }));

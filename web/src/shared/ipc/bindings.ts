@@ -142,8 +142,6 @@ export const commands = {
 	 *  open the folder rather than pasting a wall of text.
 	 */
 	writeDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<string>("write_diagnostics", undefined, options),
-	/**  Files a file the folder already holds into the missing track its name points at. */
-	fileLocalFile: (release: number, position: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("file_local_file", { release, position, path }, options),
 	/**
 	 *  Files the files behind `rows` into the missing tracks their names point at, one at a time.
 	 * 
@@ -171,8 +169,6 @@ export const commands = {
 	checkTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<TracklistCheckDto>("check_tracklist", { release }, options),
 	/**  Makes the linked Discogs tracklist authoritative, carrying filed files to their new positions by title. */
 	refreshTracklist: (release: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("refresh_tracklist", { release }, options),
-	/**  Renames a filed track's file to its title and repoints the store. */
-	renameTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("rename_track", { release, position }, options),
 	/**
 	 *  Renames the files behind `rows`, one at a time, and reports every result.
 	 * 
@@ -478,6 +474,8 @@ export type CheckDto = {
 export type CommandError = 
 /**  The user can fix it: a field, a missing step, a refused token. */
 { code: "invalid"; message: string } | 
+/**  The matcher doubts the title or the length of a file. The user may still ask for it as it is. */
+{ code: "unverified"; message: string } | 
 /**  Something outside the app (Discogs) didn't answer; trying again later may work. */
 { code: "unavailable"; message: string } | { code: "internal"; message: string };
 
@@ -1371,7 +1369,6 @@ export type MockCommandHandlers = {
     saveReportCopy: (args: { id: string; format: string; destination: string }) => string | Promise<string>,
     readLibraryReport: (args: { id: string; format: string }) => string | Promise<string>,
     writeDiagnostics: () => string | Promise<string>,
-    fileLocalFile: (args: { release: number; position: string; path: string }) => null | Promise<null>,
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
     deleteFiledTrack: (args: { release: number; position: string }) => null | Promise<null>,
@@ -1383,7 +1380,6 @@ export type MockCommandHandlers = {
     applyLibraryMaintenance: (args: { jsonPath: string; options: MaintenanceApplyOptions }) => MaintenanceAppliedDto | Promise<MaintenanceAppliedDto>,
     checkTracklist: (args: { release: number }) => TracklistCheckDto | Promise<TracklistCheckDto>,
     refreshTracklist: (args: { release: number }) => null | Promise<null>,
-    renameTrack: (args: { release: number; position: string }) => string | Promise<string>,
     renameTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     clearStaleFiled: (args: { release: number; position: string }) => null | Promise<null>,
     adoptOrphanFolder: (args: { folder: string; discogsRelease: number; scope: ScopeDto }) => AdoptOrphanFolderDto | Promise<AdoptOrphanFolderDto>,
@@ -1490,7 +1486,6 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "save_report_copy": return mockCommandHandler(mockHandlers.saveReportCopy, "save_report_copy", args);
             case "read_library_report": return mockCommandHandler(mockHandlers.readLibraryReport, "read_library_report", args);
             case "write_diagnostics": return mockCommandHandler(mockHandlers.writeDiagnostics, "write_diagnostics", args);
-            case "file_local_file": return mockCommandHandler(mockHandlers.fileLocalFile, "file_local_file", args);
             case "file_tracks": return mockCommandHandler(mockHandlers.fileTracks, "file_tracks", args);
             case "delete_untracked": return mockCommandHandler(mockHandlers.deleteUntracked, "delete_untracked", args);
             case "delete_filed_track": return mockCommandHandler(mockHandlers.deleteFiledTrack, "delete_filed_track", args);
@@ -1502,7 +1497,6 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "apply_library_maintenance": return mockCommandHandler(mockHandlers.applyLibraryMaintenance, "apply_library_maintenance", args);
             case "check_tracklist": return mockCommandHandler(mockHandlers.checkTracklist, "check_tracklist", args);
             case "refresh_tracklist": return mockCommandHandler(mockHandlers.refreshTracklist, "refresh_tracklist", args);
-            case "rename_track": return mockCommandHandler(mockHandlers.renameTrack, "rename_track", args);
             case "rename_tracks": return mockCommandHandler(mockHandlers.renameTracks, "rename_tracks", args);
             case "clear_stale_filed": return mockCommandHandler(mockHandlers.clearStaleFiled, "clear_stale_filed", args);
             case "adopt_orphan_folder": return mockCommandHandler(mockHandlers.adoptOrphanFolder, "adopt_orphan_folder", args);

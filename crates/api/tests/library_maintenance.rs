@@ -19,8 +19,7 @@ use dss_api::library_maintenance::{
     load_library_maintenance,
 };
 use dss_api::tools::{
-    AppliedTrackDto, BatchRowDto, MaintenanceAppliedDto, read_library_path_log, rename_track,
-    rename_tracks,
+    AppliedTrackDto, BatchRowDto, MaintenanceAppliedDto, read_library_path_log, rename_tracks,
 };
 use dss_api::{Api, CommandError, Ports};
 use dss_core::engine::PortCheck;
@@ -324,32 +323,31 @@ fn a_file_that_is_gone_is_not_a_file_to_tag() {
 }
 
 #[test]
-fn one_rename_is_logged_like_a_batch_of_them() {
+fn every_rename_is_logged_once() {
     let mut library = Library::new(&[("A1", "Paper Girl"), ("A2", "Microscopic")]);
-    library.filed("A1", "01 wrong.flac");
-    let second = library.filed("A2", "02 also wrong.flac");
+    let files = [
+        ("A1", library.filed("A1", "01 wrong.flac")),
+        ("A2", library.filed("A2", "02 also wrong.flac")),
+    ];
     let release = u32::try_from(library.release.0).expect("a small id");
-    let row = |position: &str, path: &Path| BatchRowDto {
-        release,
-        position: position.into(),
-        path: path.to_string_lossy().into_owned(),
+    let rename = |rows: &[(&str, PathBuf)]| {
+        let rows = rows.iter().map(|(position, path)| BatchRowDto {
+            release,
+            position: (*position).into(),
+            path: path.to_string_lossy().into_owned(),
+        });
+        let batch = library
+            .world
+            .block_on(rename_tracks(&library.api, rows.collect()))
+            .expect("renamed");
+        assert_eq!((batch.failed.len(), batch.log_error), (0, None));
+        batch.done.len()
     };
 
-    let first = library
-        .world
-        .block_on(rename_track(&library.api, release, "A1".into()))
-        .expect("renamed");
-    // A batch may hold a row that already has its name: nothing moved, so nothing is logged.
-    let batch = library
-        .world
-        .block_on(rename_tracks(
-            &library.api,
-            vec![row("A1", Path::new(&first)), row("A2", &second)],
-        ))
-        .expect("renamed");
+    assert_eq!(rename(&files[..1]), 1);
+    // The first row has its name by now: nothing moves, so nothing is logged for it.
+    assert_eq!(rename(&files), 2);
 
-    assert_eq!((batch.done.len(), batch.failed.len()), (2, 0));
-    assert_eq!(batch.log_error, None);
     let log = library
         .world
         .block_on(read_library_path_log(&library.api, "renames".into()))
