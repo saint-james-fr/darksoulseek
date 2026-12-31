@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import MaintenanceDiscogsPick from "./MaintenanceDiscogsPick.vue";
+import DiscogsTitleField from "@/shared/DiscogsTitleField.vue";
 import { inShell } from "@/shared/ipc";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
@@ -749,7 +749,8 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
   >
     <template v-if="page.orphanInspector.value">
       <p class="folder-path">{{ page.displayPath(page.orphanInspector.value.folder) }}</p>
-      <MaintenanceDiscogsPick
+      <DiscogsTitleField
+        browse
         :model-value="page.orphanInspector.value.title"
         :artist="page.orphanInspector.value.artist"
         :selected="page.orphanInspector.value.selected"

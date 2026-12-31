@@ -9,6 +9,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import { discogsMatchLine } from "@/shared/discogs-match-line";
+import DiscogsTitleField from "@/shared/DiscogsTitleField.vue";
 import {
   commands,
   errorMessage,
@@ -29,9 +31,8 @@ import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
-import DiscogsLinkField from "./DiscogsLinkField.vue";
 import ManualResultRow from "./ManualResultRow.vue";
-import { canSearch, catalogLine, deepLinkFromQuery, matchLine, wordsOf } from "./manual-search";
+import { canSearch, catalogLine, deepLinkFromQuery, wordsOf } from "./manual-search";
 import { manualState } from "./manual-store";
 
 const state = manualState;
@@ -94,7 +95,7 @@ const linked = computed<{
     artist: match.artist,
     title: match.title,
     thumbUrl: match.thumbUrl,
-    line: matchLine(match),
+    line: discogsMatchLine(match),
     tracks: null,
   };
 });
@@ -365,7 +366,7 @@ onBeforeUnmount(() => {
           }
         "
       />
-      <DiscogsLinkField
+      <DiscogsTitleField
         v-model="fields.title"
         class="title"
         :artist="fields.artist"

@@ -9,7 +9,6 @@ import {
   durationText,
   isUnverifiedRefusal,
   emptyFields,
-  matchLine,
   wordsOf,
 } from "./manual-search";
 import type { CatalogDto, SuggestionDto } from "@/shared/ipc";
@@ -67,21 +66,6 @@ it("needs one of the three fields to say something", () => {
 it("writes the catalog identity without empty parts", () => {
   expect(catalogLine(catalog())).toBe("2005 · Warp · WARP 123");
   expect(catalogLine(catalog({ year: null, label: null, catalogNumber: null }))).toBe("");
-});
-
-it("writes a search hit with its format too", () => {
-  expect(
-    matchLine({
-      discogs: 2001,
-      artist: "Broadcast",
-      title: "Tender Buttons",
-      year: 2005,
-      label: "Warp",
-      format: "2×LP",
-      catalogNumber: "WARP 123",
-      thumbUrl: null,
-    }),
-  ).toBe("2005 · Warp · WARP 123 · 2×LP");
 });
 
 it("counts the catalog's tracks a folder holds", () => {
