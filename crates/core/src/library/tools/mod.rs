@@ -459,16 +459,6 @@ pub fn rewrite_paths(conn: &mut Connection, from: &Path, to: &Path) -> Result<u3
     Ok(updated)
 }
 
-/// How many filed paths sit under `from`: what repointing it would rewrite. Read-only, so the page can say the
-/// number before the button is live.
-pub fn repoint_count(conn: &Connection, from: &Path) -> Result<u32, StoreError> {
-    if from.as_os_str().is_empty() {
-        return Ok(0);
-    }
-    let count = paths_under(conn, FILED_PATHS, from, from)?.len();
-    Ok(u32::try_from(count).unwrap_or(u32::MAX))
-}
-
 const FILED_PATHS: &str = "SELECT rowid, filed_path FROM tracks WHERE filed_path IS NOT NULL";
 const ALBUM_FOLDERS: &str =
     "SELECT rowid, library_path FROM releases WHERE library_path IS NOT NULL";
@@ -547,12 +537,6 @@ impl crate::App {
             .call(move |conn| retag::record_tagged(conn, &tagged, now))
             .await
             .map_err(StoreError::from)?
-    }
-
-    /// How many filed paths a repoint would rewrite: the preview the Folders page shows before the button is live.
-    pub async fn repoint_count(&self, from: &Path) -> Result<u32, StoreError> {
-        let from = from.to_path_buf();
-        self.read(move |conn| repoint_count(conn, &from)).await
     }
 
     /// Rewrites every filed path from one library root to another (14.3). The user moved the folder; this makes the

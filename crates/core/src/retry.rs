@@ -1,11 +1,11 @@
-//! Retrying a failed download (stories 10.1, 10.5). A retry is the user's own click, so it starts the automatic
+//! Retrying a failed download (story 10.1). A retry is the user's own click, so it starts the automatic
 //! ladder over instead of waiting for the next rung.
 
 use domain::{Input, Taking};
 
 use crate::App;
 use crate::jobs::Origin;
-use crate::release::list::{retryable, retrying};
+use crate::release::list::retrying;
 use crate::release::{HandleError, ListQuery};
 use crate::store::StoreError;
 
@@ -28,20 +28,5 @@ impl App {
     pub async fn retry_release(&self, release: domain::ReleaseId) -> Result<(), HandleError> {
         self.handle(release, Input::DownloadBest(Taking::Verified), Origin::User)
             .await
-    }
-
-    /// "Retry these" over the library filter: every release with a track waiting for another try. Returns how many
-    /// retries started. Each is its own `handle`, so a release that recovered meanwhile decides on its new state.
-    pub async fn retry_matching(&self, query: ListQuery) -> Result<u32, HandleError> {
-        let ids = self.read(move |conn| retryable(conn, &query)).await?;
-        let mut started = 0;
-        for id in ids {
-            match self.retry_release(id).await {
-                Ok(()) => started += 1,
-                Err(HandleError::Rejected(_) | HandleError::UnknownRelease(_)) => {}
-                Err(error @ HandleError::Store(_)) => return Err(error),
-            }
-        }
-        Ok(started)
     }
 }

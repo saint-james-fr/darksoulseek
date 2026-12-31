@@ -8,7 +8,6 @@ mod transfer_state;
 
 use std::fmt;
 use std::fmt::Write as _;
-use std::sync::Arc;
 use std::time::Duration;
 
 use domain::search::PeerAnswer;
@@ -67,53 +66,6 @@ pub trait Slskd: Send + Sync + 'static {
         &self,
         download: &Download,
     ) -> impl Future<Output = Result<(), SlskdError>> + Send;
-}
-
-impl<S: Slskd> Slskd for Arc<S> {
-    async fn server(&self) -> Result<ServerStatus, SlskdError> {
-        S::server(self).await
-    }
-
-    async fn start_search(&self, request: &SearchRequest) -> Result<(), SlskdError> {
-        S::start_search(self, request).await
-    }
-
-    async fn search(&self, id: &SearchId) -> Result<SearchProgress, SlskdError> {
-        S::search(self, id).await
-    }
-
-    async fn stop_search(&self, id: &SearchId) -> Result<(), SlskdError> {
-        S::stop_search(self, id).await
-    }
-
-    async fn responses(&self, id: &SearchId) -> Result<Vec<PeerAnswer>, SlskdError> {
-        S::responses(self, id).await
-    }
-
-    async fn delete_search(&self, id: &SearchId) -> Result<(), SlskdError> {
-        S::delete_search(self, id).await
-    }
-
-    async fn request_download(
-        &self,
-        transfer: &TransferId,
-        peer: &PeerName,
-        remote_path: &str,
-        size: u64,
-    ) -> Result<TransferState, SlskdError> {
-        S::request_download(self, transfer, peer, remote_path, size).await
-    }
-
-    async fn poll_transfer(
-        &self,
-        download: &Download,
-    ) -> Result<Option<TransferState>, SlskdError> {
-        S::poll_transfer(self, download).await
-    }
-
-    async fn cancel_transfer(&self, download: &Download) -> Result<(), SlskdError> {
-        S::cancel_transfer(self, download).await
-    }
 }
 
 /// A version 4 GUID, which is what slskd's routes validate: searches and download batches both refuse anything

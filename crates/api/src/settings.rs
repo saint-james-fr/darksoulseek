@@ -1,6 +1,7 @@
 //! Settings and onboarding commands. Secrets come in (the Discogs token) but never go back out: the view says
 //! whether each one is set.
 
+use dss_core::App;
 use std::path::{Path, PathBuf};
 
 use domain::QualityTier;
@@ -78,8 +79,8 @@ pub enum QualityTierDto {
     Other,
 }
 
-pub async fn get_settings<D, S, C>(api: &Api<D, S, C>) -> Result<SettingsDto, CommandError> {
-    Ok(settings_dto(api.app.settings().await?))
+pub async fn get_settings(app: &App) -> Result<SettingsDto, CommandError> {
+    Ok(settings_dto(app.settings().await?))
 }
 
 /// Creates the folder if needed and proves the app can write in it, so a read-only one fails here rather than at the
@@ -101,10 +102,7 @@ async fn prepare_folder(path: &Path) -> Result<(), CommandError> {
 }
 
 /// Creates the folders that don't exist yet, then stores them.
-pub async fn save_folders<D, S, C>(
-    api: &Api<D, S, C>,
-    folders: FoldersDto,
-) -> Result<SettingsDto, CommandError> {
+pub async fn save_folders(app: &App, folders: FoldersDto) -> Result<SettingsDto, CommandError> {
     let folders = Folders {
         downloads: PathBuf::from(folders.downloads),
         incomplete: PathBuf::from(folders.incomplete),
@@ -126,7 +124,7 @@ pub async fn save_folders<D, S, C>(
                 message: format!("could not create {}: {error}", shared.display()),
             })?;
     }
-    Ok(settings_dto(api.app.save_folders(folders).await?))
+    Ok(settings_dto(app.save_folders(folders).await?))
 }
 
 pub async fn connect_discogs<D: Discogs, S, C>(
@@ -138,20 +136,17 @@ pub async fn connect_discogs<D: Discogs, S, C>(
     ))
 }
 
-pub async fn disconnect_discogs<D, S, C>(api: &Api<D, S, C>) -> Result<SettingsDto, CommandError> {
-    Ok(settings_dto(api.app.disconnect_discogs().await?))
+pub async fn disconnect_discogs(app: &App) -> Result<SettingsDto, CommandError> {
+    Ok(settings_dto(app.disconnect_discogs().await?))
 }
 
 /// Queues a Discogs sync; `full` also refetches every tracklist. Releases arrive as notices.
-pub async fn sync_discogs<D, S, C>(
-    api: &Api<D, S, C>,
-    full: bool,
-) -> Result<SettingsDto, CommandError> {
-    Ok(settings_dto(api.app.sync_discogs(full).await?))
+pub async fn sync_discogs(app: &App, full: bool) -> Result<SettingsDto, CommandError> {
+    Ok(settings_dto(app.sync_discogs(full).await?))
 }
 
-pub async fn save_preferences<D, S, C>(
-    api: &Api<D, S, C>,
+pub async fn save_preferences(
+    app: &App,
     preferences: PreferencesDto,
 ) -> Result<SettingsDto, CommandError> {
     let tiers: Option<[QualityTier; 6]> = preferences
@@ -176,21 +171,16 @@ pub async fn save_preferences<D, S, C>(
         auto_transfer: preferences.auto_transfer,
         auto_include_wantlist: preferences.auto_include_wantlist,
     };
-    Ok(settings_dto(api.app.save_preferences(preferences).await?))
+    Ok(settings_dto(app.save_preferences(preferences).await?))
 }
 
 /// Saves the auto stages' library filter (story 7.2).
-pub async fn save_auto_scope<D, S, C>(
-    api: &Api<D, S, C>,
-    scope: AutoScopeDto,
-) -> Result<SettingsDto, CommandError> {
-    Ok(settings_dto(
-        api.app.save_auto_scope(scope.into_scope()).await?,
-    ))
+pub async fn save_auto_scope(app: &App, scope: AutoScopeDto) -> Result<SettingsDto, CommandError> {
+    Ok(settings_dto(app.save_auto_scope(scope.into_scope()).await?))
 }
 
-pub async fn finish_onboarding<D, S, C>(api: &Api<D, S, C>) -> Result<SettingsDto, CommandError> {
-    Ok(settings_dto(api.app.finish_onboarding().await?))
+pub async fn finish_onboarding(app: &App) -> Result<SettingsDto, CommandError> {
+    Ok(settings_dto(app.finish_onboarding().await?))
 }
 
 /// The auto stages' library filter, as the page edits it.

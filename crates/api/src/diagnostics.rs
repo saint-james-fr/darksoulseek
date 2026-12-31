@@ -2,6 +2,7 @@
 //! attach to a report.
 
 use crate::{Api, CommandError};
+use dss_core::App;
 use dss_core::doctor::{Health, Jobs, bundle, health, job_groups};
 use dss_core::stats::Statistics;
 use serde::Serialize;
@@ -72,8 +73,7 @@ pub struct StatisticsView {
 }
 
 /// The counts the Statistics page shows.
-pub async fn get_statistics<D, S, C>(api: &Api<D, S, C>) -> Result<StatisticsView, CommandError> {
-    let app = &api.app;
+pub async fn get_statistics(app: &App) -> Result<StatisticsView, CommandError> {
     let stats: Statistics = app.read(dss_core::stats::statistics).await?;
     Ok(StatisticsView {
         accounting: AccountingDto {
@@ -189,8 +189,7 @@ pub struct DiagnosticsView {
 }
 
 /// Runs the integrity checks.
-pub async fn get_diagnostics<D, S, C>(api: &Api<D, S, C>) -> Result<DiagnosticsView, CommandError> {
-    let app = &api.app;
+pub async fn get_diagnostics(app: &App) -> Result<DiagnosticsView, CommandError> {
     let report: Health = app.read(health).await?;
     Ok(DiagnosticsView {
         ok: report.ok(),
@@ -210,8 +209,7 @@ pub async fn get_diagnostics<D, S, C>(api: &Api<D, S, C>) -> Result<DiagnosticsV
 
 /// The background queue as the Jobs page lists it: totals for the filters, and one row per release/kind/reason
 /// problem rather than one row per job.
-pub async fn get_jobs<D, S, C>(api: &Api<D, S, C>) -> Result<JobsView, CommandError> {
-    let app = &api.app;
+pub async fn get_jobs(app: &App) -> Result<JobsView, CommandError> {
     let jobs: Jobs = app.read(job_groups).await?;
     Ok(JobsView {
         total: jobs.total,
@@ -247,15 +245,13 @@ fn group_dto(group: dss_core::doctor::JobGroup) -> JobGroupDto {
 }
 
 /// Deletes failed jobs. Queued and running work is untouched: this only clears the failed history a monitor shows.
-pub async fn clear_failed_jobs<D, S, C>(api: &Api<D, S, C>) -> Result<u32, CommandError> {
-    let app = &api.app;
+pub async fn clear_failed_jobs(app: &App) -> Result<u32, CommandError> {
     Ok(app.clear_failed_jobs().await?)
 }
 
 /// Rewrites the stored rollups the library list reads. Derived data only: no track, source or file is touched, and
 /// only releases whose rollup disagrees are written.
-pub async fn repair_rollups<D, S, C>(api: &Api<D, S, C>) -> Result<RepairDto, CommandError> {
-    let app = &api.app;
+pub async fn repair_rollups(app: &App) -> Result<RepairDto, CommandError> {
     let repaired = app.repair_rollups().await?;
     Ok(RepairDto {
         releases: repaired.releases,
@@ -347,13 +343,12 @@ pub struct LiveView {
 
 /// What the app is doing right now and what it has been doing. `areas` and `level` filter the feed; an empty `areas`
 /// means every area.
-pub async fn get_live<D, S, C>(
-    api: &Api<D, S, C>,
+pub async fn get_live(
+    app: &App,
     areas: Vec<String>,
     level: Option<String>,
     limit: Option<u32>,
 ) -> Result<LiveView, CommandError> {
-    let app = &api.app;
     let now = app.clock().now();
     let wanted: Vec<dss_core::diagnostics::Area> = areas
         .iter()

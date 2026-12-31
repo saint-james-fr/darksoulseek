@@ -14,11 +14,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use dss_core::clock::SystemClock;
 use dss_core::collection::{DiscogsToken, HttpDiscogs};
 use dss_core::library::read_audio;
-use dss_core::library::track_title::{fold_text, title_names_file};
+use dss_core::library::track_title::fold_text;
 use rusqlite::Connection;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
+use super::names::title_names_file;
 use super::{Release, Report, fetch, say};
 
 /// One track of a release, as the plan shows it to the reviewer: what the store has, which file it is, and the title

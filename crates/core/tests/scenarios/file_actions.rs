@@ -721,13 +721,12 @@ fn a_moved_library_takes_the_album_folder_along() {
     let new = Path::new("/new/library");
 
     let app = shelf.world.app();
-    let count = shelf.world.block_on(app.repoint_count(&old)).expect("read");
     let moved = shelf
         .world
         .block_on(app.repoint_library_root(&old, new))
         .expect("repointed");
 
-    assert_eq!((count, moved), (1, 1));
+    assert_eq!(moved, 1);
     let album = new.join("Broadcast - Tender Buttons");
     assert_eq!(shelf.filed_at("A1"), Some(album.join("Paper Girl.flac")));
     assert_eq!(shelf.filed_at("A2"), Some(elsewhere), "it was not under it");

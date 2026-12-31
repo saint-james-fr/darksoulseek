@@ -1,10 +1,11 @@
 //! The ⌘K palette's data (P7): releases and tracks found by the same words.
 
+use dss_core::App;
 use dss_core::release::Hit;
 use serde::Serialize;
 use specta::Type;
 
-use crate::{Api, CommandError};
+use crate::CommandError;
 
 /// One palette row. The `kind` tag is how the overlay tells a release from a track without a second field.
 #[derive(Debug, Clone, Serialize, Type)]
@@ -26,14 +27,13 @@ pub enum PaletteHitDto {
 }
 
 /// Releases and tracks matching the typed words, best first.
-pub async fn palette_hits<D, S, C>(
-    api: &Api<D, S, C>,
+pub async fn palette_hits(
+    app: &App,
     text: String,
     limit: Option<u32>,
 ) -> Result<Vec<PaletteHitDto>, CommandError> {
     let limit = limit.unwrap_or(12);
-    let hits = api
-        .app
+    let hits = app
         .read(move |conn| dss_core::release::palette(conn, &text, limit))
         .await?;
     Ok(hits

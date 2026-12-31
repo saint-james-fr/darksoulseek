@@ -365,7 +365,7 @@ impl World {
                     .runtime
                     .block_on(transfer_monitor_tick(
                         &self.app,
-                        &self.slskd,
+                        &*self.slskd,
                         Origin::Background,
                     ))
                     .expect("transfer monitor")
@@ -482,7 +482,7 @@ impl World {
             .runtime
             .block_on(transfer_monitor_tick(
                 &self.app,
-                &self.slskd,
+                &*self.slskd,
                 Origin::Background,
             ))
             .expect("transfer monitor");

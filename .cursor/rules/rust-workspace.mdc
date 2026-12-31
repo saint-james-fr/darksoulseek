@@ -29,6 +29,6 @@ alwaysApply: false
 - **api** — orchestrate `App`, return DTOs; no new acquisition rules here.
 - **runtime** — shared supervision and notice forwarding; no route/UI specifics.
 - **daemon** — HTTP surface and ops (backup, status); business logic stays in `api`/`core`.
-- **src-tauri** — only composition root for real I/O; parse args, call `api`/`core`, map `CommandError`; run `just bindings` after specta changes; secrets never cross IPC.
+- **src-tauri** — only composition root for real I/O; its commands come from the list in `api`; run `just bindings` after specta changes; secrets never cross IPC.
 
 `anyhow` only in shell startup; libraries use `thiserror`. See `rust-skills` for async/error idioms clippy does not spell out.

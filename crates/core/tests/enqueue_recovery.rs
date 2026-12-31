@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use domain::{JobPayload, ReleaseBuilder, ReleaseId, Timestamp, TransferId, TransferState};
+use domain::{
+    Download, JobPayload, ReleaseBuilder, ReleaseId, Timestamp, TransferId, TransferState,
+};
 use dss_core::App;
 use dss_core::clock::ManualClock;
 use dss_core::jobs::{ClaimedJob, Origin};
@@ -48,26 +50,38 @@ async fn request_transfer_job_is_idempotent_when_retried() {
     .unwrap();
     let space: SharedVolumeSpace = Arc::new(UnknownVolumeSpace);
 
-    let payload = JobPayload::RequestTransfers {
-        release: ReleaseId(1),
+    let download = Download {
         transfer: TransferId("1:1".into()),
         peer: "peer".into(),
         remote_path: "Music\\peer\\Album\\01 Track.flac".into(),
-        size: 47_000_000,
     };
+    let size = 47_000_000;
     let job = |attempt: u32| ClaimedJob {
         id: dss_core::jobs::JobId(1),
         attempt,
-        payload: payload.clone(),
+        payload: JobPayload::RequestTransfers {
+            release: ReleaseId(1),
+            transfer: download.transfer.clone(),
+            peer: download.peer.clone(),
+            remote_path: download.remote_path.clone(),
+            size,
+        },
         origin: Origin::User,
     };
 
-    run_request_transfer(&app, slskd.as_ref(), space.as_ref(), &job(1), &payload)
+    for job in [job(1), job(2)] {
+        run_request_transfer(
+            &app,
+            slskd.as_ref(),
+            space.as_ref(),
+            &job,
+            ReleaseId(1),
+            download.clone(),
+            size,
+        )
         .await
         .unwrap();
-    run_request_transfer(&app, slskd.as_ref(), space.as_ref(), &job(2), &payload)
-        .await
-        .unwrap();
+    }
 
     let transfers = with_connection(&app, |conn| {
         load_release(conn, ReleaseId(1)).map(|release| release.map(|r| r.transfers.len()))

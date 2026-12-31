@@ -23,3 +23,6 @@ node_modules/
 
 # Per-agent worktrees
 .worktrees/
+
+# A tool outside the app workspace resolves against the app crates, whose versions move with every release.
+/tools/*/Cargo.lock

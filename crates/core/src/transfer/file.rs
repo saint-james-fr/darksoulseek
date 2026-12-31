@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use domain::{FailureReason, FileId, Input, JobPayload, ReleaseId, TransferId, TransferState};
+use domain::{FailureReason, FileId, Input, Position, ReleaseId, TransferId, TransferState};
 use tracing::warn;
 
 use crate::App;
@@ -15,7 +15,7 @@ use crate::settings::read_settings;
 use crate::store::StoreError;
 use crate::volumes::{VolumeOffline, folders_listable};
 
-const VOLUME_RETRY: Duration = Duration::from_secs(30);
+const IO_RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 #[error("release {0} not found")]
@@ -25,25 +25,28 @@ struct UnknownRelease(ReleaseId);
 #[error("folders are not configured")]
 struct NoFolders;
 
-pub async fn run_file_track(
+/// The finished download a `FileTrack` job puts in the library.
+#[derive(Clone, Copy)]
+pub(crate) struct Filing<'a> {
+    pub release: ReleaseId,
+    pub transfer: &'a TransferId,
+    pub position: &'a Position,
+    pub remote_path: &'a str,
+}
+
+pub(crate) async fn run_file_track(
     app: &App,
     volume_space: &dyn VolumeSpace,
     library: &dyn LibraryFs,
     tagger: &dyn TagWriter,
     job: &ClaimedJob,
-    payload: &JobPayload,
+    filing: Filing<'_>,
 ) -> Result<(), JobError> {
-    let filed = file(app, volume_space, library, tagger, job, payload).await;
+    let filed = file(app, volume_space, library, tagger, job, filing).await;
     // Nothing files this download any more: the release has to say so, or it waits for a file nobody is writing.
     if let Err(error) = &filed
         && job.is_ended_by(error)
-        && let JobPayload::FileTrack {
-            release,
-            transfer,
-            remote_path,
-            ..
-        } = payload
-        && let Err(error) = give_up(app, *release, transfer, remote_path, job.origin).await
+        && let Err(error) = give_up(app, filing, job.origin).await
     {
         warn!(%error, "could not record a download that was not filed");
     }
@@ -51,20 +54,15 @@ pub async fn run_file_track(
 }
 
 /// Marks the finished download as one the library could not take, unless the track has moved on to another file.
-async fn give_up(
-    app: &App,
-    release: ReleaseId,
-    transfer: &TransferId,
-    remote_path: &str,
-    origin: Origin,
-) -> Result<(), HandleError> {
+async fn give_up(app: &App, filing: Filing<'_>, origin: Origin) -> Result<(), HandleError> {
+    let release = filing.release;
     let finished = app
         .read(move |conn| load_release(conn, release))
         .await?
         .and_then(|release| {
             release.transfers.into_iter().find(|row| {
-                row.id == *transfer
-                    && row.remote_path == remote_path
+                row.id == *filing.transfer
+                    && row.remote_path == filing.remote_path
                     && row.state == TransferState::Completed
             })
         });
@@ -82,22 +80,12 @@ async fn file(
     library: &dyn LibraryFs,
     tagger: &dyn TagWriter,
     job: &ClaimedJob,
-    payload: &JobPayload,
+    filing: Filing<'_>,
 ) -> Result<(), JobError> {
-    let JobPayload::FileTrack {
-        release,
-        transfer,
-        position,
-        remote_path,
-    } = payload
-    else {
-        return Err(JobError::permanent("wrong payload"));
-    };
-
-    let release_id = *release;
-    let transfer_id = transfer.clone();
-    let remote_path = remote_path.clone();
-    let position = position.clone();
+    let release_id = filing.release;
+    let transfer_id = filing.transfer.clone();
+    let remote_path = filing.remote_path.to_owned();
+    let position = filing.position.clone();
 
     // The user's own actions on this release's files wait their turn, and so does this one.
     let _files = app.file_locks().hold(release_id).await;
@@ -108,22 +96,17 @@ async fn file(
             let claimed = claimed_library_paths(conn, release_id)?;
             Ok::<_, StoreError>((release_row, settings.folders, settings.disk_space, claimed))
         })
-        .await
-        .map_err(store_to_job)?;
+        .await?;
 
     let release_row = release_row.ok_or_else(|| JobError::permanent(UnknownRelease(release_id)))?;
     let folders = folders.ok_or_else(|| JobError::permanent(NoFolders))?;
 
     if !folders_listable(&folders) {
-        return Err(JobError::retry_refunding(VOLUME_RETRY, VolumeOffline));
+        return Err(JobError::retry_refunding(IO_RETRY, VolumeOffline));
     }
-    if app
-        .library_is_away(library, &folders.library)
-        .await
-        .map_err(store_to_job)?
-    {
+    if app.library_is_away(library, &folders.library).await? {
         return Err(JobError::retry_refunding(
-            VOLUME_RETRY,
+            IO_RETRY,
             LocalFileError::LibraryUnavailable(folders.library),
         ));
     }
@@ -175,7 +158,7 @@ async fn file(
             .await?;
             return Ok(());
         }
-        Err(other) => return Err(JobError::retry(STORE_RETRY, other)),
+        Err(other) => return Err(JobError::retry(IO_RETRY, other)),
     };
 
     let album_folder = target
@@ -184,7 +167,7 @@ async fn file(
         .ok_or_else(|| JobError::permanent("file path has no parent"))?;
     let library_path = target.to_string_lossy().into_owned();
 
-    let file: FileId = app.read(next_file_id).await.map_err(store_to_job)?;
+    let file: FileId = app.read(next_file_id).await?;
     app.handle(
         release_id,
         Input::TrackFiled {
@@ -197,10 +180,4 @@ async fn file(
     )
     .await?;
     Ok(())
-}
-
-const STORE_RETRY: Duration = Duration::from_secs(30);
-
-fn store_to_job(error: StoreError) -> JobError {
-    JobError::retry(STORE_RETRY, error)
 }

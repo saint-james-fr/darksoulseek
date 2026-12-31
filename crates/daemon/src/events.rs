@@ -3,71 +3,27 @@
 //! A subscriber that falls behind gets "invalidate everything" rather than a gap it cannot see, exactly as the
 //! desktop bridge does.
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the event payload is the wire shape the webview's notice mapper already reads"
-)]
-
-use dss_core::Notice;
-use serde_json::{Value, json};
-use tokio::sync::broadcast;
-
+use dss_api::notice::{Event, Notice};
 use dss_runtime::Sink;
+use tokio::sync::broadcast;
 
 /// How many notices a lagging browser may fall behind before it is told to refetch instead.
 const BUFFER: usize = 256;
 
-/// One server-sent event: the name the browser listens for, and the payload.
+/// One server-sent event: the name the browser listens for, and the payload as JSON.
 #[derive(Debug, Clone)]
 pub(crate) struct Streamed {
     pub(crate) name: &'static str,
-    pub(crate) data: Value,
+    pub(crate) data: String,
 }
 
 impl Streamed {
-    pub(crate) fn notice(data: Value) -> Self {
+    pub(crate) fn new<E: Event>(event: &E) -> Self {
         Self {
-            name: "notice",
-            data,
+            name: E::NAME,
+            // Every event is a plain DTO, which always serializes; a browser skips an event without data.
+            data: serde_json::to_string(event).unwrap_or_default(),
         }
-    }
-}
-
-/// The invalidate-everything event, used for a lagging subscriber or an unrepresentable notice id.
-#[must_use]
-pub(crate) fn invalidate_all() -> Value {
-    json!({ "kind": "invalidate_all" })
-}
-
-/// One core notice, in the shape `web/src/app/notices.ts` maps.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the event takes the notice apart"
-)]
-fn event(notice: Notice) -> Value {
-    match notice {
-        Notice::ReleaseChanged {
-            release,
-            library_disk,
-        } => match u32::try_from(release.0) {
-            Ok(id) => json!({
-                "kind": "release_changed",
-                "release": id,
-                "library_disk": library_disk,
-            }),
-            Err(_) => invalidate_all(),
-        },
-        Notice::JobsChanged(id) => match u32::try_from(id.0) {
-            Ok(release) => json!({
-                "kind": "release_changed",
-                "release": release,
-                "library_disk": false,
-            }),
-            Err(_) => invalidate_all(),
-        },
-        Notice::EngineChanged => json!({ "kind": "engine_changed" }),
-        Notice::RankingChanged => json!({ "kind": "ranking_changed" }),
-        Notice::SettingsChanged => json!({ "kind": "settings_changed" }),
     }
 }
 
@@ -84,12 +40,12 @@ impl BroadcastSink {
 }
 
 impl Sink for BroadcastSink {
-    fn notice(&self, notice: Notice) {
-        self.sender.send(Streamed::notice(event(notice))).ok();
+    fn notice(&self, notice: dss_core::Notice) {
+        self.sender.send(Streamed::new(&Notice::from(notice))).ok();
     }
 
     fn lost(&self) {
-        self.sender.send(Streamed::notice(invalidate_all())).ok();
+        self.sender.send(Streamed::new(&Notice::InvalidateAll)).ok();
     }
 }
 
@@ -101,24 +57,19 @@ pub(crate) fn channel() -> broadcast::Sender<Streamed> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn a_settings_notice_names_its_kind() {
-        let data = event(Notice::SettingsChanged);
-        assert_eq!(data["kind"], "settings_changed");
-    }
 
     #[test]
     fn the_sink_hands_the_browser_a_named_event() {
         let (sender, mut receiver) = broadcast::channel(4);
         let sink = BroadcastSink::new(sender);
-        sink.notice(Notice::SettingsChanged);
+        sink.notice(dss_core::Notice::SettingsChanged);
         let streamed = receiver.try_recv().expect("one event");
         assert_eq!(streamed.name, "notice");
-        assert_eq!(streamed.data["kind"], "settings_changed");
+        assert_eq!(streamed.data, r#"{"kind":"settings_changed"}"#);
 
         sink.lost();
         let reset = receiver.try_recv().expect("the reset");
         assert_eq!(reset.name, "notice");
-        assert_eq!(reset.data["kind"], "invalidate_all");
+        assert_eq!(reset.data, r#"{"kind":"invalidate_all"}"#);
     }
 }

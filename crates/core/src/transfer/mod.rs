@@ -5,7 +5,7 @@ mod monitor;
 mod request;
 pub mod speed;
 
-pub use file::run_file_track;
+pub(crate) use file::{Filing, run_file_track};
 pub(crate) use monitor::MonitorMemory;
 pub use monitor::{POLL_INTERVAL, tick};
 pub use request::run_request_transfer;

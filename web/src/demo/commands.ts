@@ -23,7 +23,6 @@ import {
   inAutoScope,
   now,
   planOf,
-  ranked,
   rowOf,
   statusOf,
   stop,
@@ -442,16 +441,6 @@ export const demoCommands = (version: string): Handlers => ({
     releaseIds.forEach((id) => on(id, hunt));
     return releaseIds.length;
   },
-  huntMatching: ({ request }) => {
-    const chosen = matching(request).filter((release) => statusOf(release) !== "complete");
-    chosen.forEach(hunt);
-    return chosen.length;
-  },
-  retryMatching: ({ request }) => {
-    const chosen = matching(request).filter((release) => statusOf(release) !== "complete");
-    chosen.forEach(hunt);
-    return chosen.length;
-  },
   stopHunt: ({ releaseId }) => on(releaseId, stop),
   skipRelease: ({ releaseId }) =>
     on(releaseId, (release) => {
@@ -502,17 +491,6 @@ export const demoCommands = (version: string): Handlers => ({
         planOf(release).picks.filter((pick) => positions.includes(pick.position)),
       );
     }),
-  downloadBestUnverified: ({ releaseId }) =>
-    on(releaseId, (release) => {
-      const [best] = ranked(release);
-      download(
-        release,
-        release.tracks.flatMap((track, index) => {
-          const file = best?.tracks[index];
-          return best && file ? [{ position: track.position, peer: best.peer, remotePath: file.path }] : [];
-        }),
-      );
-    }),
   cancelTransfers: ({ releaseId }) => on(releaseId, cancel),
   cancelTransfer: ({ releaseId, position }) =>
     on(releaseId, (release) => {
@@ -531,10 +509,6 @@ export const demoCommands = (version: string): Handlers => ({
   paletteHits: ({ text, limit }) => palette(text, limit ?? 12),
 
   getAuto: autoView,
-  runAutoPass: () => {
-    wake();
-    return { started: 0, paused: autoView().paused };
-  },
   saveAutoScope: ({ scope }) => {
     world.settings.autoScope = scope;
     return settingsChanged();
@@ -566,7 +540,7 @@ export const demoCommands = (version: string): Handlers => ({
     dropDoubles(release);
     return null;
   },
-  cancelCleanup: () => undefined,
+  cancelCleanup: () => null,
   deleteFiledTrack: ({ release, position }) => on(release, (each) => unfile(each, position)),
   deleteReleaseFiles: ({ release }) => {
     const owner = find(release);

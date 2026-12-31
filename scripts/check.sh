@@ -140,7 +140,6 @@ if $rust; then
     if touched '^(src-tauri|crates/api|web/src/shared/ipc)/'; then
       step "ipc bindings fresh" bindings_fresh
     fi
-    step "command routes match" scripts/check-route-parity.sh
   else
     step "rustfmt" cargo fmt --all --check
     step "clippy" cargo clippy --workspace --all-targets --all-features --message-format short --quiet -- -D warnings
@@ -150,7 +149,6 @@ if $rust; then
     step "cargo-deny" cargo deny --log-level error check bans licenses sources
     step "cargo-machete" cargo machete
     step "ipc bindings fresh" bindings_fresh
-    step "command routes match" scripts/check-route-parity.sh
   fi
 fi
 

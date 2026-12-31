@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use domain::{FileId, ReleaseBuilder, ReleaseId, TrackOutcome};
+use dss_api::update::UpdateChannel;
 use dss_core::App;
 use dss_core::clock::SystemClock;
 use dss_core::store::{Readers, Writer, open};
@@ -65,6 +66,10 @@ impl Daemon {
             engine: Arc::new(EngineSlskd::default()),
             connect: HttpConnect,
             port: Arc::new(CheckedPort::new()),
+            build: dss_api::Build {
+                version: "2.1.0".to_owned(),
+                channel: UpdateChannel::ServerGhcr,
+            },
         };
         let ctx = Ctx::new(
             api,
@@ -110,13 +115,13 @@ impl Daemon {
         } else {
             headers + "\r\n"
         };
-        write!(
-            stream,
+        let request = format!(
             "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\nContent-Length: {}\r\n{headers}\r\n{body}",
             self.address,
             body.len()
-        )
-        .unwrap();
+        );
+        // In one write: a route that answers without reading the body would reset a connection still being written to.
+        stream.write_all(request.as_bytes()).unwrap();
         stream
     }
 
@@ -270,8 +275,9 @@ async fn an_apply_finishes_its_records_after_the_browser_hangs_up() {
     })
     .await;
     eventually("the page hears the end", || {
-        std::iter::from_fn(|| events.try_recv().ok())
-            .any(|event| event.name == "maintenance-progress" && event.data["status"] == "done")
+        std::iter::from_fn(|| events.try_recv().ok()).any(|event| {
+            event.name == "maintenance-progress" && event.data.contains(r#""status":"done""#)
+        })
     })
     .await;
     let tagged = with_connection(&daemon.ctx.api.app, |conn| {

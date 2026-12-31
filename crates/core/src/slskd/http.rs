@@ -9,7 +9,7 @@ use std::time::Duration;
 use domain::search::PeerAnswer;
 use domain::{Download, PeerName, Timestamp, TransferId, TransferState};
 use reqwest::header::{CONTENT_TYPE, HeaderName, HeaderValue};
-use reqwest::{Client, Method, Response, StatusCode, Url};
+use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -172,71 +172,12 @@ impl HttpSlskd {
         Ok(url)
     }
 
-    async fn send(
-        &self,
-        method: Method,
-        segments: &[&str],
-        body: Option<&SearchBody<'_>>,
-        what: &str,
-    ) -> Result<Response, SlskdError> {
-        let bytes = body.map(|body| {
-            serde_json::to_vec(body)
-                .map_err(|error| SlskdError::Malformed(format!("{what}: {error}")))
-        });
-        let bytes = match bytes {
-            None => None,
-            Some(Ok(bytes)) => Some(bytes),
-            Some(Err(error)) => return Err(error),
-        };
-        self.send_bytes(method, segments, bytes, what).await
-    }
-
-    async fn send_json_timeout<T: Serialize + ?Sized>(
-        &self,
-        method: Method,
-        segments: &[&str],
-        body: &T,
-        what: &str,
-        timeout: Duration,
-    ) -> Result<Response, SlskdError> {
-        let bytes = serde_json::to_vec(body)
-            .map_err(|error| SlskdError::Malformed(format!("{what}: {error}")))?;
-        self.send_bytes_timeout(method, segments, Some(bytes), what, timeout)
-            .await
-    }
-
-    async fn send_bytes(
-        &self,
-        method: Method,
-        segments: &[&str],
-        body: Option<Vec<u8>>,
-        what: &str,
-    ) -> Result<Response, SlskdError> {
-        self.send_bytes_timeout(method, segments, body, what, REQUEST_TIMEOUT)
-            .await
-    }
-
-    async fn send_bytes_timeout(
-        &self,
-        method: Method,
-        segments: &[&str],
-        body: Option<Vec<u8>>,
-        what: &str,
-        timeout: Duration,
-    ) -> Result<Response, SlskdError> {
-        let mut request = self
+    fn request(&self, method: Method, segments: &[&str]) -> Result<RequestBuilder, SlskdError> {
+        Ok(self
             .client
             .request(method, self.url(segments)?)
-            .timeout(timeout)
-            .header(API_KEY, self.api_key.clone());
-        if let Some(json) = body {
-            request = request.header(CONTENT_TYPE, "application/json").body(json);
-        }
-        let response = request
-            .send()
-            .await
-            .map_err(|error| SlskdError::Unreachable(error.to_string()))?;
-        check_status(response, what).await
+            .timeout(REQUEST_TIMEOUT)
+            .header(API_KEY, self.api_key.clone()))
     }
 
     async fn get<T: DeserializeOwned>(
@@ -244,7 +185,7 @@ impl HttpSlskd {
         segments: &[&str],
         what: &str,
     ) -> Result<T, SlskdError> {
-        let response = self.send(Method::GET, segments, None, what).await?;
+        let response = send(self.request(Method::GET, segments)?, what).await?;
         let body = response
             .bytes()
             .await
@@ -252,6 +193,20 @@ impl HttpSlskd {
         serde_json::from_slice(&body)
             .map_err(|error| SlskdError::Malformed(format!("{what}: {error}")))
     }
+}
+
+async fn send(request: RequestBuilder, what: &str) -> Result<Response, SlskdError> {
+    let response = request
+        .send()
+        .await
+        .map_err(|error| SlskdError::Unreachable(error.to_string()))?;
+    check_status(response, what).await
+}
+
+fn with_json(request: RequestBuilder, body: &impl Serialize) -> Result<RequestBuilder, SlskdError> {
+    let json =
+        serde_json::to_vec(body).map_err(|error| SlskdError::Malformed(error.to_string()))?;
+    Ok(request.header(CONTENT_TYPE, "application/json").body(json))
 }
 
 async fn check_status(response: Response, what: &str) -> Result<Response, SlskdError> {
@@ -301,14 +256,10 @@ impl Slskd for HttpSlskd {
 
     async fn start_search(&self, request: &SearchRequest) -> Result<(), SlskdError> {
         let _one_at_a_time = self.starting.lock().await;
-        self.send(
-            Method::POST,
-            &["searches"],
-            Some(&SearchBody::of(request)),
-            "searches",
-        )
-        .await
-        .map(drop)
+        let search = self.request(Method::POST, &["searches"])?;
+        send(with_json(search, &SearchBody::of(request))?, "searches")
+            .await
+            .map(drop)
     }
 
     async fn search(&self, id: &SearchId) -> Result<SearchProgress, SlskdError> {
@@ -319,9 +270,12 @@ impl Slskd for HttpSlskd {
 
     async fn stop_search(&self, id: &SearchId) -> Result<(), SlskdError> {
         let what = format!("search {id}");
-        self.send(Method::PUT, &["searches", id.as_str()], None, &what)
-            .await
-            .map(drop)
+        send(
+            self.request(Method::PUT, &["searches", id.as_str()])?,
+            &what,
+        )
+        .await
+        .map(drop)
     }
 
     async fn responses(&self, id: &SearchId) -> Result<Vec<PeerAnswer>, SlskdError> {
@@ -334,9 +288,12 @@ impl Slskd for HttpSlskd {
 
     async fn delete_search(&self, id: &SearchId) -> Result<(), SlskdError> {
         let what = format!("search {id}");
-        self.send(Method::DELETE, &["searches", id.as_str()], None, &what)
-            .await
-            .map(drop)
+        send(
+            self.request(Method::DELETE, &["searches", id.as_str()])?,
+            &what,
+        )
+        .await
+        .map(drop)
     }
 
     async fn request_download(
@@ -394,16 +351,10 @@ impl Slskd for HttpSlskd {
                 external_id: &destination,
             },
         };
-        let response = match self
-            .send_json_timeout(
-                Method::POST,
-                &["transfers", "downloads", "batches"],
-                &body,
-                "enqueue download batch",
-                ENQUEUE_TIMEOUT,
-            )
-            .await
-        {
+        let request = self
+            .request(Method::POST, &["transfers", "downloads", "batches"])?
+            .timeout(ENQUEUE_TIMEOUT);
+        let response = match send(with_json(request, &body)?, "enqueue download batch").await {
             Ok(response) => response,
             // Peer failures are transfer outcomes, not job retries: map once here onto PeerOffline.
             Err(error) => return self.enqueue_error(&download, error).await,
@@ -479,15 +430,11 @@ impl Slskd for HttpSlskd {
             );
         }
         for file in files.iter().filter(|file| !file.id.is_empty()) {
-            match self
-                .send(
-                    Method::DELETE,
-                    &["transfers", "downloads", &download.peer.0, &file.id],
-                    None,
-                    "cancel a download",
-                )
-                .await
-            {
+            let cancel = self.request(
+                Method::DELETE,
+                &["transfers", "downloads", &download.peer.0, &file.id],
+            )?;
+            match send(cancel, "cancel a download").await {
                 // Already gone is the outcome cancel wants.
                 Ok(_) | Err(SlskdError::NotFound { .. }) => {}
                 Err(error) => return Err(error),
