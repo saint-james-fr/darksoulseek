@@ -152,7 +152,7 @@ fn a_dot_dot_path_that_escapes_the_library_is_refused() {
 }
 
 #[test]
-fn a_path_referenced_by_another_release_is_refused() {
+fn a_file_another_release_uses_stays_when_this_one_lets_it_go() {
     let (mut w, id, paths, log) = filed_world("Tender Buttons", &["A1"], &["A1"]);
     let path = &paths[0].1;
     let other = w.sync(&release(2002, "Broadcast - Haha Sound", &["A1"]));
@@ -172,12 +172,16 @@ fn a_path_referenced_by_another_release_is_refused() {
     )
     .expect("the second release files the same path");
 
-    let error = w
-        .block_on(w.app().delete_filed_track(id, position("A1"), &log))
-        .expect_err("another release still points at the file");
+    w.block_on(w.app().delete_filed_track(id, position("A1"), &log))
+        .expect("the filing goes, the file stays");
 
-    assert!(matches!(error, LocalFileError::Referenced));
-    assert!(path.exists());
+    assert!(path.exists() && !log.exists(), "nothing was deleted");
+    assert!(!w.view(id).tracks[0].outcome.is_filed());
+    assert!(w.view(other).tracks[0].outcome.is_filed());
+
+    w.block_on(w.app().delete_release_files(other, &log))
+        .expect("nobody else uses it now");
+    assert!(!path.exists() && log.exists());
 }
 
 #[test]

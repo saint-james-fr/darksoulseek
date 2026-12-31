@@ -8,8 +8,10 @@ import {
   dupeGroupRowKey,
   missingRowKey,
   orphanRowKey,
+  sharedRowKey,
   untrackedRowKey,
   type DupeGroup,
+  type SharedFile,
 } from "./maintenance-row-settle";
 
 /** What was fixed since the scan on screen, and the rows still showing it. */
@@ -20,6 +22,8 @@ export const freshRowState = () => ({
   deleted: ref<string[]>([]),
   droppedCopies: ref<string[]>([]),
   adoptedFolders: ref<string[]>([]),
+  /** Shared files the user gave to one track, by row key. */
+  given: ref<string[]>([]),
   confirming: ref<ReadonlySet<string>>(new Set()),
   /** Rows of the scan on screen still settling: a new scan must not lose a finding to an older one's timer. */
   timers: new Set<number>(),
@@ -30,7 +34,7 @@ export const freshRowState = () => ({
  * filed or deleted. The composable owns the actions; this owns the bookkeeping they share.
  */
 export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>, state = freshRowState()) => {
-  const { settled, fixed, filed, deleted, droppedCopies, adoptedFolders, confirming, timers } = state;
+  const { settled, fixed, filed, deleted, droppedCopies, adoptedFolders, given, confirming, timers } = state;
 
   const settleRow = (key: string, remove: () => void) => {
     confirming.value = new Set([...confirming.value, key]);
@@ -77,6 +81,12 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>, 
     settleRow(group.key, () => undefined);
   };
 
+  const completeShared = ({ key }: SharedFile) => {
+    settleRow(key, () => {
+      given.value = [...given.value, key];
+    });
+  };
+
   const completeOrphan = (folder: string) => {
     settleRow(orphanRowKey(folder), () => {
       adoptedFolders.value = [...adoptedFolders.value, folder];
@@ -107,6 +117,11 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>, 
       // With one copy left there is nothing to choose, but the row stays while it says so.
       .filter((group) => group.copyPaths.length > 1 || isRowSettling(group.key)),
   );
+  const sharedFiles = computed((): SharedFile[] =>
+    (view.value?.shared ?? [])
+      .map((file) => ({ ...file, key: sharedRowKey(file.path) }))
+      .filter((file) => !given.value.includes(file.key)),
+  );
   const orphanFolders = computed(() =>
     (view.value?.orphanFolders ?? []).filter((folder) => !adoptedFolders.value.includes(folder.folder)),
   );
@@ -122,6 +137,7 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>, 
     deleted.value = [];
     droppedCopies.value = [];
     adoptedFolders.value = [];
+    given.value = [];
     confirming.value = new Set();
   };
 
@@ -135,6 +151,7 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>, 
     missingOnDisk,
     untracked,
     duplicateGroups,
+    sharedFiles,
     orphanFolders,
     isRowSettling,
     completeAuditRow,
@@ -142,6 +159,7 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>, 
     completeUntrackedRow,
     completeCopy,
     completeDupeGroup,
+    completeShared,
     completeOrphan,
     reset,
   };

@@ -116,20 +116,18 @@ impl<'a> Shelf<'a> {
             && is_damaged(path) != Some(true)
     }
 
-    /// Where a new file called `file_name` goes: a name nobody has, on any volume the library may live on. An empty
-    /// leftover does not hold its name.
-    pub(super) fn free_path(&self, file_name: &str) -> PathBuf {
+    /// Where a new file called `file_name` goes: a name nobody has, on any volume the library may live on. `refused`
+    /// are names the disk would not give.
+    pub(super) fn free_path(&self, file_name: &str, refused: &HashSet<PathBuf>) -> PathBuf {
         let key = |path: &Path| fold_key(&path.to_string_lossy());
         let taken: HashSet<String> = self
             .names
             .iter()
-            .map(|name| self.album.join(name))
-            .filter(|path| self.library.file_len(path).is_some_and(|len| len > 0))
-            .map(|path| key(&path))
+            .map(|name| key(&self.album.join(name)))
             .chain(self.occupied.iter().map(|path| key(path)))
             .collect();
         unique_file_name(self.album, file_name, |path| {
-            taken.contains(&key(path)) || self.library.file_len(path).is_some_and(|len| len > 0)
+            refused.contains(path) || taken.contains(&key(path)) || self.library.exists(path)
         })
     }
 }
@@ -164,7 +162,8 @@ pub(super) fn extension_of(name: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn tagged_position(path: &Path) -> Option<String> {
+/// The track number in a file's tags.
+pub(super) fn tagged_position(path: &Path) -> Option<String> {
     let tagged = lofty::read_from_path(path).ok()?;
     tagged
         .primary_tag()?

@@ -74,6 +74,13 @@ pub fn retag(
 }
 
 fn retag_one(tagger: &dyn TagWriter, locks: &FileLocks, track: &FiledTrack) -> Outcome {
+    // One file has one title: writing this track's would take the other track's away.
+    if track.shared {
+        return Outcome::Failed(format!(
+            "not tagged, several tracks use this file; choose the one that keeps it under Duplicates: {}",
+            track.path.display()
+        ));
+    }
     let _files = locks.hold_blocking(track.release);
     let patch = patch_for_track(
         &track.artist,

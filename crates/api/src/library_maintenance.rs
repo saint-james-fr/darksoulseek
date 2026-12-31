@@ -10,7 +10,7 @@ use std::sync::atomic::Ordering;
 use domain::ReleaseId;
 use dss_core::library::report::RunReport;
 use dss_core::library::scan::ScanPhase;
-use dss_core::library::tools::{CopyCandidate, FiledTrack, filed_tracks, retag};
+use dss_core::library::tools::{CopyCandidate, FiledTrack, retag};
 use dss_core::library::{FileTagWriter, LocalFileError};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -76,6 +76,9 @@ fn release_ids_in_health(health: &HealthDto) -> Vec<i64> {
     }
     for row in &health.duplicates {
         ids.insert(i64::from(row.release));
+    }
+    for file in &health.shared {
+        ids.extend(file.tracks.iter().map(|track| i64::from(track.release)));
     }
     ids.into_iter().collect()
 }
@@ -329,7 +332,7 @@ pub async fn apply_library_maintenance<D, S, C>(
     progress: impl Fn(MaintenanceProgress) + Send + Sync + 'static,
 ) -> Result<MaintenanceAppliedDto, CommandError> {
     let json_path = crate::report::resolve_maintenance_json_path(app, &json_path).await?;
-    let tracks = app.read(filed_tracks).await?;
+    let tracks = app.filed_tracks().await?;
     let SavedReport { health, plan, .. } = SavedReport::read(&json_path).await?;
     let candidates: Vec<&CopyCandidate> = if options.delete_copies {
         plan.releases

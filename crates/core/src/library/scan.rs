@@ -15,6 +15,7 @@ use crate::settings::read_settings;
 use crate::store::StoreError;
 
 use super::audit::{AuditReport, IdentityRead, audit, read_identity};
+use super::identity::behind_links;
 use super::local_file::{LocalFileError, path_inside_library};
 use super::present::{file_names, missing_but_present};
 use super::report::{MissingButPresent, ReleaseReport, RunReport, TagChange, tag_change};
@@ -22,7 +23,7 @@ use super::rewrite::sweep;
 use super::tags::patch_for_track;
 use super::tools::{
     Duplicates, ExtraCopyFolder, FiledTrack, OrphanFolder, by_folder, catalog_of, duplicates,
-    filed_tracks, missing_tracks_by_release, orphan_folders, scan_folder,
+    missing_tracks_by_release, orphan_folders, scan_folder_with,
 };
 use super::unlink::library_is_there;
 use super::workers::each_file;
@@ -37,6 +38,8 @@ pub struct LibraryScan {
     pub untracked: Vec<(ReleaseId, PathBuf, PathBuf)>,
     pub extra_copies: Vec<(ReleaseId, ExtraCopyFolder)>,
     pub duplicates: Vec<Duplicates>,
+    /// Files that several tracks are filed on, with those tracks: the user says which one it is.
+    pub shared: Vec<Vec<FiledTrack>>,
     pub orphan_folders: Vec<OrphanFolder>,
     /// What a bulk apply would do.
     pub plan: RunReport,
@@ -64,14 +67,16 @@ impl App {
         stopped: impl Fn() -> bool + Send + Sync + 'static,
         on_progress: impl Fn(ScanPhase, u32, u32) + Send + Sync + 'static,
     ) -> Result<Option<LibraryScan>, LocalFileError> {
-        let (tracks, missing, folders) = self
+        let (missing, folders) = self
             .read(move |conn| {
-                let mut tracks = filed_tracks(conn)?;
-                tracks.retain(|track| release.is_none_or(|only| track.release == only));
                 let folders = read_settings(conn)?.folders;
-                Ok::<_, StoreError>((tracks, missing_tracks_by_release(conn)?, folders))
+                Ok::<_, StoreError>((missing_tracks_by_release(conn)?, folders))
             })
             .await?;
+        let (mut tracks, mut shared) = self.filed_and_shared().await?;
+        let in_scope = move |track: &FiledTrack| release.is_none_or(|only| track.release == only);
+        tracks.retain(in_scope);
+        shared.retain(|of| of.iter().any(in_scope));
         let root = folders.map(|folders| folders.library);
         let now = SystemTime::UNIX_EPOCH
             + Duration::from_millis(u64::try_from(self.clock().now().0).unwrap_or_default());
@@ -85,7 +90,8 @@ impl App {
             }
             // One release's tracks say nothing about the folders of the others.
             let orphans_of = root.as_deref().filter(|_| release.is_none());
-            let scan = scan(&tracks, &missing, orphans_of, &stopped, &on_progress);
+            let scan = scan(&tracks, &missing, orphans_of, &stopped, &on_progress)
+                .map(|found| LibraryScan { shared, ..found });
             if let Some(root) = away() {
                 return Err(LocalFileError::LibraryUnavailable(root));
             }
@@ -130,6 +136,7 @@ fn scan(
         (track, read)
     }));
 
+    let behind_links = behind_links(tracks.iter().map(|track| track.path.as_path()));
     let folders = by_folder(tracks);
     let total = u32::try_from(folders.len()).unwrap_or(u32::MAX);
     let mut found = LibraryScan {
@@ -155,7 +162,7 @@ fn scan(
             continue;
         };
         let release = first.release;
-        let scan = scan_folder(&folder, &known);
+        let scan = scan_folder_with(&folder, &known, &behind_links);
         // Only the tracks the folder really holds a file for: a missing track without one is just not downloaded.
         let present = missing.get(&release).map_or_else(Vec::new, |missing| {
             missing_but_present(release, &folder, missing, &file_names(&scan.untracked))
@@ -206,7 +213,7 @@ fn retag_change(track: &FiledTrack, read: &IdentityRead) -> Option<TagChange> {
     let IdentityRead::Tags(current) = read else {
         return None;
     };
-    if track.already_tagged() {
+    if track.shared || track.already_tagged() {
         return None;
     }
     let patch = patch_for_track(
@@ -259,6 +266,8 @@ mod tests {
                 album: "Tender Buttons".into(),
                 title: title.into(),
                 position: "A1".into(),
+                same_title_at: Vec::new(),
+                shared: false,
                 year: None,
                 genres: vec!["Electronic".into()],
                 styles: Vec::new(),

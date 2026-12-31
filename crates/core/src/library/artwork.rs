@@ -89,15 +89,15 @@ pub async fn scan_release(app: &App, release: ReleaseId) -> Result<ScanReleaseAr
         });
     }
     let release_id = release;
-    Ok(
-        tokio::task::spawn_blocking(move || scan_with_cache(release_id, &folder, &filed, total))
-            .await
-            .unwrap_or(ScanReleaseArtwork {
-                variants: Vec::new(),
-                scanned_tracks: 0,
-                total_tracks: total,
-            }),
-    )
+    Ok(tokio::task::spawn_blocking(move || {
+        scan_with_cache(release_id, &folder, &filed, total, SCAN_BUDGET)
+    })
+    .await
+    .unwrap_or(ScanReleaseArtwork {
+        variants: Vec::new(),
+        scanned_tracks: 0,
+        total_tracks: total,
+    }))
 }
 
 /// One on-disk variant that already matches the catalog — hide the compare UI (usual post–Discogs embed).
@@ -155,6 +155,7 @@ fn scan_with_cache(
     folder: &str,
     filed: &[(Position, PathBuf)],
     total: u32,
+    budget: Duration,
 ) -> ScanReleaseArtwork {
     let key = disk_cache_key(folder, filed);
     let last = || LAST_SCAN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -164,7 +165,7 @@ fn scan_with_cache(
     {
         return scan.clone();
     }
-    let (scan, complete) = scan_on_disk(folder, filed, total, SCAN_BUDGET);
+    let (scan, complete) = scan_on_disk(folder, filed, total, budget);
     // A scan that ran out of time is shown but not kept, so the next look reads the rest.
     if complete {
         *last() = Some((release, key, scan.clone()));
@@ -389,8 +390,14 @@ mod tests {
         let (scan, complete) = scan_on_disk(&folder, &filed, 1, SCAN_BUDGET);
         assert_eq!((scan.scanned_tracks, complete), (1, true));
 
-        scan_with_cache(ReleaseId(1), &folder, &filed, 1);
-        scan_with_cache(ReleaseId(2), &folder, &filed, 1);
+        let cut_short = scan_with_cache(ReleaseId(1), &folder, &filed, 1, Duration::ZERO);
+        assert_eq!(cut_short.scanned_tracks, 0);
+        let next = scan_with_cache(ReleaseId(1), &folder, &filed, 1, SCAN_BUDGET);
+        assert_eq!(next.scanned_tracks, 1, "the next look reads the rest");
+        // Only the last release is kept, and it is not read again.
+        scan_with_cache(ReleaseId(2), &folder, &filed, 1, SCAN_BUDGET);
+        let kept = scan_with_cache(ReleaseId(2), &folder, &filed, 1, Duration::ZERO);
+        assert_eq!(kept.scanned_tracks, 1);
         let last = LAST_SCAN.lock().unwrap();
         assert_eq!(
             last.as_ref().map(|(release, ..)| *release),

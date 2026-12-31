@@ -12,8 +12,10 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use domain::Catalog;
+use dss_core::library::identity::holds;
 use dss_core::library::{
-    FileTagWriter, TagWriter, library_track_file_name, patch_for_track, unique_file_name,
+    FileTagWriter, LibraryFs as _, StdLibraryFs, TagWriter, library_track_file_name,
+    patch_for_track, unique_file_name,
 };
 use rusqlite::Connection;
 
@@ -124,6 +126,14 @@ pub(super) fn run(
         if !execute {
             continue;
         }
+        // Another track on the same file would be left with this one's title and a path that is gone.
+        if is_shared(&conn, row, &current)? {
+            say(&format!(
+                "skipped, another track uses this file too: {}",
+                row.path
+            ));
+            continue;
+        }
         let patch = patch_for_track(
             &row.artist,
             &row.album,
@@ -135,16 +145,9 @@ pub(super) fn run(
             say(&format!("tags {}: {error}", row.path));
             continue;
         }
-        if target != current
-            && let Err(error) = std::fs::rename(&current, &target)
-        {
-            say(&format!("rename {}: {error}", row.path));
+        if target != current && !rename(&conn, row, &current, &target)? {
             continue;
         }
-        conn.execute(
-            "UPDATE tracks SET filed_path = ?1 WHERE release_id = ?2 AND position = ?3 AND filed_path = ?4",
-            rusqlite::params![target.to_string_lossy(), row.release_id, row.position, row.path],
-        )?;
         if tags_only {
             conn.execute(
                 "UPDATE title_repairs SET retagged_at = strftime('%s','now') WHERE id = ?1",
@@ -171,6 +174,46 @@ pub(super) fn run(
         ));
     }
     Ok(done)
+}
+
+/// Whether a track other than the one of `row` is filed on `file`.
+fn is_shared(conn: &Connection, row: &Row, file: &Path) -> Result<bool, rusqlite::Error> {
+    let mut statement = conn.prepare_cached(
+        "SELECT filed_path FROM tracks
+         WHERE filed_path IS NOT NULL AND NOT (release_id = ?1 AND position = ?2)",
+    )?;
+    let others = statement
+        .query_map(rusqlite::params![row.release_id, row.position], |other| {
+            other.get(0).map(|path: String| PathBuf::from(path))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(holds(others.iter().map(PathBuf::as_path), file))
+}
+
+/// Renames the file and tells the store, or neither. `false` when it was left as it was.
+fn rename(
+    conn: &Connection,
+    row: &Row,
+    current: &Path,
+    target: &Path,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    if let Err(error) = StdLibraryFs.rename(current, target) {
+        say(&format!("rename {}: {error}", row.path));
+        return Ok(false);
+    }
+    let stored = conn.execute(
+        "UPDATE tracks SET filed_path = ?1 WHERE release_id = ?2 AND position = ?3 AND filed_path = ?4",
+        rusqlite::params![target.to_string_lossy(), row.release_id, row.position, row.path],
+    );
+    if matches!(stored, Ok(1)) {
+        return Ok(true);
+    }
+    StdLibraryFs.rename(target, current)?;
+    say(&format!(
+        "the store did not take the new name of {}: {stored:?}",
+        row.path
+    ));
+    Ok(false)
 }
 
 impl Row {
@@ -230,4 +273,97 @@ fn load(conn: &Connection, tags_only: bool) -> Result<Vec<Row>, rusqlite::Error>
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::disallowed_methods,
+        reason = "the test renames real files, because where they end up is what is under test"
+    )]
+
+    use super::*;
+
+    /// The columns the pass reads, and three files: one of its own, one that two tracks are filed on.
+    fn library(folder: &Path) -> PathBuf {
+        let db = folder.join("app.db");
+        let conn = Connection::open(&db).expect("the store");
+        conn.execute_batch(
+            "CREATE TABLE releases (id, artist, title, year, genres, styles, label, catalog_number);
+             CREATE TABLE tracks (release_id, position, ordinal, filed_path);
+             CREATE TABLE title_repairs (id, release_id, position, old_title, new_title, new_path);
+             INSERT INTO releases VALUES (1, 'Broadcast', 'Tender Buttons', 2005, '[]', '[]', NULL, NULL);",
+        )
+        .expect("the tables");
+        for (number, name) in [(1, "own.flac"), (2, "shared.flac"), (3, "shared.flac")] {
+            let path = folder.join(name);
+            std::fs::write(&path, name).expect("the file");
+            let path = path.to_string_lossy();
+            conn.execute(
+                "INSERT INTO tracks VALUES (1, ?1, ?1, ?2)",
+                rusqlite::params![number, path],
+            )
+            .expect("the track");
+        }
+        conn.execute_batch(
+            "UPDATE tracks SET position = 'A' || position;
+             INSERT INTO title_repairs VALUES
+                (1, 1, 'A1', 'own', 'Paper Girl', NULL),
+                (2, 1, 'A2', 'shared', 'Tears', NULL),
+                (3, 1, 'A3', 'shared', 'Microscopic', NULL);",
+        )
+        .expect("the repairs");
+        db
+    }
+
+    fn filed(db: &Path) -> Vec<String> {
+        let conn = Connection::open(db).expect("the store");
+        let mut statement = conn
+            .prepare("SELECT filed_path FROM tracks ORDER BY ordinal")
+            .expect("the query");
+        let paths = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("the rows");
+        paths
+            .map(|path| {
+                let path = PathBuf::from(path.expect("a path"));
+                assert!(path.is_file(), "a track points at nothing: {path:?}");
+                path.file_name()
+                    .expect("a name")
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_file_two_tracks_use_keeps_its_name() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let db = library(dir.path());
+
+        let done = run(&db, &dir.path().join("plan.md"), true, None, false, false);
+
+        assert_eq!(done.expect("the pass ran"), 1);
+        assert_eq!(
+            filed(&db),
+            ["Paper Girl.flac", "shared.flac", "shared.flac"]
+        );
+    }
+
+    #[test]
+    fn a_name_the_store_did_not_take_is_undone() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let db = library(dir.path());
+        Connection::open(&db)
+            .expect("the store")
+            .execute_batch(
+                "CREATE TRIGGER busy BEFORE UPDATE ON tracks BEGIN SELECT RAISE(ABORT, 'no'); END;",
+            )
+            .expect("the trigger");
+
+        let done = run(&db, &dir.path().join("plan.md"), true, None, false, false);
+
+        assert_eq!(done.expect("the pass ran"), 0);
+        assert_eq!(filed(&db), ["own.flac", "shared.flac", "shared.flac"]);
+    }
 }

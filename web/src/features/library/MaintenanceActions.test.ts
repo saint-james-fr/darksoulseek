@@ -150,6 +150,67 @@ it("tries again only the copies still there when one could not be dropped", asyn
   ]);
 });
 
+const shared = () => ({
+  ...maintenance(),
+  health: {
+    ...health(),
+    duplicates: [],
+    shared: [
+      {
+        path: "/lib/Album/Intro.flac",
+        tracks: [
+          { release: 1, artist: "Artist", album: "Album", position: "A1", title: "Intro" },
+          { release: 1, artist: "Artist", album: "Album", position: "B1", title: "Outro" },
+          { release: 2, artist: "Various", album: "Hits", position: "9", title: "Hit" },
+        ],
+      },
+    ],
+  },
+});
+
+it("gives a file that several tracks use to the one the user chose", async () => {
+  const clearStaleFiled = vi.fn(() => null);
+  await scanned({ libraryMaintenance: shared, clearStaleFiled });
+  await openLane(/Duplicates/);
+  expect(await screen.findByText(/One file for 3 tracks: A1 · Intro, B1 · Outro, 9 · Hit/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Choose track" }));
+  const keep = await screen.findByRole("button", { name: "Keep for B1 · Outro, Album" });
+
+  const refused = answerQuestions(false);
+  await userEvent.click(keep);
+  const question = await refused.asked();
+  expect(question).toContain("Keep this file for B1 · Outro?");
+  expect(question).toContain("A1 · Intro (Artist - Album)\n9 · Hit (Various - Hits)");
+  expect(question).toContain("The file is not deleted.");
+  expect(clearStaleFiled).not.toHaveBeenCalled();
+
+  answerQuestions(true);
+  await userEvent.click(keep);
+  await toastRegion().findByRole("group", { name: "Kept Intro.flac for B1 · Outro" });
+  expect(clearStaleFiled.mock.calls).toEqual([
+    [{ release: 1, position: "A1" }],
+    [{ release: 2, position: "9" }],
+  ]);
+  expect(await screen.findByText("No duplicate copies")).toBeTruthy();
+});
+
+it("keeps a shared file on the list when a track could not be cleared", async () => {
+  await scanned({
+    libraryMaintenance: shared,
+    clearStaleFiled: () => {
+      throw new Error("the library drive is not connected");
+    },
+  });
+  await openLane(/Duplicates/);
+  await userEvent.click(await screen.findByRole("button", { name: "Choose track" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Keep for A1 · Intro, Album" }));
+
+  expect((await toastRegion().findByRole("alert")).textContent).toContain(
+    "the library drive is not connected",
+  );
+  expect(screen.getByRole("button", { name: "Choose track", hidden: true })).toBeTruthy();
+});
+
 it("applies the bulk plan of the scan on screen, with only the boxes left on", async () => {
   const applyLibraryMaintenance = vi.fn<(sent: Applied) => ReturnType<typeof applied>>(() => applied());
   await scanned({ libraryMaintenance: () => fullPlan("/data/this-scan.json"), applyLibraryMaintenance });
