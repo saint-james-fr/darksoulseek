@@ -5,92 +5,13 @@ import { expect, it, vi } from "vitest";
 import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
 import { type BatchRowDto, pickSavePath } from "@/shared/ipc";
 
+import { health, maintenance, openLane, scanned } from "./maintenance-page-fixtures";
+
 vi.mock("@/shared/ipc/native", () => ({
   openInBrowser: vi.fn(),
   pickFolder: vi.fn(),
   pickSavePath: vi.fn(),
 }));
-
-const health = () => ({
-  summary: {
-    filed: 10,
-    agree: 8,
-    nameWrong: 1,
-    titleWrong: 0,
-    tagWrong: 1,
-    noTitleTag: 0,
-    disagree: 0,
-    missingFile: 0,
-    unreadable: 0,
-  },
-  rows: [
-    {
-      release: 1,
-      artist: "Artist",
-      album: "Album",
-      position: "A1",
-      stored: "Paper Girl",
-      tagTitle: "Paper Girl",
-      tagTrack: "A1",
-      file: "Old Name.flac",
-      path: "/lib/Album/Old Name.flac",
-      class: "name_wrong",
-    },
-    {
-      release: 1,
-      artist: "Artist",
-      album: "Album",
-      position: "A2",
-      stored: "Paper Girl",
-      tagTitle: "Another Title",
-      tagTrack: "A2",
-      file: "Paper Girl.flac",
-      path: "/lib/Album/Paper Girl.flac",
-      class: "tag_wrong",
-    },
-  ],
-  missingOnDisk: [{ release: 1, position: "A3", title: "Three", path: "/lib/Album/03 Three.flac" }],
-  untracked: [{ release: 1, folder: "/lib/Album", path: "/lib/Album/extra.flac" }],
-  extraCopies: [
-    {
-      release: 1,
-      folder: "/lib/Album",
-      indexed: 3,
-      onDisk: 10,
-      untracked: 7,
-      untrackedPaths: ["/lib/Album/extra.flac"],
-    },
-  ],
-  duplicates: [
-    {
-      release: 1,
-      title: "Paper Girl",
-      copies: 2,
-      creditedVariant: false,
-      copyPaths: [
-        { position: "A1", path: "/lib/Album/a.flac" },
-        { position: "A1", path: "/lib/Album/b.flac" },
-      ],
-    },
-  ],
-  orphanFolders: [],
-  deleteLogPath: "/tmp/library-deletes.tsv",
-  renameLogPath: "/tmp/library-renames.tsv",
-  thumbs: [],
-});
-
-const maintenance = () => ({
-  health: health(),
-  tagChanges: 0,
-  deletions: 0,
-  reportPath: "/data/maintenance.md",
-  jsonPath: "/data/maintenance.json",
-  canceled: false,
-});
-
-const openLane = async (name: string | RegExp) => {
-  await userEvent.click(await screen.findByRole("link", { name }));
-};
 
 it("hydrates from the latest maintenance report without scanning", async () => {
   const loadLibraryMaintenance = vi.fn(() => maintenance());
@@ -234,10 +155,14 @@ it("renames every name mismatch in one go, and never rescans for it", async () =
   await screen.findByText(/Old Name\.flac/);
   await userEvent.click(screen.getByRole("button", { name: "Rename all 1 file" }));
 
-  expect(renameTracks).toHaveBeenCalledWith({
-    rows: [{ release: 1, position: "A1", path: "/lib/Album/Old Name.flac" }],
+  await waitFor(() => {
+    expect(renameTracks).toHaveBeenCalledWith({
+      rows: [{ release: 1, position: "A1", path: "/lib/Album/Old Name.flac" }],
+    });
   });
-  expect(screen.queryByText(/Old Name\.flac/)).toBeNull();
+  await waitFor(() => {
+    expect(screen.queryByText(/Old Name\.flac/)).toBeNull();
+  });
   expect(libraryMaintenance).toHaveBeenCalledTimes(1);
   expect(await toastRegion().findByRole("group", { name: "1 file renamed" })).toBeTruthy();
 });
@@ -296,7 +221,9 @@ it("files a missing-on-disk file and deletes an untracked one", async () => {
 
   await openLane(/Untracked/);
   await userEvent.click(screen.getByRole("button", { name: "Delete" }));
-  expect(deleteUntracked).toHaveBeenCalledWith({ path: "/lib/Album/extra.flac" });
+  await waitFor(() => {
+    expect(deleteUntracked).toHaveBeenCalledWith({ path: "/lib/Album/extra.flac" });
+  });
 });
 
 it("checks the tracklist against Discogs and refreshes it", async () => {
@@ -326,15 +253,6 @@ it("checks the tracklist against Discogs and refreshes it", async () => {
 
 const refuse = (reason: string) => () => {
   throw new Error(reason);
-};
-
-const scanned = async (handlers: Parameters<typeof mockApp>[0]) => {
-  vi.spyOn(window, "confirm").mockReturnValue(true);
-  mockApp({ getSettings: () => onboarded, libraryMaintenance: () => maintenance(), ...handlers });
-  const app = await renderApp("/library/maintenance");
-  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
-  await screen.findByRole("button", { name: "Scan again" });
-  return app;
 };
 
 const refusal = async () => (await toastRegion().findByRole("alert")).textContent;

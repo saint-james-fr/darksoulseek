@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
+import { answerQuestions } from "@/app/testing-confirm";
 import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
 import { openInBrowser, pickSavePath } from "@/shared/ipc/native";
 vi.mock("@/shared/ipc/native", () => ({
@@ -240,11 +241,18 @@ it("lists past maintenance reports, saves one where the user chooses, and clears
   const saved = await toastRegion().findByRole("group", { name: "Report saved" });
   expect(saved.textContent).toContain("/Users/me/report.md");
 
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const { confirm, asked } = answerQuestions(false);
   const clearAll = screen.getByRole("button", { name: "Clear all" });
   expect(clearAll.getAttribute("data-variant")).toBe("danger");
   await userEvent.click(clearAll);
-  expect(clearLibraryReports).toHaveBeenCalled();
+  expect(await asked()).toContain("Delete 1 maintenance report?");
+  expect(clearLibraryReports).not.toHaveBeenCalled();
+
+  confirm.mockReturnValue(true);
+  await userEvent.click(clearAll);
+  await waitFor(() => {
+    expect(clearLibraryReports).toHaveBeenCalled();
+  });
   expect(await toastRegion().findByRole("group", { name: "Cleared 1 report" })).toBeTruthy();
 });
 

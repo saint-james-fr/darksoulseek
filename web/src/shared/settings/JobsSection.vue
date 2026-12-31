@@ -9,7 +9,7 @@ import { RouterLink } from "vue-router";
 
 import { jobsQuery } from "@/app/queries";
 import { failureToast } from "@/shared/failure-toast";
-import { commands, errorMessage, type JobGroupDto } from "@/shared/ipc";
+import { commands, confirmAction, errorMessage, type JobGroupDto } from "@/shared/ipc";
 import { jobKindLabel, jobOriginLabel, jobReason } from "@/shared/job-text";
 import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
@@ -193,9 +193,9 @@ const clearFilters = () => {
   query.value = "";
 };
 
-const confirmClear = () => {
+const confirmClear = async () => {
   const failed = count("failed");
-  const confirmed = window.confirm(
+  const confirmed = await confirmAction(
     `Delete ${failed.toLocaleString()} failed job ${failed === 1 ? "record" : "records"}?\n\n` +
       "Running and queued work is untouched, and nothing in your library is deleted. " +
       "Each release keeps its own failure history, with the reason, on its page.",

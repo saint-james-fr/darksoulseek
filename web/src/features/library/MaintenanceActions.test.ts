@@ -1,0 +1,256 @@
+import { screen, waitFor, within } from "@testing-library/vue";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { answerQuestions } from "@/app/testing-confirm";
+import { mockApp, onboarded, renderApp, toastRegion } from "@/app/testing";
+import type { MaintenanceApplyOptions } from "@/shared/ipc";
+
+import { health, maintenance, openLane, scanned } from "./maintenance-page-fixtures";
+
+/** What the destructive actions of Maintenance send, and that a refused question sends nothing. */
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+type Applied = { jsonPath: string; options: MaintenanceApplyOptions };
+
+const applied = (overrides: object = {}) => ({
+  releases: 1,
+  tagChanges: 1,
+  deletions: 2,
+  reportPath: "",
+  jsonPath: "",
+  tagged: 1,
+  deleted: 2,
+  cleared: 1,
+  canceled: false,
+  failed: [],
+  ...overrides,
+});
+
+const broken = {
+  ...health().rows[1],
+  album: "Ghost Album",
+  position: "B1",
+  file: "Ghost.flac",
+  path: "/lib/Album/Ghost.flac",
+  class: "missing_file",
+};
+
+/** A report with something behind each box of the bulk plan. */
+const fullPlan = (jsonPath = "/data/maintenance.json") => {
+  const found = health();
+  return {
+    ...maintenance(),
+    jsonPath,
+    tagChanges: 1,
+    deletions: 2,
+    health: {
+      ...found,
+      summary: { ...found.summary, missingFile: 1 },
+      rows: [...found.rows, broken],
+    } as ReturnType<typeof health>,
+  };
+};
+
+const openPlan = async () => {
+  const lanes = within(screen.getByRole("navigation", { name: "Maintenance" }));
+  await userEvent.click(lanes.getByRole("link", { name: /Bulk plan/ }));
+};
+
+const selectionBar = () => within(screen.getByRole("toolbar", { name: "Selection" }));
+
+it("drops the other copies and keeps the one the user chose", async () => {
+  const dropDuplicateCopy = vi.fn(() => null);
+  await scanned({ dropDuplicateCopy });
+  await openLane(/Duplicates/);
+  await userEvent.click(await screen.findByRole("button", { name: "Review copies" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: /^Keep .*b\.flac$/ }));
+
+  const refused = answerQuestions(false);
+  await userEvent.click(screen.getByRole("button", { name: "Drop other copies" }));
+  const question = await refused.asked();
+  expect(question).toContain("Keep: b.flac");
+  expect(question.split("Keep: b.flac")[1]).toContain("a.flac");
+  expect(dropDuplicateCopy).not.toHaveBeenCalled();
+
+  answerQuestions(true);
+  await userEvent.click(screen.getByRole("button", { name: "Drop other copies" }));
+  await toastRegion().findByRole("group", { name: "Dropped 1 copy" });
+  expect(dropDuplicateCopy.mock.calls).toEqual([
+    [{ release: 1, keeperPath: "/lib/Album/b.flac", dropPath: "/lib/Album/a.flac" }],
+  ]);
+});
+
+it("applies the bulk plan of the scan on screen, with only the boxes left on", async () => {
+  const applyLibraryMaintenance = vi.fn<(sent: Applied) => ReturnType<typeof applied>>(() => applied());
+  await scanned({ libraryMaintenance: () => fullPlan("/data/this-scan.json"), applyLibraryMaintenance });
+  await openPlan();
+
+  const refused = answerQuestions(false);
+  await userEvent.click(await screen.findByRole("button", { name: "Apply selected" }));
+  expect(await refused.asked()).toContain("retag up to 1 files and delete 2 listed copies?");
+  expect(applyLibraryMaintenance).not.toHaveBeenCalled();
+
+  answerQuestions(true);
+  await userEvent.click(screen.getByRole("button", { name: "Apply selected" }));
+  await waitFor(() => {
+    expect(applyLibraryMaintenance).toHaveBeenCalledWith({
+      jsonPath: "/data/this-scan.json",
+      options: { retag: true, deleteCopies: true, clearStaleRefs: false },
+    });
+  });
+});
+
+it("never deletes copies from the bulk plan when that box is off", async () => {
+  const applyLibraryMaintenance = vi.fn<(sent: Applied) => ReturnType<typeof applied>>(() =>
+    applied({ tagged: 0, deleted: 0 }),
+  );
+  await scanned({ libraryMaintenance: () => fullPlan(), applyLibraryMaintenance });
+  await openPlan();
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Retag files" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Delete listed copies" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Clear broken references" }));
+
+  const { asked } = answerQuestions(true);
+  await userEvent.click(screen.getByRole("button", { name: "Apply selected" }));
+  expect(await asked()).toContain("Apply: clear 1 broken references?");
+  expect(applyLibraryMaintenance.mock.calls).toEqual([
+    [
+      {
+        jsonPath: "/data/maintenance.json",
+        options: { retag: false, deleteCopies: false, clearStaleRefs: true },
+      },
+    ],
+  ]);
+});
+
+it("sends what the question named, however the page changes behind the dialog", async () => {
+  let answer: (yes: boolean) => void = () => undefined;
+  const applyLibraryMaintenance = vi.fn<(sent: Applied) => ReturnType<typeof applied>>(() => applied());
+  await scanned({ libraryMaintenance: () => fullPlan(), applyLibraryMaintenance });
+  await openPlan();
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Delete listed copies" }));
+
+  const { confirm } = answerQuestions(true);
+  // The shell's dialog answers when the user does, and the page stays live meanwhile.
+  confirm.mockReturnValue(
+    new Promise((resolve) => {
+      answer = resolve;
+    }) as never,
+  );
+  const button = screen.getByRole("button", { name: "Apply selected" });
+  await userEvent.click(button);
+  await userEvent.click(button);
+  await userEvent.click(screen.getByRole("checkbox", { name: "Delete listed copies" }));
+  expect(applyLibraryMaintenance).not.toHaveBeenCalled();
+
+  answer(true);
+  await waitFor(() => {
+    expect(applyLibraryMaintenance).toHaveBeenCalled();
+  });
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(applyLibraryMaintenance.mock.calls).toEqual([
+    [
+      {
+        jsonPath: "/data/maintenance.json",
+        options: { retag: true, deleteCopies: false, clearStaleRefs: false },
+      },
+    ],
+  ]);
+});
+
+it("takes what a bulk apply did out of the plan and out of its lane", async () => {
+  await scanned({
+    libraryMaintenance: () => fullPlan(),
+    applyLibraryMaintenance: () => applied({ cleared: 0 }),
+  });
+  await openPlan();
+  expect(await screen.findByText("Retag 1 file to match the catalog.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Apply selected" }));
+
+  expect(await screen.findByText("No tag fixes in this plan.")).toBeTruthy();
+  expect(screen.getByText("No extra copies flagged for deletion.")).toBeTruthy();
+  await openLane(/Names & tags/);
+  await screen.findByText(/Old Name\.flac/);
+  await waitFor(() => {
+    expect(screen.queryByText(/Tag: Another Title/)).toBeNull();
+  });
+});
+
+it("starts over with a new scan: the fixed rows and the boxes of the last one are forgotten", async () => {
+  let scans = 0;
+  await scanned({
+    libraryMaintenance: () => {
+      scans += 1;
+      return fullPlan(`/data/scan-${String(scans)}.json`);
+    },
+    renameTrack: () => "/lib/Album/Paper Girl.flac",
+  });
+  await openLane(/Names & tags/);
+  await userEvent.click(await screen.findByRole("button", { name: "Rename" }));
+  await screen.findByText(/1 fixed since the scan/);
+  await openPlan();
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Delete listed copies" }));
+
+  await userEvent.click(screen.getByRole("button", { name: "Scan again" }));
+
+  await waitFor(() => {
+    expect(screen.queryByText(/fixed since the scan/)).toBeNull();
+  });
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Delete listed copies" }).checked).toBe(true);
+  await openLane(/Names & tags/);
+  expect(await screen.findByText(/Old Name\.flac/)).toBeTruthy();
+});
+
+it("keeps every file when a delete is refused", async () => {
+  const deleteUntracked = vi.fn(() => null);
+  await scanned({ deleteUntracked });
+  await openLane(/Untracked/);
+
+  // One row.
+  const row = answerQuestions(false);
+  await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+  expect(await row.asked()).toContain("extra.flac");
+
+  // The ticked rows.
+  await userEvent.click(screen.getByRole("checkbox", { name: "Select every row" }));
+  const ticked = answerQuestions(false);
+  await userEvent.click(selectionBar().getByRole("button", { name: "Delete" }));
+  expect(await ticked.asked()).toContain("Delete 1 untracked file(s)?");
+
+  // The files picked in the folder pane.
+  await openLane(/Extra in folder/);
+  await userEvent.click(await screen.findByRole("button", { name: "Review files" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "extra.flac" }));
+  const picked = answerQuestions(false);
+  await userEvent.click(screen.getByRole("button", { name: "Delete selected" }));
+  expect(await picked.asked()).toContain("This cannot be undone.");
+  expect(deleteUntracked).not.toHaveBeenCalled();
+
+  answerQuestions(true);
+  await userEvent.click(screen.getByRole("button", { name: "Delete selected" }));
+  await waitFor(() => {
+    expect(deleteUntracked.mock.calls).toEqual([[{ path: "/lib/Album/extra.flac" }]]);
+  });
+});
+
+it("renames nothing when the rename is refused", async () => {
+  const renameTracks = vi.fn(() => ({ done: [], failed: [], logError: null }));
+  mockApp({ getSettings: () => onboarded, libraryMaintenance: () => maintenance(), renameTracks });
+  await renderApp("/library/maintenance");
+  await userEvent.click(await screen.findByRole("button", { name: "Scan the library" }));
+  await openLane(/Names & tags/);
+
+  const all = answerQuestions(false);
+  await userEvent.click(await screen.findByRole("button", { name: "Rename all 1 file" }));
+  expect(await all.asked()).toContain("Rename 1 file to their Discogs titles?");
+
+  await userEvent.click(screen.getByRole("checkbox", { name: "Select every row" }));
+  const ticked = answerQuestions(false);
+  await userEvent.click(selectionBar().getByRole("button", { name: "Rename" }));
+  expect(await ticked.asked()).toContain("Rename 1 file to their Discogs titles?");
+  expect(renameTracks).not.toHaveBeenCalled();
+});

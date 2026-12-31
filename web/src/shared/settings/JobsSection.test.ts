@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
+import { answerQuestions } from "@/app/testing-confirm";
 import { mockApp, renderApp, toastRegion } from "@/app/testing";
 import { events, type JobGroupDto, type JobsView } from "@/shared/ipc";
 
@@ -185,18 +186,21 @@ it("refetches from the Refresh button", async () => {
 
 it("clears failed history only after confirmation", async () => {
   const clearFailedJobs = vi.fn(() => 3);
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const { confirm, asked } = answerQuestions(false);
   try {
     mockApp({ getJobs: () => view([group({ count: 3 })]), clearFailedJobs });
     await renderApp("/settings?section=jobs");
 
     const clear = await screen.findByRole("button", { name: "Clear failed jobs" });
     await userEvent.click(clear);
+    await asked();
     expect(clearFailedJobs).not.toHaveBeenCalled();
 
     confirm.mockReturnValue(true);
     await userEvent.click(clear);
-    expect(clearFailedJobs).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(clearFailedJobs).toHaveBeenCalled();
+    });
     expect(await toastRegion().findByRole("group", { name: "Cleared 3 failed jobs" })).toBeTruthy();
   } finally {
     confirm.mockRestore();

@@ -1,5 +1,5 @@
 import type { BulkWords } from "@/shared/bulk-outcome";
-import { commands, type HealthRowDto } from "@/shared/ipc";
+import { commands, confirmAction, type HealthRowDto } from "@/shared/ipc";
 
 import { maintenanceRowIsName, maintenanceRowIsTag } from "./maintenance-display";
 import {
@@ -22,16 +22,16 @@ const DELETE = { verb: "Deleting", words: files("deleted") };
 
 type MissingRow = { release: number; position: string; path: string };
 
-export const startRenameAllNames = (args: {
+export const startRenameAllNames = async (args: {
   rows: HealthRowDto[];
   state: MaintenanceRunState;
   completeAuditRow: (row: HealthRowDto) => void;
-}): void => {
+}): Promise<void> => {
   const targets = args.rows.filter((row) => maintenanceRowIsName(row));
   if (targets.length === 0) {
     return;
   }
-  const ok = window.confirm(
+  const ok = await confirmAction(
     `Rename ${maintenanceFilesLabel(targets.length)} to their Discogs titles?\n\nEvery app holding the old paths — Rekordbox, playlists, cue sheets — stops resolving them. Each move is logged so they can be reconciled.`,
   );
   if (!ok) {
@@ -64,13 +64,13 @@ type Selected = {
   state: MaintenanceRunState;
 };
 
-export const runSelectedNameActions = (
+export const runSelectedNameActions = async (
   args: Selected & {
     kind: "rename" | "tag";
     rows: HealthRowDto[];
     completeAuditRow: (row: HealthRowDto) => void;
   },
-): void => {
+): Promise<void> => {
   const targets = args.rows.filter((row) => {
     if (!args.selected.has(auditRowKey(row))) {
       return false;
@@ -90,7 +90,7 @@ export const runSelectedNameActions = (
     );
     return;
   }
-  const ok = window.confirm(
+  const ok = await confirmAction(
     `Rename ${maintenanceFilesLabel(targets.length)} to their Discogs titles?\n\nEach rename is noted in the rename log.`,
   );
   if (ok) {
@@ -149,15 +149,15 @@ export const deleteUntrackedFiles = (args: {
   );
 };
 
-export const runSelectedUntrackedActions = (
+export const runSelectedUntrackedActions = async (
   args: Selected & { rows: { path: string }[]; completeUntrackedRow: (path: string) => void },
-): void => {
+): Promise<void> => {
   const paths = args.rows.map((row) => row.path).filter((path) => args.selected.has(untrackedRowKey(path)));
   if (
     paths.length === 0 ||
-    !window.confirm(
+    !(await confirmAction(
       `Delete ${String(paths.length)} untracked file(s)?\n\nEach deletion is noted in the deletion log.`,
-    )
+    ))
   ) {
     return;
   }

@@ -8,6 +8,7 @@ import { engineStatusQuery, releaseKeys, useQualityBands } from "@/app/queries";
 import { tierOfFile } from "@/shared/quality-tier";
 import {
   commands,
+  confirmAction,
   errorMessage,
   type MatchDto,
   type PickDto,
@@ -311,7 +312,7 @@ type ReleaseAction = {
   label: string;
   icon: IconName;
   danger?: boolean;
-  run: () => void;
+  run: () => unknown;
 };
 
 /** A running or waiting search is the page's current work: it sits beside the action it will feed. */
@@ -407,13 +408,13 @@ const remove = useMutation({
   onError: removeRefusal.onError,
 });
 
-const confirmRemove = () => {
+const confirmRemove = async () => {
   const current = view.value;
   if (!current) {
     return;
   }
   const line = `${current.release.artist} — ${current.release.title}`;
-  const confirmed = window.confirm(
+  const confirmed = await confirmAction(
     `Remove “${line}” from the app?\n\n` +
       "Its tracklist, sources and timeline are deleted. Files already filed stay on disk.",
   );
@@ -462,12 +463,12 @@ const deleteFiledTrack = useMutation({
   },
 });
 
-const confirmDeleteFiledTrack = (track: TrackRow) => {
+const confirmDeleteFiledTrack = async (track: TrackRow) => {
   const path = track.filedPath ?? "the filed copy";
   const hunting = view.value?.release.hunting
     ? "\n\nThis release is hunting; it will download the track again."
     : "";
-  const confirmed = window.confirm(
+  const confirmed = await confirmAction(
     `Permanently delete “${track.title}” from the library?\n\n${path}\n\n` +
       `The file is deleted from disk and noted in the deletion log; there is no undo. The track stays on the release, missing.${hunting}`,
   );
@@ -493,9 +494,9 @@ const removeRow = useMutation({
   },
 });
 
-const confirmRemoveRow = (track: TrackRow) => {
+const confirmRemoveRow = async (track: TrackRow) => {
   const file = track.filedPath ? `\n\nIts file is deleted and logged:\n${track.filedPath}` : "";
-  const confirmed = window.confirm(
+  const confirmed = await confirmAction(
     `Remove “${track.title}” from this release?${file}\n\n` +
       "The tracklist will no longer list it. A Discogs tracklist refresh can add it back if Discogs lists it.",
   );
@@ -521,7 +522,7 @@ const deleteFiles = useMutation({
   },
 });
 
-const confirmDeleteFiles = () => {
+const confirmDeleteFiles = async () => {
   const current = view.value;
   if (!current) {
     return;
@@ -537,7 +538,7 @@ const confirmDeleteFiles = () => {
   const hunting = current.release.hunting
     ? "\n\nThis release is hunting; it will download the tracks again."
     : "";
-  const confirmed = window.confirm(
+  const confirmed = await confirmAction(
     `Permanently delete ${String(filed)} ${filed === 1 ? "file" : "files"} of “${current.release.artist} — ${current.release.title}”?\n\n` +
       `Folder: ${folder}\n\nThe files are deleted from disk and noted in the deletion log; there is no undo. ` +
       `The tracks stay on the release, missing.${hunting}`,

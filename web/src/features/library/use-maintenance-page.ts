@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import {
   commands,
+  confirmAction,
   errorMessage,
   type DuplicateCopyDto,
   type DuplicateDto,
@@ -357,9 +358,9 @@ export const useMaintenancePage = () => {
     }
     const preview = drops.map((copy) => displayPath(copy.path)).join("\n");
     if (
-      !window.confirm(
+      !(await confirmAction(
         `Drop ${maintenanceFilesLabel(drops.length)} and keep one?\n\nKeep: ${displayPath(keeper)}\n\n${preview}`,
-      )
+      ))
     ) {
       return;
     }
@@ -394,7 +395,7 @@ export const useMaintenancePage = () => {
   const runState: MaintenanceRunState = { running, stopRequested, progress };
 
   const startRename = () => {
-    startRenameAllNames({
+    void startRenameAllNames({
       rows: rows.value,
       state: runState,
       completeAuditRow,
@@ -542,26 +543,22 @@ export const useMaintenancePage = () => {
     onMutate: () => {
       notify.dismiss(MAINTENANCE_APPLY_TOAST);
     },
-    mutationFn: (jsonPath: string) => {
+    mutationFn: ({ jsonPath, options }: { jsonPath: string; options: MaintenanceApplyOptions }) => {
       markMaintenanceOpRunning("apply");
-      return commands.applyLibraryMaintenance(jsonPath, {
-        retag: applyRetag.value,
-        deleteCopies: applyDelete.value,
-        clearStaleRefs: applyClearStale.value,
-      } satisfies MaintenanceApplyOptions);
+      return commands.applyLibraryMaintenance(jsonPath, options);
     },
-    onSuccess: (data) => {
-      const tagged = applyRetag.value ? data.tagged : 0;
-      const deleted = applyDelete.value ? data.deleted : 0;
-      const cleared = applyClearStale.value ? data.cleared : 0;
+    onSuccess: (data, { options }) => {
+      const tagged = options.retag ? data.tagged : 0;
+      const deleted = options.deleteCopies ? data.deleted : 0;
+      const cleared = options.clearStaleRefs ? data.cleared : 0;
       // Retag walks the saved plan. Writes can be 0 when paths are already correct or missing —
       // those items are still done once the pass finishes (same as clear-stale emptying the lane).
       const plannedTags = scanResult.value?.tagChanges ?? 0;
-      const tagPlanDone = applyRetag.value && !data.canceled ? plannedTags : applyRetag.value ? tagged : 0;
+      const tagPlanDone = options.retag && !data.canceled ? plannedTags : tagged;
       patchPlanRemaining(tagPlanDone, deleted, cleared);
       applySettled.value = true;
       const bits = [
-        applyRetag.value && tagPlanDone > 0
+        options.retag && tagPlanDone > 0
           ? tagged > 0
             ? `retagged ${String(tagged)}`
             : `finished retag plan (${String(tagPlanDone)}, nothing left to write)`
@@ -596,7 +593,7 @@ export const useMaintenancePage = () => {
     void requestStop(applyStopping, "apply");
   };
 
-  const applyBulk = () => {
+  const applyBulk = async () => {
     const jsonPath = scanResult.value?.jsonPath;
     const tagChanges = scanResult.value?.tagChanges ?? 0;
     const deletions = scanResult.value?.deletions ?? 0;
@@ -615,11 +612,17 @@ export const useMaintenancePage = () => {
       willDelete ? `delete ${String(deletions)} listed copies` : null,
       willClear ? `clear ${String(staleClears)} broken references` : null,
     ].filter((part) => part !== null);
-    const confirmed = window.confirm(
+    // Read before asking: the page stays live behind the dialog.
+    const options: MaintenanceApplyOptions = {
+      retag: applyRetag.value,
+      deleteCopies: applyDelete.value,
+      clearStaleRefs: applyClearStale.value,
+    };
+    const confirmed = await confirmAction(
       `Apply: ${parts.join(" and ")}?\n\nOnly paths from the saved report are touched.`,
     );
     if (confirmed) {
-      apply.mutate(jsonPath);
+      apply.mutate({ jsonPath, options });
     }
   };
 
@@ -726,26 +729,29 @@ export const useMaintenancePage = () => {
     extraSelection.value = next;
   };
 
-  const deleteExtraSelection = () => {
+  const deleteExtraSelection = async () => {
+    const inspected = extraInspector.value;
     const paths = [...extraSelection.value];
     if (paths.length === 0) {
       return;
     }
     const preview = paths.map((path) => pathInLibrary(path, libraryRoot.value)).join("\n");
     if (
-      window.confirm(
+      await confirmAction(
         `Delete ${maintenanceFilesLabel(paths.length)} from the library?\n\n${preview}\n\nThis cannot be undone.`,
       )
     ) {
       deleteUntrackedFiles({ paths, untick, state: runState, completeUntrackedRow });
-      closeExtraInspector();
+      if (extraInspector.value === inspected) {
+        closeExtraInspector();
+      }
     }
   };
 
   const displayPath = (path: string) => pathInLibrary(path, libraryRoot.value);
 
-  const confirmDelete = (path: string) => {
-    if (window.confirm(`Delete this file from the library?\n\n${displayPath(path)}`)) {
+  const confirmDelete = async (path: string) => {
+    if (await confirmAction(`Delete this file from the library?\n\n${displayPath(path)}`)) {
       remove.mutate(path);
     }
   };
@@ -781,7 +787,7 @@ export const useMaintenancePage = () => {
   };
 
   const runSelectedNames = (kind: "rename" | "tag") => {
-    runSelectedNameActions({
+    void runSelectedNameActions({
       kind,
       selected: selected.value,
       rows: rows.value,
@@ -812,7 +818,7 @@ export const useMaintenancePage = () => {
   };
 
   const runSelectedUntracked = () => {
-    runSelectedUntrackedActions({
+    void runSelectedUntrackedActions({
       selected: selected.value,
       rows: untracked.value,
       state: runState,
