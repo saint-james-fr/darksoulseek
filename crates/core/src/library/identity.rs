@@ -64,14 +64,27 @@ fn same_inode(_left: &Path, _right: &Path) -> bool {
     false
 }
 
-/// Whether any of `paths` is the file `wanted` names. The disk is asked only about names that could be equal, so a
-/// whole library's rows are cheap to check.
+/// Whether any of `paths` is the file `wanted` names. The disk is asked about names that could be equal, and about
+/// links, which open a file of any name.
+///
+/// ponytail: one look at the disk per path to know the links, a second or more for a large library on a network share.
+/// Remember them if a delete there feels slow.
 #[must_use]
 pub fn holds<'a>(paths: impl IntoIterator<Item = &'a Path>, wanted: &Path) -> bool {
     let key = file_fold_key(wanted);
     paths
         .into_iter()
-        .any(|path| file_fold_key(path) == key && same_file(path, wanted))
+        .any(|path| (file_fold_key(path) == key || path.is_symlink()) && same_file(path, wanted))
+}
+
+/// What the links among `paths` open: the same songs under their own names.
+#[must_use]
+pub fn behind_links<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<PathBuf> {
+    paths
+        .into_iter()
+        .filter(|path| path.is_symlink())
+        .filter_map(|path| path.canonicalize().ok())
+        .collect()
 }
 
 /// `path` relative to `root`, whichever way the accents of either are encoded. `None` when it is not under `root`,

@@ -1,6 +1,9 @@
 use std::path::Path;
 
+use super::FiledTrack;
 use crate::library::clean_file_name;
+use crate::library::present::may_be_one_place;
+use crate::library::target::tagged_position;
 
 /// Words that say which version a file is, or what kind of track, but not which song. Two different songs of one EP
 /// both end in "(Original Mix)", so sharing only these proves nothing.
@@ -65,6 +68,59 @@ pub fn same_track_name(left: &Path, right: &Path) -> bool {
     left_words == right_words
         || left.ends_with_title(&right_words)
         || right.ends_with_title(&left_words)
+}
+
+/// Whether two filed tracks of one release are two places on the record. A record can hold two songs of one title
+/// ("Untitled" on A1 and B1), so a title that stands in two places never proves a copy, whichever of them is asked.
+pub(super) fn are_two_tracks(left: &FiledTrack, right: &FiledTrack) -> bool {
+    !may_be_one_place(&left.position, &right.position)
+        || title_stands_twice(left)
+        || title_stands_twice(right)
+}
+
+fn title_stands_twice(track: &FiledTrack) -> bool {
+    let places: Vec<&String> = track
+        .same_title_at
+        .iter()
+        .chain([&track.position])
+        .collect();
+    places
+        .iter()
+        .any(|one| places.iter().any(|other| !may_be_one_place(one, other)))
+}
+
+/// Whether a file nobody is filed on says it is another track of the release than `kept`, or could be. The number in
+/// front of its name says so, or the one in its tags.
+pub(super) fn is_another_track(file: &Path, kept: &FiledTrack) -> bool {
+    let in_front = Name::of(file).position.join("-");
+    let position = if in_front.is_empty() {
+        let tagged = tagged_position(file).unwrap_or_default();
+        tagged
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    } else {
+        in_front
+    };
+    if title_stands_twice(kept) {
+        // It must name this place, and this place alone.
+        let others: Vec<&String> = kept
+            .same_title_at
+            .iter()
+            .filter(|other| !may_be_one_place(other, &kept.position))
+            .collect();
+        return position.is_empty()
+            || others.is_empty()
+            || !may_be_one_place(&position, &kept.position)
+            || others
+                .iter()
+                .any(|other| may_be_one_place(&position, other));
+    }
+    // A digital file counts "5" what the vinyl calls "B1", so only two numbers of one kind can disagree.
+    let vinyl = |position: &str| position.starts_with(|c: char| c.is_ascii_alphabetic());
+    vinyl(&position) == vinyl(&kept.position) && !may_be_one_place(&position, &kept.position)
 }
 
 struct Name {

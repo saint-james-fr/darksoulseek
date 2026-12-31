@@ -141,7 +141,7 @@ export const commands = {
 	/**  Deletes a library file no track points at. */
 	deleteUntracked: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_untracked", { path }, options),
 	/**  Deletes one filed track's file, appends it to the delete log, and returns the track to missing. */
-	deleteFiledTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_filed_track", { release, position }, options),
+	deleteFiledTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_filed_track", { release, position }, options),
 	/**  Removes a row from a release, deleting and logging its file when the row is filed. */
 	removeTrack: (release: number, position: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_track", { release, position }, options),
 	/**  Deletes every filed file of a release, logging each path. Returns how many files were removed. */
@@ -606,6 +606,8 @@ export type HealthDto = {
 	extraCopies: ExtraCopyDto[],
 	/**  Files that hold one track more than once. Listed, never deleted: which copy to keep is the reader's call. */
 	duplicates: DuplicateDto[],
+	/**  Files that several tracks are filed on. A report of an older version has none. */
+	shared?: SharedFileDto[],
 	/**  Album folders with audio on disk but no filed track in that folder. */
 	orphanFolders?: OrphanFolderDto[],
 	/**  Where deletions are logged, so another app (Rekordbox) can drop the same paths. */
@@ -1103,6 +1105,21 @@ export type SettingsDto = {
 
 export type SeverityDto = "ok" | "pending" | "fail";
 
+/**  One file that several tracks are filed on. The user picks the track that keeps it. */
+export type SharedFileDto = {
+	path: string,
+	tracks: SharedTrackDto[],
+};
+
+/**  One track of a [`SharedFileDto`]. */
+export type SharedTrackDto = {
+	release: number,
+	artist: string,
+	album: string,
+	position: string,
+	title: string,
+};
+
 export type SortDto = "artist" | "artist_desc" | "title" | "title_desc" | "year" | "year_asc" | "added" | "added_asc" | "finished" | "finished_asc" | "searched" | "searched_asc";
 
 /**  The size check: every file's size fits what it claims, some can't be checked, or some contradict it. */
@@ -1338,7 +1355,7 @@ export type MockCommandHandlers = {
     writeDiagnostics: () => string | Promise<string>,
     fileTracks: (args: { rows: BatchRowDto[] }) => BatchResultDto | Promise<BatchResultDto>,
     deleteUntracked: (args: { path: string }) => null | Promise<null>,
-    deleteFiledTrack: (args: { release: number; position: string }) => null | Promise<null>,
+    deleteFiledTrack: (args: { release: number; position: string }) => boolean | Promise<boolean>,
     removeTrack: (args: { release: number; position: string }) => null | Promise<null>,
     deleteReleaseFiles: (args: { release: number }) => number | Promise<number>,
     readLibraryPathLog: (args: { kind: string }) => string | Promise<string>,

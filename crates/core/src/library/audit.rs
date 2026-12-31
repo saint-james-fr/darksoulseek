@@ -85,6 +85,10 @@ pub fn audit<'a>(files: impl IntoIterator<Item = (&'a FiledTrack, IdentityRead)>
     let mut report = AuditReport::default();
     for (track, read) in files {
         report.filed += 1;
+        // Whatever the file says, it is right for one of its tracks and wrong for the other.
+        if track.shared && matches!(read, IdentityRead::Tags(_)) {
+            continue;
+        }
         match classify(track, &read) {
             Some(class) => report.rows.push(row_for(track, &read, class)),
             None => report.agree += 1,
@@ -191,6 +195,8 @@ mod tests {
             album: "Album".into(),
             title: title.into(),
             position: "A1".into(),
+            same_title_at: Vec::new(),
+            shared: false,
             year: None,
             genres: Vec::new(),
             styles: Vec::new(),

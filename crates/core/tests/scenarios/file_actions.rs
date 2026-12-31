@@ -12,6 +12,8 @@ use std::process::Command;
 use domain::{FileId, Input, Position, ReleaseId, TrackOutcome};
 use dss_core::jobs::Origin;
 use dss_core::library::LocalFileError;
+use dss_core::library::audit::AuditClass;
+use dss_core::library::scan::LibraryScan;
 use dss_core::library::tools::{CopyCandidate, CopyReason};
 use dss_testkit::{World, release_tracks};
 
@@ -134,6 +136,12 @@ impl Shelf {
         fs::read_to_string(&self.log).map_or(0, |text| text.lines().count().saturating_sub(1))
     }
 
+    fn scan(&self) -> LibraryScan {
+        let scan = self.world.app().scan_library(None, || false, |_, _, _| {});
+        let found = self.world.block_on(scan).expect("the library is there");
+        found.expect("nobody stopped it")
+    }
+
     /// Another release with a track of its own filed on `path`.
     fn filed_by_another_release(&mut self, path: &Path) {
         let other = self
@@ -237,6 +245,57 @@ fn a_copy_stays_while_the_file_to_keep_is_gone_or_damaged() {
     let refused = shelf.drop_copy(&keeper, &extra);
     assert!(matches!(refused, Err(LocalFileError::NoFile(_))));
     assert!(extra.exists());
+}
+
+#[test]
+fn two_tracks_of_one_title_are_never_copies_of_each_other() {
+    let mut shelf = Shelf::new(&[("A1", "Untitled"), ("B1", "Untitled"), ("1", "Untitled")]);
+    let first = shelf.filed("A1", "Untitled.flac", 5);
+    let second = shelf.filed("B1", "Untitled (2).flac", 6);
+    // It repeats A1 or B1, and nothing says which.
+    let either = shelf.filed("1", "Untitled (3).flac", 5);
+    // The bulk plan deletes without asking for each file.
+    let lossy = shelf.on_disk("Untitled (2).mp3", 5);
+
+    let found = shelf.scan();
+    assert_eq!(found.duplicates, []);
+    assert_eq!(found.plan.deletions(), 0, "{:?}", found.plan);
+
+    for (keeper, gone) in [(&first, &second), (&second, &first), (&first, &either)] {
+        let refused = shelf.drop_copy(keeper, gone);
+        assert!(
+            matches!(refused, Err(LocalFileError::NotAllowed(_))),
+            "{refused:?}"
+        );
+    }
+    let refused = shelf.delete_listed(&lossy, &first);
+    assert!(
+        matches!(refused, Err(LocalFileError::NotAllowed(_))),
+        "{refused:?}"
+    );
+    assert_eq!(shelf.names().len(), 4);
+}
+
+#[test]
+fn a_copy_of_a_title_that_stands_twice_must_say_which_one_it_is() {
+    // B1 was never downloaded, so only the tracklist knows of it.
+    let mut shelf = Shelf::new(&[("A1", "Untitled"), ("B1", "Untitled")]);
+    let kept = shelf.filed("A1", "Untitled.flac", 5);
+    shelf.on_disk("Untitled (2).mp3", 5);
+    shelf.on_disk("B1 Untitled.mp3", 5);
+    shelf.on_disk("01 Untitled.mp3", 5);
+    let copy = shelf.on_disk("A1 Untitled.mp3", 5);
+
+    let found = shelf.scan();
+
+    let planned: Vec<_> = found
+        .plan
+        .releases
+        .iter()
+        .flat_map(|release| &release.candidates)
+        .map(|candidate| (&candidate.path, &candidate.kept))
+        .collect();
+    assert_eq!(planned, [(&copy, &kept)]);
 }
 
 // --- copies a saved report lists ---
@@ -356,6 +415,31 @@ fn a_filed_file_is_never_deleted_as_untracked_however_its_name_is_spelled() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn the_song_behind_a_filed_link_is_neither_untracked_nor_deleted() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+    // In its own folder, and in one no track is filed in.
+    let elsewhere = shelf.world.library_root().join("Rips/a1_paper.flac");
+    for real in [shelf.album.join("a1_paper.flac"), elsewhere] {
+        song(&real, 5);
+        let link = shelf.album.join("Paper Girl.flac");
+        drop(fs::remove_file(&link));
+        std::os::unix::fs::symlink(&real, &link).expect("the link");
+        file_on(&mut shelf.world, shelf.release, "A1", &link);
+
+        let found = shelf.scan();
+        assert_eq!(found.untracked, []);
+        assert_eq!(found.orphan_folders, []);
+        assert!(matches!(
+            shelf.delete_untracked(&real),
+            Err(LocalFileError::Referenced)
+        ));
+        assert!(link.is_file(), "the song still plays");
+        fs::remove_file(&real).expect("the next case");
+    }
+}
+
 #[test]
 fn a_file_outside_the_library_is_not_the_apps_to_delete() {
     let shelf = Shelf::new(&[("A1", "Paper Girl")]);
@@ -372,6 +456,158 @@ fn a_file_outside_the_library_is_not_the_apps_to_delete() {
         ));
     }
     assert!(outside.exists());
+}
+
+// --- two tracks on one file, which a version before 2.6 could store ---
+
+/// One file with `positions` filed on it.
+fn filed_on_one(shelf: &mut Shelf, positions: &[&str], name: &str) -> PathBuf {
+    let path = shelf.on_disk(name, 5);
+    for position in positions {
+        file_on(&mut shelf.world, shelf.release, position, &path);
+    }
+    path
+}
+
+#[test]
+fn a_shared_file_goes_with_its_last_track_only() {
+    let mut shelf = Shelf::new(&[("A1", "Intro"), ("B1", "Intro"), ("C1", "Intro")]);
+    let path = filed_on_one(&mut shelf, &["A1", "B1", "C1"], "Intro.flac");
+    let (world, app, log) = (&shelf.world, shelf.world.app(), &shelf.log);
+
+    let deleted = world.block_on(app.delete_filed_track(shelf.release, at("A1"), log));
+    assert!(!deleted.expect("the filing goes"), "but not the file");
+    world
+        .block_on(app.remove_track(shelf.release, at("B1"), log))
+        .expect("the row goes");
+    assert!(path.exists());
+    assert_eq!(shelf.filed_at("A1"), None);
+    assert_eq!(shelf.filed_at("C1"), Some(path.clone()));
+    assert_eq!(shelf.logged(), 0, "other apps still find the file");
+
+    let deleted = world.block_on(app.delete_filed_track(shelf.release, at("C1"), log));
+    assert!(deleted.expect("the last one"));
+    assert!(!path.exists());
+    assert_eq!(shelf.logged(), 1);
+}
+
+#[test]
+fn deleting_the_files_of_a_release_keeps_the_one_another_release_uses() {
+    let mut shelf = Shelf::new(&[("A1", "Intro"), ("A2", "Outro")]);
+    let shared = shelf.filed("A1", "Intro.flac", 5);
+    let own = shelf.filed("A2", "Outro.flac", 5);
+    shelf.filed_by_another_release(&shared);
+
+    let deleted = shelf.world.block_on(
+        shelf
+            .world
+            .app()
+            .delete_release_files(shelf.release, &shelf.log),
+    );
+
+    assert_eq!(deleted.expect("both filings go"), 1);
+    assert!(shared.exists() && !own.exists());
+    assert_eq!((shelf.filed_at("A1"), shelf.filed_at("A2")), (None, None));
+}
+
+#[test]
+fn a_shared_file_is_neither_renamed_nor_tagged_until_one_track_has_it() {
+    let mut shelf = Shelf::new(&[("A1", "Intro"), ("B1", "Outro")]);
+    let path = filed_on_one(&mut shelf, &["A1", "B1"], "whose.flac");
+    let before = fs::read(&path).expect("read");
+    let tag = |shelf: &Shelf, position| {
+        shelf.world.block_on(
+            shelf
+                .world
+                .app()
+                .write_track_tags(shelf.release, at(position)),
+        )
+    };
+
+    for position in ["A1", "B1"] {
+        assert!(matches!(
+            shelf.rename(position),
+            Err(LocalFileError::Referenced)
+        ));
+        assert!(matches!(
+            tag(&shelf, position),
+            Err(LocalFileError::Referenced)
+        ));
+    }
+    assert_eq!(fs::read(&path).expect("read"), before);
+
+    // The user says that it is B1.
+    shelf
+        .world
+        .block_on(shelf.world.app().clear_stale_filed(shelf.release, at("A1")))
+        .expect("the file stays with the other track");
+    assert_eq!(shelf.filed_at("A1"), None);
+    tag(&shelf, "B1").expect("one track, one title");
+    shelf.rename("B1").expect("and one name");
+    assert_eq!(shelf.filed_at("B1"), Some(shelf.album.join("Outro.flac")));
+    let again = shelf
+        .world
+        .block_on(shelf.world.app().clear_stale_filed(shelf.release, at("B1")));
+    assert!(matches!(again, Err(LocalFileError::NotAllowed(_))));
+}
+
+#[test]
+fn a_scan_names_the_tracks_of_a_shared_file_and_plans_nothing_for_it() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl"), ("1", "Paper Girl"), ("B1", "Tears")]);
+    let path = filed_on_one(&mut shelf, &["A1", "B1"], "Paper Girl.flac");
+    shelf.filed_by_another_release(&path);
+    // Each looks like a copy of A1, whose file may well be the song of B1.
+    let lossy = shelf.on_disk("A1 Paper Girl.mp3", 5);
+    assert_eq!(shelf.scan().plan.deletions(), 0);
+    let refused = shelf.delete_listed(&lossy, &path);
+    assert!(matches!(refused, Err(LocalFileError::NotAllowed(_))));
+    fs::remove_file(&lossy).expect("the test is done with it");
+    let copy = shelf.filed("1", "01 Paper Girl.flac", 5);
+
+    let found = shelf.scan();
+
+    let shared: Vec<Vec<_>> = found
+        .shared
+        .iter()
+        .map(|tracks| {
+            tracks
+                .iter()
+                .map(|track| (track.release.0, track.position.as_str()))
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        shared,
+        [[(1, "A1"), (1, "B1"), (2, "9")]],
+        "each track is named, whatever its release"
+    );
+    assert_eq!(found.duplicates, []);
+    assert_eq!(found.plan.deletions(), 0);
+    assert!(found.audit.rows.iter().all(|row| row.position == "1"));
+    let planned = found.plan.releases.iter().flat_map(|one| &one.changes);
+    assert_eq!(
+        planned.map(|change| &change.path).collect::<Vec<_>>(),
+        [&copy]
+    );
+
+    for (keeper, gone) in [(&path, &copy), (&copy, &path)] {
+        let refused = shelf.drop_copy(keeper, gone);
+        assert!(matches!(refused, Err(LocalFileError::Referenced)));
+        assert!(gone.exists());
+    }
+}
+
+#[test]
+fn a_file_that_is_gone_is_missing_not_shared() {
+    let mut shelf = Shelf::new(&[("A1", "Intro"), ("B1", "Outro"), ("C1", "Coda")]);
+    let path = filed_on_one(&mut shelf, &["A1", "B1"], "Intro.flac");
+    shelf.filed("C1", "Coda.flac", 5);
+    fs::remove_file(&path).expect("gone");
+
+    let found = shelf.scan();
+
+    assert_eq!(found.shared, Vec::<Vec<_>>::new());
+    assert_eq!(found.audit.count(AuditClass::MissingFile), 2);
 }
 
 // --- a library that is not there ---
@@ -396,7 +632,11 @@ fn nothing_is_cleared_while_the_library_drive_is_away() {
     };
     let world = &shelf.world;
     unavailable(world.block_on(app.clear_stale_filed(shelf.release, at("A1"))));
-    unavailable(world.block_on(app.delete_filed_track(shelf.release, at("A1"), &shelf.log)));
+    unavailable(
+        world
+            .block_on(app.delete_filed_track(shelf.release, at("A1"), &shelf.log))
+            .map(drop),
+    );
     unavailable(world.block_on(app.remove_track(shelf.release, at("A1"), &shelf.log)));
     unavailable(
         world
@@ -474,6 +714,31 @@ fn a_file_on_disk_is_filed_once() {
         before,
         "the second title was never written into the first track's file"
     );
+}
+
+#[test]
+fn an_old_report_does_not_file_a_song_as_another_track() {
+    // A version that paired by number alone took "A1 Intro" for B1.
+    let shelf = Shelf::new(&[("A1", "Intro"), ("B1", "Outro")]);
+    let path = shelf.on_disk("A1 Intro.flac", 5);
+    let before = fs::read(&path).expect("read");
+    let file = |position: &str| {
+        shelf.world.block_on(shelf.world.app().file_local_file(
+            shelf.release,
+            at(position),
+            path.clone(),
+        ))
+    };
+
+    let refused = file("B1");
+    assert!(
+        matches!(&refused, Err(LocalFileError::NotAllowed(why)) if why.contains("scan again")),
+        "{refused:?}"
+    );
+    assert_eq!(shelf.filed_at("B1"), None);
+    assert_eq!(fs::read(&path).expect("read"), before, "nothing was tagged");
+
+    file("A1").expect("the track its name says");
 }
 
 #[test]
@@ -598,6 +863,49 @@ fn a_rename_never_takes_a_name_that_is_in_use() {
     fs::rename(&first, shelf.log.with_file_name("away.flac")).expect("away");
     let kept = shelf.rename("B1").expect("nothing to do");
     assert_eq!(kept, shelf.album.join("Paper Girl (2).flac"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rename_onto_a_link_to_the_song_keeps_the_song() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+    let real = shelf.filed("A1", "01 wrong.flac", 5);
+    std::os::unix::fs::symlink(&real, shelf.album.join("Paper Girl.flac")).expect("the link");
+
+    let new = shelf.rename("A1").expect("renamed");
+
+    assert_eq!(new, shelf.album.join("Paper Girl (2).flac"));
+    assert!(new.is_file() && !new.is_symlink());
+    assert_eq!(shelf.filed_at("A1"), Some(new.clone()));
+    assert_eq!(shelf.rename("A1").expect("nothing to do"), new);
+}
+
+#[cfg(unix)]
+#[test]
+fn renaming_a_filed_link_never_replaces_the_song_behind_it() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+    let real = shelf.on_disk("Paper Girl.flac", 5);
+    let link = shelf.album.join("01 wrong.flac");
+    std::os::unix::fs::symlink(&real, &link).expect("the link");
+    file_on(&mut shelf.world, shelf.release, "A1", &link);
+
+    let new = shelf.rename("A1").expect("renamed");
+
+    assert!(real.is_file() && !real.is_symlink(), "the song itself");
+    assert!(new.is_symlink() && new.is_file());
+    assert_eq!(shelf.rename("A1").expect("nothing to do"), new);
+}
+
+/// macOS drops such a character when it looks a name up on an HFS+ volume. Everywhere else these are two names.
+#[test]
+fn a_rename_the_volume_does_not_see_keeps_the_song() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+    shelf.filed("A1", "Paper\u{200e} Girl.flac", 5);
+
+    shelf.rename("A1").expect("renamed");
+
+    assert!(shelf.filed_at("A1").expect("filed").is_file());
+    assert_eq!(shelf.names().len(), 1);
 }
 
 #[test]

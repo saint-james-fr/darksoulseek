@@ -130,7 +130,7 @@ macro_rules! commands {
             /// Deletes a library file no track points at.
             call tools::delete_untracked(path: String) -> ();
             /// Deletes one filed track's file, appends it to the delete log, and returns the track to missing.
-            call tools::delete_filed_track(release: u32, position: String) -> ();
+            call tools::delete_filed_track(release: u32, position: String) -> bool;
             /// Removes a row from a release, deleting and logging its file when the row is filed.
             call tools::remove_track(release: u32, position: String) -> ();
             /// Deletes every filed file of a release, logging each path. Returns how many files were removed.

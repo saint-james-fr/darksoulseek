@@ -5,6 +5,7 @@ use domain::search::{is_credited_variant, library_stem, normalize_for_match};
 use domain::{FileId, ReleaseId};
 
 use super::FiledTrack;
+use super::names::are_two_tracks;
 use crate::library::identity::path_key;
 use crate::library::read_audio;
 
@@ -39,7 +40,8 @@ impl Duplicates {
 ///
 /// One: `library_stem` is the key, so a position difference or a "(2)" copy counter does not hide a duplicate — the
 /// same rule the filing gate uses. A record can also hold two tracks of one title, so the lengths have to agree too
-/// (within [`SAME_FILE_SECS`]), and a number the title itself ends with ("Etude (2)") is never read as a counter.
+/// (within [`SAME_FILE_SECS`]), the positions must be able to be one place on the record ("A1" and "1", never "A1" and
+/// "B1"), and a number the title itself ends with ("Etude (2)") is never read as a counter.
 ///
 /// Two: a folder can hold the same album twice under two naming conventions, one of which repeats the performing
 /// artist in the file name ("1. The 24-Carat Black - Synopsis One…" beside "01. Synopsis One…"). The release artist
@@ -51,8 +53,10 @@ impl Duplicates {
 /// Nothing here deletes. A duplicate is a claim about which file to keep, and that call is the reader's.
 #[must_use]
 pub fn duplicates(tracks: &[FiledTrack]) -> Vec<Duplicates> {
-    let mut groups = exact_duplicates(tracks);
-    groups.extend(credited_duplicates(tracks, &groups));
+    // A file of two tracks may hold the other one's song: it is no proof of a copy, and never the one to drop.
+    let tracks: Vec<&FiledTrack> = tracks.iter().filter(|track| !track.shared).collect();
+    let mut groups = exact_duplicates(&tracks);
+    groups.extend(credited_duplicates(&tracks, &groups));
     groups
 }
 
@@ -63,10 +67,10 @@ const SAME_PERFORMANCE_SECS: f64 = 5.0;
 /// Copies of one recording: the same rip in another format differs by the encoder's padding, no more.
 const SAME_FILE_SECS: u32 = 2;
 
-fn exact_duplicates(tracks: &[FiledTrack]) -> Vec<Duplicates> {
+fn exact_duplicates(tracks: &[&FiledTrack]) -> Vec<Duplicates> {
     let mut by_key: BTreeMap<(ReleaseId, String, Option<String>), Vec<&FiledTrack>> =
         BTreeMap::new();
-    for track in tracks {
+    for &track in tracks {
         by_key
             .entry((track.release, stem_of(track), closing_number(&track.title)))
             .or_default()
@@ -104,10 +108,10 @@ fn same_length_groups<'a>(tracks: &[&'a FiledTrack]) -> Vec<Vec<&'a FiledTrack>>
         let Some(secs) = read_audio(&track.path).and_then(|truth| truth.duration_secs) else {
             continue;
         };
-        match groups
-            .iter_mut()
-            .find(|(first, _)| first.abs_diff(secs) <= SAME_FILE_SECS)
-        {
+        match groups.iter_mut().find(|(first, group)| {
+            first.abs_diff(secs) <= SAME_FILE_SECS
+                && !group.iter().any(|other| are_two_tracks(other, track))
+        }) {
             Some((_, group)) => group.push(track),
             None => groups.push((secs, vec![track])),
         }
@@ -135,7 +139,7 @@ fn closing_number(title: &str) -> Option<String> {
 }
 
 /// The second pass: one file per (release, stem) that pass one left alone, paired with another by credited title.
-fn credited_duplicates(tracks: &[FiledTrack], taken: &[Duplicates]) -> Vec<Duplicates> {
+fn credited_duplicates(tracks: &[&FiledTrack], taken: &[Duplicates]) -> Vec<Duplicates> {
     let paired: std::collections::HashSet<PathBuf> = taken
         .iter()
         .flat_map(|group| group.copies.iter().map(|copy| copy.path.clone()))
@@ -143,7 +147,7 @@ fn credited_duplicates(tracks: &[FiledTrack], taken: &[Duplicates]) -> Vec<Dupli
     let loose: Vec<(&FiledTrack, String)> = tracks
         .iter()
         .filter(|track| !paired.contains(&track.path))
-        .map(|track| (track, stem_of(track)))
+        .map(|&track| (track, stem_of(track)))
         .collect();
 
     let mut used = std::collections::HashSet::new();
@@ -157,6 +161,7 @@ fn credited_duplicates(tracks: &[FiledTrack], taken: &[Duplicates]) -> Vec<Dupli
                 && other.path != track.path
                 && !used.contains(&other.path)
                 && is_credited_variant(other_key, key)
+                && !are_two_tracks(track, other)
                 && same_performance(track, other)
         }) else {
             continue;
