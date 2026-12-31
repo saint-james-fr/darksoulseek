@@ -12,6 +12,7 @@ use serde::{Serialize, Serializer};
 
 use domain::ReleaseId;
 
+use super::present::{file_names, missing_but_present};
 use super::tags::{TagPatch, patch_for_track};
 use super::tools::{CopyCandidate, ExtraCopyFolder, FiledTrack, FolderScan, by_folder, catalog_of};
 
@@ -280,55 +281,6 @@ pub struct MissingButPresent {
     pub path: PathBuf,
 }
 
-/// Finds the missing tracks whose files the folder actually holds.
-///
-/// A release with missing tracks is not evidence of anything: most are simply not downloaded. This pairs a missing
-/// track with a file whose name starts with the same number as the track's position, which is the rule the legacy
-/// import used to match files to a tracklist. Nothing matched means nothing reported, so the report never claims a
-/// release is complete without a file to show for it.
-#[must_use]
-pub fn missing_but_present(
-    release: ReleaseId,
-    folder: &Path,
-    tracks: &[(String, String)],
-    on_disk: &[String],
-) -> Vec<MissingButPresent> {
-    let mut found = Vec::new();
-    for (position, title) in tracks {
-        let Some(number) = leading_number(position).filter(|n| *n > 0) else {
-            continue;
-        };
-        let matched = on_disk.iter().find(|name| {
-            name.rsplit(['\\', '/'])
-                .next()
-                .and_then(|base| base.split([' ', '-', '.']).next())
-                .and_then(leading_number)
-                == Some(number)
-        });
-        if let Some(file) = matched {
-            found.push(MissingButPresent {
-                release,
-                position: position.clone(),
-                title: title.clone(),
-                file: file.clone(),
-                path: folder.join(file),
-            });
-        }
-    }
-    found
-}
-
-/// The digits a name starts with. `"A2"` and `"02 - Second"` both give 2.
-fn leading_number(text: &str) -> Option<u32> {
-    text.trim()
-        .trim_start_matches(|c: char| !c.is_ascii_digit())
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect::<String>()
-        .parse()
-        .ok()
-}
-
 /// How many files the pass touches at once.
 ///
 /// Every read and every tag write is a `stat` plus a header open on a network share, where one costs tens of
@@ -426,13 +378,6 @@ pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
                 super::tools::scan_folder(folder, known)
             }
         },
-        |folder| {
-            if canceled() {
-                Vec::new()
-            } else {
-                super::LibraryFs::file_names_in(&super::StdLibraryFs, folder).unwrap_or_default()
-            }
-        },
         missing_by_release,
     );
     if canceled() { None } else { Some(report) }
@@ -447,7 +392,6 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
     tracks: &[FiledTrack],
     read_tags: impl Fn(&Path) -> TagSnapshot,
     scan: impl Fn(&Path, &[&FiledTrack]) -> FolderScan,
-    list_folder: impl Fn(&Path) -> Vec<String>,
     missing_by_release: &HashMap<ReleaseId, Vec<(String, String)>, S>,
 ) -> RunReport {
     let folders = by_folder(tracks);
@@ -490,7 +434,7 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
         // downloaded, and claiming otherwise would be the report inventing a problem.
         let missing = match release {
             Some(release) if !declared.is_empty() => {
-                missing_but_present(release, &folder, &declared, &list_folder(&folder))
+                missing_but_present(release, &folder, &declared, &file_names(&scan.untracked))
             }
             _ => Vec::new(),
         };
@@ -722,7 +666,7 @@ mod tests {
             label: None,
             catalog_number: None,
             tagged_size: Some(size),
-            tagged_at: Some(1),
+            tagged_at: Some(i64::MAX),
         };
 
         // Already tagged and unchanged, so the pass must not read it. The reader panics if it is called: passing
@@ -732,7 +676,6 @@ mod tests {
             std::slice::from_ref(&track),
             |_| panic!("a tagged, unchanged file must not be read"),
             |_, _| FolderScan::default(),
-            |_| Vec::new(),
             &HashMap::new(),
         );
         assert!(
@@ -743,6 +686,11 @@ mod tests {
         // A different size means another tool touched it, so it is read again.
         track.tagged_size = Some(size - 1);
         assert!(!track.already_tagged(), "a size change defeats the skip");
+
+        // So does a later change that kept the size, as an editor reusing the padding leaves.
+        track.tagged_size = Some(size);
+        track.tagged_at = Some(1);
+        assert!(!track.already_tagged(), "a later change defeats the skip");
         drop(std::fs::remove_dir_all(&dir));
     }
 
@@ -805,7 +753,6 @@ mod tests {
             &[clean],
             |_| already.clone(),
             |_, _| FolderScan::default(),
-            |_| Vec::new(),
             &HashMap::new(),
         );
 
@@ -848,8 +795,10 @@ mod tests {
         let report = build_run_report(
             &[track],
             |_| TagSnapshot::default(),
-            |_, _| FolderScan::default(),
-            |_| vec!["01 One.flac".to_owned(), "02 Two.flac".to_owned()],
+            |folder, _| FolderScan {
+                untracked: vec![folder.join("02 Two.flac")],
+                ..FolderScan::default()
+            },
             &missing,
         );
 

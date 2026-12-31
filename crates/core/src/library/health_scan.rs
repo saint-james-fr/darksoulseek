@@ -10,8 +10,8 @@ use domain::ReleaseId;
 
 use super::audit::AuditReport;
 use super::audit::audit_from_disk;
+use super::present::{file_names, missing_but_present};
 use super::report::MissingButPresent;
-use super::report::missing_but_present;
 use super::tools::{
     Duplicates, ExtraCopyFolder, FiledTrack, OrphanFolder, by_folder, duplicates, orphan_folders,
     scan_folder,
@@ -43,13 +43,8 @@ pub fn health_scan_parts<S: BuildHasher>(
         };
         let scan = scan_folder(&folder, &known);
         let declared = missing.get(&release).cloned().unwrap_or_default();
-        let names: Vec<String> = scan
-            .untracked
-            .iter()
-            .filter_map(|path| path.file_name())
-            .map(|name| name.to_string_lossy().into_owned())
-            .collect();
-        let present = missing_but_present(release, &folder, &declared, &names);
+        let present =
+            missing_but_present(release, &folder, &declared, &file_names(&scan.untracked));
         let matched: HashSet<PathBuf> = present.iter().map(|entry| entry.path.clone()).collect();
         missing_on_disk.extend(present);
         for path in scan.untracked {

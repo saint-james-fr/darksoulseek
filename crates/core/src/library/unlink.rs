@@ -17,11 +17,11 @@ use crate::release::store::load_release;
 use crate::settings::read_settings;
 use crate::store::StoreError;
 
-use super::delete_log::{self, DeleteRow};
 use super::fs::{LibraryFs as _, StdLibraryFs};
 use super::identity::{holds, path_key, same_file};
 use super::intact::is_damaged;
 use super::local_file::{LocalFileError, blocked_by_transfer, handle_refusal, path_inside_library};
+use super::path_log;
 use super::tools::{CopyCandidate, FiledTrack, duplicates, filed_tracks, still_a_copy};
 
 /// What [`App::unlink`] did.
@@ -76,14 +76,7 @@ impl App {
             error: error.to_string(),
         })?;
         let log_error = removed
-            .then(|| {
-                let at = self.clock().now().0;
-                let row = DeleteRow {
-                    at,
-                    path: path.to_path_buf(),
-                };
-                delete_log::append(log, &[row], at).err()
-            })
+            .then(|| path_log::log_delete(log, self.clock().now().0, path).err())
             .flatten()
             .map(|error| LocalFileError::Log {
                 path: log.to_path_buf(),

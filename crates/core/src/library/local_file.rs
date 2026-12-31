@@ -10,9 +10,10 @@ use domain::{Input, Position, Release, ReleaseId, TrackOutcome, TransferState};
 
 use crate::App;
 use crate::jobs::Origin;
-use crate::library::identity::{holds, strip_root};
+use crate::library::identity::{holds, path_key, same_file, strip_root};
 use crate::library::{
-    FileTagWriter, LibraryFs, StdLibraryFs, TagWriter, patch_for_track, read_audio,
+    FileTagWriter, LibraryFs, StdLibraryFs, TagWriter, library_track_file_name, patch_for_track,
+    path_log, read_audio, unique_file_name,
 };
 
 use crate::release::HandleError;
@@ -48,6 +49,8 @@ pub enum LocalFileError {
     Delete { path: String, error: String },
     #[error("logging the deletion to {}: {error}", path.display())]
     Log { path: PathBuf, error: String },
+    #[error("renaming {path}: {error}")]
+    Rename { path: String, error: String },
     #[error("tagging {path}: {error}")]
     Tag { path: String, error: String },
     #[error("{0}")]
@@ -182,64 +185,69 @@ impl App {
         Ok(())
     }
 
-    /// Renames a filed track's file to the title the store holds, and points the store at the new name.
+    /// Renames a filed track's file to the title the store holds, points the store at the new name, and logs the move
+    /// for the apps that hold the old path.
     pub async fn rename_filed_track(
         &self,
         release: ReleaseId,
         position: Position,
-    ) -> Result<String, LocalFileError> {
-        let row = self
-            .read(move |conn| load_release(conn, release))
-            .await?
-            .ok_or(LocalFileError::UnknownRelease(release))?;
+        log: &Path,
+    ) -> Result<Renamed, LocalFileError> {
+        let _files = self.file_locks().hold(release).await;
+        let (row, filed) = self
+            .read(move |conn| {
+                Ok::<_, StoreError>((load_release(conn, release)?, filed_rows(conn)?))
+            })
+            .await?;
+        let row = row.ok_or(LocalFileError::UnknownRelease(release))?;
         let track = row
             .track(&position)
             .ok_or_else(|| LocalFileError::UnknownTrack(position.clone()))?;
-        let (_, current) = match &track.outcome {
-            TrackOutcome::Filed { file, path } => (*file, path.clone()),
-            TrackOutcome::Missing => {
-                return Err(LocalFileError::NotFiled(position));
-            }
+        let TrackOutcome::Filed { path, .. } = &track.outcome else {
+            return Err(LocalFileError::NotFiled(position));
         };
-        let current_path = PathBuf::from(&current);
-        if !current_path.is_file() {
-            return Err(LocalFileError::NoFile(current));
+        let from = PathBuf::from(path);
+        if !from.is_file() {
+            return Err(LocalFileError::NoFile(path.clone()));
         }
-        let Some(folder) = current_path.parent() else {
-            return Err(LocalFileError::NoFile(current));
+        let others: Vec<PathBuf> = filed
+            .into_iter()
+            .filter(|(of, at, _)| (*of, at) != (release, &position))
+            .map(|(_, _, path)| path)
+            .collect();
+        // Another row on the same file would be left pointing at a name that is gone.
+        if holds(others.iter().map(PathBuf::as_path), &from) {
+            return Err(LocalFileError::Referenced);
+        }
+        let Some(to) = free_name(&from, &track.title, &others) else {
+            return Ok(Renamed {
+                path: from,
+                log_error: None,
+            });
         };
-        let current_name = current_path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let desired = crate::library::library_track_file_name(&track.title, &current_name);
-        let target = crate::library::unique_file_name(folder, &desired, |candidate| {
-            candidate.exists() && candidate != current_path
-        });
-        if target == current_path {
-            return Ok(current);
+        move_file(&from, &to).await?;
+        let stored = self
+            .handle(
+                release,
+                Input::TrackRepathed {
+                    position,
+                    path: to.to_string_lossy().into_owned(),
+                },
+                Origin::User,
+            )
+            .await;
+        if let Err(error) = stored {
+            // The store still says the old name, so the file goes back to it.
+            move_file(&to, &from).await?;
+            return Err(LocalFileError::Refused(error.to_string()));
         }
-        let from = current_path.clone();
-        let to = target.clone();
-        tokio::task::spawn_blocking(move || StdLibraryFs.rename(&from, &to))
-            .await
-            .map_err(|error| LocalFileError::Blocking(error.to_string()))?
-            .map_err(|error| LocalFileError::Tag {
-                path: current.clone(),
-                error: error.to_string(),
-            })?;
-        let new_path = target.to_string_lossy().into_owned();
-        self.handle(
-            release,
-            Input::TrackRepathed {
-                position,
-                path: new_path.clone(),
-            },
-            Origin::User,
-        )
-        .await
-        .map_err(|error| LocalFileError::Refused(error.to_string()))?;
-        Ok(new_path)
+        let log_error = path_log::log_rename(log, self.clock().now().0, &from, &to)
+            .err()
+            .map(|error| format!("writing {}: {error}", log.display()));
+        Ok(Renamed {
+            path: to,
+            log_error,
+        })
     }
 
     /// Writes the title/track tags the release says onto a filed file, without changing the store.
@@ -248,6 +256,7 @@ impl App {
         release: ReleaseId,
         position: Position,
     ) -> Result<(), LocalFileError> {
+        let _files = self.file_locks().hold(release).await;
         let row = self
             .read(move |conn| load_release(conn, release))
             .await?
@@ -279,6 +288,39 @@ impl App {
             })?;
         Ok(())
     }
+}
+
+/// Where [`App::rename_filed_track`] left the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Renamed {
+    pub path: PathBuf,
+    /// The file moved but the row for other apps could not be written.
+    pub log_error: Option<String>,
+}
+
+/// The name `title` gives the file at `from`, with a number when another file or another track has it. `None` when the
+/// file already has that name: the encoding of an accent is not a difference anyone can see.
+fn free_name(from: &Path, title: &str, others: &[PathBuf]) -> Option<PathBuf> {
+    let folder = from.parent()?;
+    let current = from.file_name()?.to_string_lossy();
+    let wanted = library_track_file_name(title, &current);
+    let to = unique_file_name(folder, &wanted, |candidate| {
+        // On a volume that ignores case, "intro.flac" is already there under the name "Intro.flac".
+        (candidate.exists() && !same_file(candidate, from))
+            || holds(others.iter().map(PathBuf::as_path), candidate)
+    });
+    (path_key(&to) != path_key(from)).then_some(to)
+}
+
+async fn move_file(from: &Path, to: &Path) -> Result<(), LocalFileError> {
+    let (source, target) = (from.to_path_buf(), to.to_path_buf());
+    tokio::task::spawn_blocking(move || StdLibraryFs.rename(&source, &target))
+        .await
+        .map_err(|error| LocalFileError::Blocking(error.to_string()))?
+        .map_err(|error| LocalFileError::Rename {
+            path: from.display().to_string(),
+            error: error.to_string(),
+        })
 }
 
 /// Lexical containment first, then a resolved check for paths that exist: a stored `..` or a symlinked folder must

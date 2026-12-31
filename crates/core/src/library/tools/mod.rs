@@ -7,7 +7,7 @@ use domain::{FileId, ReleaseId};
 use rusqlite::Connection;
 use serde::Serialize;
 
-use crate::library::identity::{holds, path_key};
+use crate::library::identity::{holds, path_key, strip_root};
 use crate::library::{LibraryFs as _, StdLibraryFs, read_audio};
 use crate::store::StoreError;
 
@@ -15,6 +15,7 @@ mod duplicates;
 mod names;
 mod retag;
 pub use duplicates::{DuplicateCopy, Duplicates, duplicates};
+pub(super) use names::position_in_front;
 pub use names::same_track_name;
 pub use retag::{Retagged, retag};
 
@@ -41,21 +42,29 @@ pub struct FiledTrack {
     pub tagged_at: Option<i64>,
 }
 
+/// How far the clock of a file server may run ahead of this machine's before a file looks changed.
+const CLOCK_SKEW_MS: i64 = 2 * 60 * 1000;
+
 impl FiledTrack {
     /// Whether this app wrote the file's tags and nothing has changed the file since.
     ///
-    /// A size change is the signal: tagging rewrites bytes but not length, so a different length means another tool
-    /// touched the file and its tags must be read again. An unreadable size falls back to reading, never to assuming.
+    /// Another size, or a change later than that write, means another tool touched the file and its tags must be read
+    /// again: an editor that reuses the padding keeps the size. Anything unreadable falls back to reading, never to
+    /// assuming.
     #[must_use]
     pub fn already_tagged(&self) -> bool {
-        let Some(recorded) = self.tagged_size else {
+        let (Some(size), Some(at)) = (self.tagged_size, self.tagged_at) else {
             return false;
         };
-        if self.tagged_at.is_none() {
-            return false;
-        }
-        std::fs::metadata(&self.path)
-            .is_ok_and(|meta| i64::try_from(meta.len()).ok() == Some(recorded))
+        std::fs::metadata(&self.path).is_ok_and(|meta| {
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .and_then(|since| i64::try_from(since.as_millis()).ok());
+            i64::try_from(meta.len()).ok() == Some(size)
+                && modified.is_some_and(|modified| modified <= at.saturating_add(CLOCK_SKEW_MS))
+        })
     }
 
     /// What the file says, per this app's own last write.
@@ -441,30 +450,32 @@ fn extension(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
-/// Rewrites every filed path from `from` to `to`. The files are assumed already moved; this makes the store agree.
-/// Returns how many rows changed.
-pub fn rewrite_paths(conn: &Connection, from: &Path, to: &Path) -> Result<u32, StoreError> {
+/// Rewrites every filed path and every album folder from under `from` to under `to`, all of them or none. The files
+/// are assumed already moved; this makes the store agree. Returns how many tracks changed.
+///
+/// The album folder counts as much as the files: it is where the next track of the release is filed.
+pub fn rewrite_paths(conn: &mut Connection, from: &Path, to: &Path) -> Result<u32, StoreError> {
     // An empty root matches every path, and an empty replacement makes every one of them relative: refuse both
     // rather than rewrite the whole library into nonsense.
     if from.as_os_str().is_empty() || to.as_os_str().is_empty() {
         return Ok(0);
     }
-    let mut statement =
-        conn.prepare("SELECT release_id, filed_path FROM tracks WHERE filed_path IS NOT NULL")?;
-    let rows: Vec<(i64, String)> = statement
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<_, _>>()?;
+    let change = conn.transaction()?;
     let mut updated = 0_u32;
-    for (release, path) in rows {
-        let Some(new_path) = repointed(Path::new(&path), from, to) else {
-            continue;
-        };
-        conn.execute(
-            "UPDATE tracks SET filed_path = ?1 WHERE release_id = ?2 AND filed_path = ?3",
-            rusqlite::params![new_path.to_string_lossy().into_owned(), release, path],
+    for (row, new_path) in paths_under(&change, FILED_PATHS, from, to)? {
+        let rows = change.execute(
+            "UPDATE tracks SET filed_path = ?1 WHERE rowid = ?2",
+            rusqlite::params![new_path, row],
         )?;
-        updated = updated.saturating_add(1);
+        updated = updated.saturating_add(u32::try_from(rows).unwrap_or(u32::MAX));
     }
+    for (row, new_path) in paths_under(&change, ALBUM_FOLDERS, from, to)? {
+        change.execute(
+            "UPDATE releases SET library_path = ?1 WHERE rowid = ?2",
+            rusqlite::params![new_path, row],
+        )?;
+    }
+    change.commit()?;
     Ok(updated)
 }
 
@@ -474,22 +485,38 @@ pub fn repoint_count(conn: &Connection, from: &Path) -> Result<u32, StoreError> 
     if from.as_os_str().is_empty() {
         return Ok(0);
     }
-    let mut statement =
-        conn.prepare("SELECT filed_path FROM tracks WHERE filed_path IS NOT NULL")?;
-    let paths = statement.query_map([], |row| row.get::<_, String>(0))?;
-    let mut count = 0_u32;
-    for path in paths {
-        if Path::new(&path?).starts_with(from) {
-            count = count.saturating_add(1);
-        }
-    }
-    Ok(count)
+    let count = paths_under(conn, FILED_PATHS, from, from)?.len();
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
-/// Every filed path rewritten to sit under `from`'s replacement: what repointing the root does to the store.
+const FILED_PATHS: &str = "SELECT rowid, filed_path FROM tracks WHERE filed_path IS NOT NULL";
+const ALBUM_FOLDERS: &str =
+    "SELECT rowid, library_path FROM releases WHERE library_path IS NOT NULL";
+
+/// The rows of `query` whose path is under `from`, each with what the path becomes under `to`.
+fn paths_under(
+    conn: &Connection,
+    query: &str,
+    from: &Path,
+    to: &Path,
+) -> Result<Vec<(i64, String)>, StoreError> {
+    let mut statement = conn.prepare(query)?;
+    let paths = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(paths
+        .into_iter()
+        .filter_map(|(row, path)| {
+            let new_path = repointed(Path::new(&path), from, to)?;
+            Some((row, new_path.to_string_lossy().into_owned()))
+        })
+        .collect())
+}
+
+/// `path` under `to` instead of `from`, or `None` when it is not under `from`, however its accents are encoded.
 #[must_use]
 pub fn repointed(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
-    path.strip_prefix(from).ok().map(|rest| to.join(rest))
+    strip_root(path, from).map(|rest| to.join(rest))
 }
 
 /// The tracks each release still calls `missing`, as `(position, title)`, so the report can check whether the folder

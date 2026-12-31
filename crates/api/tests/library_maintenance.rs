@@ -17,7 +17,9 @@ use dss_api::library_maintenance::{
     MaintenanceApplyOptions, apply_library_maintenance, library_maintenance,
     load_library_maintenance,
 };
-use dss_api::tools::EnrichReportDto;
+use dss_api::tools::{
+    BatchRowDto, EnrichReportDto, read_library_path_log, rename_track, rename_tracks,
+};
 use dss_api::{Api, Ports};
 use dss_core::engine::PortCheck;
 use dss_core::jobs::Origin;
@@ -229,4 +231,38 @@ fn a_scan_made_while_the_drive_was_away_clears_nothing_once_it_is_back() {
     assert_eq!(applied.cleared, 0);
     assert_eq!(library.filed_at("A1"), Some(first));
     assert_eq!(library.filed_at("A2"), Some(second));
+}
+
+#[test]
+fn one_rename_is_logged_like_a_batch_of_them() {
+    let mut library = Library::new(&[("A1", "Paper Girl"), ("A2", "Microscopic")]);
+    library.filed("A1", "01 wrong.flac");
+    let second = library.filed("A2", "02 also wrong.flac");
+    let release = u32::try_from(library.release.0).expect("a small id");
+    let row = |position: &str, path: &Path| BatchRowDto {
+        release,
+        position: position.into(),
+        path: path.to_string_lossy().into_owned(),
+    };
+
+    let first = library
+        .world
+        .block_on(rename_track(&library.api, release, "A1".into()))
+        .expect("renamed");
+    // A batch may hold a row that already has its name: nothing moved, so nothing is logged.
+    let batch = library
+        .world
+        .block_on(rename_tracks(
+            &library.api,
+            vec![row("A1", Path::new(&first)), row("A2", &second)],
+        ))
+        .expect("renamed");
+
+    assert_eq!((batch.done.len(), batch.failed.len()), (2, 0));
+    assert_eq!(batch.log_error, None);
+    let log = library
+        .world
+        .block_on(read_library_path_log(&library.api, "renames".into()))
+        .expect("the log");
+    assert_eq!(log.lines().count(), 3, "a header and two moves: {log}");
 }

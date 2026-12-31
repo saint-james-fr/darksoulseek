@@ -253,9 +253,17 @@ pub async fn rename_track<D, S, C>(
     release: u32,
     position: String,
 ) -> Result<String, CommandError> {
-    app.rename_filed_track(ReleaseId(i64::from(release)), Position(position))
+    let log = rename_log_path(&app.paths);
+    let renamed = app
+        .rename_filed_track(ReleaseId(i64::from(release)), Position(position), &log)
         .await
-        .map_err(|error| local_error(&error))
+        .map_err(|error| local_error(&error))?;
+    match renamed.log_error {
+        None => Ok(renamed.path.to_string_lossy().into_owned()),
+        Some(error) => Err(CommandError::Internal {
+            message: format!("the file is now {}, but {error}", renamed.path.display()),
+        }),
+    }
 }
 
 /// One row a batch asked to change.
@@ -264,7 +272,7 @@ pub async fn rename_track<D, S, C>(
 pub struct BatchRowDto {
     pub release: u32,
     pub position: String,
-    /// The path the scan saw. The rename itself reloads the track; the log's `from` comes from here.
+    /// The path the scan saw. Filing uses it; a rename reads the path from the store.
     pub path: String,
 }
 
@@ -298,32 +306,27 @@ pub struct BatchResultDto {
 
 /// Renames the files behind `rows`, one at a time, and reports every result.
 ///
-/// It goes through `rename_filed_track`, the one rename path: a free name is chosen first (`unique_file_name`) and the
-/// store is told the new path before the row is reported. The page sends chunks so it can show progress and stop
-/// between them, and one failure does not stop the rest. The log gets the moves that really happened, because it is
-/// what another app follows.
+/// It goes through `rename_filed_track`, the one rename path: it picks a free name, tells the store the new path, and
+/// logs the move for other apps. The page sends chunks so it can show progress and stop between them, and one failure
+/// does not stop the rest.
 pub async fn rename_tracks<D, S, C>(
     app: &Api<D, S, C>,
     rows: Vec<BatchRowDto>,
 ) -> Result<BatchResultDto, CommandError> {
     let mut result = BatchResultDto::default();
-    let mut moved = Vec::new();
+    let log = rename_log_path(&app.paths);
     for row in rows {
         let release = ReleaseId(i64::from(row.release));
         match app
-            .rename_filed_track(release, Position(row.position.clone()))
+            .rename_filed_track(release, Position(row.position.clone()), &log)
             .await
         {
-            Ok(path) => {
-                moved.push(dss_core::library::rename_log::RenameRow {
-                    at: 0,
-                    from: PathBuf::from(&row.path),
-                    to: PathBuf::from(&path),
-                });
+            Ok(renamed) => {
+                result.log_error = renamed.log_error.or(result.log_error);
                 result.done.push(BatchDoneDto {
                     release: row.release,
                     position: row.position,
-                    path,
+                    path: renamed.path.to_string_lossy().into_owned(),
                 });
             }
             Err(error) => result.failed.push(BatchFailedDto {
@@ -332,11 +335,6 @@ pub async fn rename_tracks<D, S, C>(
                 error: error.to_string(),
             }),
         }
-    }
-    let now = app.clock().now().0;
-    let log_path = rename_log_path(&app.paths);
-    if let Err(error) = dss_core::library::rename_log::append(&log_path, &moved, now) {
-        result.log_error = Some(format!("writing {}: {error}", log_path.display()));
     }
     Ok(result)
 }
@@ -550,6 +548,7 @@ fn local_error(error: &LocalFileError) -> CommandError {
             message: error.to_string(),
         },
         LocalFileError::Delete { .. }
+        | LocalFileError::Rename { .. }
         | LocalFileError::Tag { .. }
         | LocalFileError::Log { .. }
         | LocalFileError::Refused(_)
@@ -720,11 +719,11 @@ pub struct EnrichReportDto {
 /// Where the append-only rename log lives: beside the cleanup report, and the only record an external app (Rekordbox,
 /// a playlist) can follow to find a file that moved.
 pub(crate) fn rename_log_path(paths: &Paths) -> PathBuf {
-    paths.data_dir().join(dss_core::library::rename_log::FILE)
+    paths.data_dir().join(dss_core::library::path_log::RENAMES)
 }
 
 pub(crate) fn delete_log_path(paths: &Paths) -> PathBuf {
-    paths.data_dir().join(dss_core::library::delete_log::FILE)
+    paths.data_dir().join(dss_core::library::path_log::DELETES)
 }
 
 /// Reads the append-only path log an external app (Rekordbox) uses after maintenance.
@@ -787,7 +786,7 @@ fn resolve_library_audio_path_blocking(
         .map_err(|error| CommandError::Internal {
             message: format!("library folder: {error}"),
         })?;
-    if !file.starts_with(&root) {
+    if dss_core::library::identity::strip_root(&file, &root).is_none() {
         return Err(CommandError::Invalid {
             message: "that path is outside the library".into(),
         });

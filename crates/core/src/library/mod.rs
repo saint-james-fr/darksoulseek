@@ -3,7 +3,6 @@
 pub mod artwork;
 pub mod audit;
 pub mod cover;
-pub mod delete_log;
 mod disk_guard;
 mod ffmpeg;
 mod filing;
@@ -16,8 +15,9 @@ mod local_file;
 mod locks;
 mod orphan_adopt;
 mod path;
+pub mod path_log;
+mod present;
 mod probe;
-pub mod rename_log;
 pub mod report;
 mod rewrite;
 mod space;
@@ -39,13 +39,14 @@ pub use fs::{
     write_text_file,
 };
 pub use intact::is_damaged;
-pub use local_file::LocalFileError;
+pub use local_file::{LocalFileError, Renamed};
 pub use locks::FileLocks;
 pub use orphan_adopt::{OrphanAdoptError, OrphanAdoptOutcome};
 pub use path::{
     clean_file_name, library_track_file_name, pick_album_folder, safe_path_segment,
     unique_file_name,
 };
+pub use present::missing_but_present;
 pub use probe::{AudioTruth, read_audio};
 pub use space::{
     GB_BYTES, SharedVolumeSpace, StdVolumeSpace, UnknownVolumeSpace, VolumeBytes, VolumeSpace,

@@ -488,3 +488,218 @@ fn tags_are_written_into_a_filed_file_only() {
     fs::remove_file(&path).expect("gone");
     assert!(matches!(write("A1"), Err(LocalFileError::NoFile(_))));
 }
+
+// --- renaming ---
+
+impl Shelf {
+    fn rename(&self, position: &str) -> Result<PathBuf, LocalFileError> {
+        self.world
+            .block_on(
+                self.world
+                    .app()
+                    .rename_filed_track(self.release, at(position), &self.log),
+            )
+            .map(|renamed| {
+                assert_eq!(renamed.log_error, None);
+                renamed.path
+            })
+    }
+
+    fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(&self.album)
+            .expect("the album")
+            .map(|entry| {
+                let name = entry.expect("an entry").file_name();
+                name.to_string_lossy().into_owned()
+            })
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+#[test]
+fn a_rename_moves_the_file_tells_the_store_and_is_logged() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl")]);
+    let old = shelf.filed("A1", "01 wrong.flac", 5);
+
+    let new = shelf.rename("A1").expect("renamed");
+
+    assert_eq!(new, shelf.album.join("Paper Girl.flac"));
+    assert_eq!(shelf.names(), ["Paper Girl.flac"]);
+    assert_eq!(shelf.filed_at("A1"), Some(new.clone()));
+    let log = fs::read_to_string(&shelf.log).expect("the log");
+    assert!(
+        log.ends_with(&format!("\t{}\t{}\n", old.display(), new.display())),
+        "{log}"
+    );
+
+    // Nothing moves the second time, so nothing is logged.
+    assert_eq!(shelf.rename("A1").expect("nothing to do"), new);
+    assert_eq!(shelf.logged(), 1);
+}
+
+#[test]
+fn a_rename_never_takes_a_name_that_is_in_use() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl"), ("B1", "Paper Girl")]);
+    let first = shelf.filed("A1", "Paper Girl.flac", 5);
+    shelf.filed("B1", "02 wrong.flac", 5);
+    assert_eq!(
+        shelf.rename("B1").expect("renamed"),
+        shelf.album.join("Paper Girl (2).flac")
+    );
+
+    // The other track's file is away for a moment: its name is still not free.
+    fs::rename(&first, shelf.log.with_file_name("away.flac")).expect("away");
+    let kept = shelf.rename("B1").expect("nothing to do");
+    assert_eq!(kept, shelf.album.join("Paper Girl (2).flac"));
+}
+
+#[test]
+fn a_rename_that_only_changes_case_or_encoding_adds_no_number() {
+    let mut shelf = Shelf::new(&[("A1", "Intro Blue"), ("A2", "D\u{e9}j\u{e0} Vu")]);
+    shelf.filed("A1", "intro blue.flac", 5);
+    let decomposed = shelf.filed("A2", "De\u{301}ja\u{300} Vu.flac", 5);
+
+    shelf.rename("A1").expect("renamed");
+    assert!(shelf.names().contains(&"Intro Blue.flac".to_owned()));
+    assert_eq!(shelf.names().len(), 2);
+
+    assert_eq!(shelf.rename("A2").expect("nothing to do"), decomposed);
+}
+
+#[test]
+fn a_rename_is_refused_when_there_is_nothing_safe_to_move() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl"), ("A2", "Microscopic")]);
+    assert!(matches!(
+        shelf.rename("A2"),
+        Err(LocalFileError::NotFiled(_))
+    ));
+
+    let path = shelf.filed("A1", "01 wrong.flac", 5);
+    shelf.filed_by_another_release(&path);
+    assert!(matches!(
+        shelf.rename("A1"),
+        Err(LocalFileError::Referenced)
+    ));
+    fs::remove_file(&path).expect("gone");
+    assert!(matches!(shelf.rename("A1"), Err(LocalFileError::NoFile(_))));
+    assert_eq!(shelf.logged(), 0);
+}
+
+// --- the scan, on a share that spells accents its own way ---
+
+#[test]
+fn a_scan_knows_a_filed_file_however_its_name_is_encoded() {
+    let mut shelf = Shelf::new(&[("A1", "D\u{e9}j\u{e0} Vu")]);
+    // The disk lists the name decomposed; the store holds it composed.
+    let on_disk = shelf.on_disk("De\u{301}ja\u{300} Vu.flac", 5);
+    let stored = shelf.album.join("D\u{e9}j\u{e0} Vu.flac");
+    file_on(&mut shelf.world, shelf.release, "A1", &stored);
+    let tracks = shelf
+        .world
+        .block_on(
+            shelf
+                .world
+                .app()
+                .read(dss_core::library::tools::filed_tracks),
+        )
+        .expect("the filed tracks");
+
+    let known: Vec<_> = tracks.iter().collect();
+    let scan = dss_core::library::tools::scan_folder(&shelf.album, &known);
+
+    assert_eq!(scan.untracked, Vec::<PathBuf>::new());
+    assert!(matches!(
+        shelf.delete_untracked(&on_disk),
+        Err(LocalFileError::Referenced)
+    ));
+}
+
+// --- moving the library ---
+
+#[test]
+fn a_moved_library_takes_the_album_folder_along() {
+    let mut shelf = Shelf::new(&[("A1", "Paper Girl"), ("A2", "Microscopic")]);
+    shelf.filed("A1", "Paper Girl.flac", 5);
+    let elsewhere = shelf.log.with_file_name("elsewhere").join("B-side.flac");
+    song(&elsewhere, 5);
+    file_on(&mut shelf.world, shelf.release, "A2", &elsewhere);
+    // The album folder is the one the last filing set.
+    file_on(
+        &mut shelf.world,
+        shelf.release,
+        "A1",
+        &shelf.album.join("Paper Girl.flac"),
+    );
+    let old = shelf.world.library_root();
+    let new = Path::new("/new/library");
+
+    let app = shelf.world.app();
+    let count = shelf.world.block_on(app.repoint_count(&old)).expect("read");
+    let moved = shelf
+        .world
+        .block_on(app.repoint_library_root(&old, new))
+        .expect("repointed");
+
+    assert_eq!((count, moved), (1, 1));
+    let album = new.join("Broadcast - Tender Buttons");
+    assert_eq!(shelf.filed_at("A1"), Some(album.join("Paper Girl.flac")));
+    assert_eq!(shelf.filed_at("A2"), Some(elsewhere), "it was not under it");
+    let release = shelf.release;
+    let row = shelf
+        .world
+        .block_on(app.read(move |conn| dss_core::testing::load_release(conn, release)))
+        .expect("read")
+        .expect("the release");
+    assert_eq!(
+        row.album_folder().map(PathBuf::from),
+        Some(album),
+        "the next track is filed beside the first"
+    );
+}
+
+// --- adopting a folder ---
+
+#[test]
+fn a_folder_of_plain_names_is_adopted() {
+    let world = World::new();
+    let release = release_tracks(
+        2003,
+        "Broadcast - Tender Buttons",
+        &[
+            ("1", "Paper Girl"),
+            ("2", "S\u{e3}o Paulo"),
+            ("3", "Black Cat"),
+        ],
+    );
+    world.discogs().edit(&release);
+    let folder = world.library_root().join("broadcast_tender_buttons");
+    for name in [
+        "01_paper_girl.flac",
+        "02 - Sao Paulo.flac",
+        "03 black cat.flac",
+    ] {
+        song(&folder.join(name), 5);
+    }
+    let adopt = |folder: &Path| {
+        world.block_on(world.app().adopt_orphan_folder(
+            world.discogs(),
+            domain::DiscogsId(2003),
+            folder.to_path_buf(),
+            domain::Scope::Other,
+        ))
+    };
+
+    let outcome = adopt(&folder).expect("adopted");
+    assert_eq!((outcome.filed, outcome.skipped), (3, 0));
+    let view = world.view(outcome.release_id);
+    assert!(view.tracks.iter().all(|track| track.outcome.is_filed()));
+
+    // The same folder again, then one that is not the library's.
+    let again = adopt(&folder).expect("nothing left to file");
+    assert_eq!((again.filed, again.skipped), (0, 3));
+    let outside = world.library_root().with_file_name("outside");
+    song(&outside.join("01 Paper Girl.flac"), 5);
+    assert!(adopt(&outside).is_err());
+}

@@ -152,6 +152,11 @@ fn split_position(name: &str) -> (Vec<String>, &str) {
     (position, title)
 }
 
+/// The numbers in front of a file name: `["1", "6"]` for "1-06 Easing.flac", `["a1"]` for "A1 Easing.flac".
+pub(in crate::library) fn position_in_front(file: &str) -> Vec<String> {
+    Name::of(Path::new(file)).position
+}
+
 fn words(title: &str) -> Vec<String> {
     title
         .split(|c: char| !c.is_alphanumeric())
