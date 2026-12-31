@@ -155,6 +155,13 @@ impl<E: JobExecutor> Runner<E> {
         let mut engine = self.engine.clone();
         let mut renew_at: Option<Timestamp> = None;
         loop {
+            // Before looking for work: after the machine slept, a claim would find this runner's own leases expired and
+            // start its jobs a second time.
+            let now = self.clock.now();
+            if renew_at.is_some_and(|at| at <= now) {
+                self.renew(&runs, now).await?;
+                renew_at = Some(now.plus(self.config.lease / 2));
+            }
             let next_due = match self.start_due(&mut runs).await {
                 Ok(next_due) => next_due,
                 Err(error) if is_fatal(&error) => return Err(error),
@@ -165,7 +172,7 @@ impl<E: JobExecutor> Runner<E> {
             };
             renew_at = match (runs.jobs.is_empty(), renew_at) {
                 (true, _) => None,
-                (false, None) => Some(self.clock.now().plus(self.config.lease / 2)),
+                (false, None) => Some(now.plus(self.config.lease / 2)),
                 (false, at @ Some(_)) => at,
             };
             let wake_at = [next_due, renew_at].into_iter().flatten().min();
@@ -179,13 +186,7 @@ impl<E: JobExecutor> Runner<E> {
                 () = cancel.cancelled() => break,
                 () = self.announcer.job_enqueued() => {}
                 Ok(()) = engine.changed() => {}
-                () = sleep => {
-                    let now = self.clock.now();
-                    if renew_at.is_some_and(|at| at <= now) {
-                        self.renew(&runs, now).await?;
-                        renew_at = Some(now.plus(self.config.lease / 2));
-                    }
-                }
+                () = sleep => {}
                 Some(done) = runs.tasks.join_next_with_id() => {
                     if let Err(error) = self.settle(&mut runs, done).await {
                         if is_fatal(&error) {
