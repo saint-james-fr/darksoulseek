@@ -1,13 +1,13 @@
 import { computed, ref, type ComputedRef } from "vue";
 
-import type { DuplicateDto, HealthDto, HealthRowDto } from "@/shared/ipc";
+import type { HealthDto, HealthRowDto } from "@/shared/ipc";
 
 import {
   ROW_SETTLE_MS,
   auditRowKey,
-  dupeGroupRowKey,
   missingRowKey,
   untrackedRowKey,
+  type DupeGroup,
 } from "./maintenance-row-settle";
 
 /**
@@ -21,14 +21,19 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>) 
   const deleted = ref<string[]>([]);
   const confirming = ref<ReadonlySet<string>>(new Set());
 
+  /** Rows of the scan on screen still settling: a new scan must not lose a finding to an older one's timer. */
+  const timers = new Set<number>();
+
   const settleRow = (key: string, remove: () => void) => {
     confirming.value = new Set([...confirming.value, key]);
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
+      timers.delete(timer);
       const next = new Set(confirming.value);
       next.delete(key);
       confirming.value = next;
       remove();
     }, ROW_SETTLE_MS);
+    timers.add(timer);
   };
 
   const isRowSettling = (key: string): boolean => confirming.value.has(key);
@@ -56,8 +61,8 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>) 
     });
   };
 
-  const completeDupeGroup = (group: DuplicateDto) => {
-    settleRow(dupeGroupRowKey(group), () => undefined);
+  const completeDupeGroup = (group: DupeGroup) => {
+    settleRow(group.key, () => undefined);
   };
 
   const auditRows = computed(() =>
@@ -76,6 +81,10 @@ export const createMaintenanceRows = (view: ComputedRef<HealthDto | undefined>) 
   );
 
   const reset = () => {
+    for (const timer of timers) {
+      window.clearTimeout(timer);
+    }
+    timers.clear();
     settled.value = {};
     fixed.value = [];
     filed.value = [];

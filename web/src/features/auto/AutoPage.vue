@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useQuery, useQueryClient } from "@tanstack/vue-query";
+import { computed } from "vue";
 
 import { autoQuery, settingsQuery } from "@/app/queries";
 import { commands, errorMessage, type ScheduleDto } from "@/shared/ipc";
-import { failureToast } from "@/shared/failure-toast";
 import AutoScopePanel from "@/shared/settings/AutoScopePanel.vue";
+import { useAutosave } from "@/shared/settings/autosave";
+import { usePreferencesMutation } from "@/shared/settings/settings-mutation";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
@@ -23,21 +24,10 @@ const settings = useQuery(settingsQuery);
 const view = computed(() => auto.data.value);
 
 /** A stage toggle is a preference: it saves at once and the pass reads it fresh. */
-const saveStage = useMutation({
-  mutationFn: (patch: { autoSearch?: boolean; autoTransfer?: boolean; autoIncludeWantlist?: boolean }) => {
-    const preferences = settings.data.value?.preferences;
-    if (preferences === undefined) {
-      return Promise.reject(new Error("settings are not loaded yet"));
-    }
-    return commands.savePreferences({ ...preferences, ...patch });
-  },
-  ...failureToast<{ autoSearch?: boolean; autoTransfer?: boolean; autoIncludeWantlist?: boolean }>(() => ({
-    key: "auto-stages",
-    title: "Could not save the automation settings",
-  })),
-  onSuccess: () => {
-    void client.invalidateQueries({ queryKey: settingsQuery.queryKey });
-    // The switches read AutoView, not Settings: without this the master switch snaps back until a reload.
+const saveStage = usePreferencesMutation({
+  failed: "Could not save the automation settings",
+  // The switches read AutoView, not Settings: without this the master switch snaps back until a reload.
+  saved: () => {
     void client.invalidateQueries({ queryKey: autoQuery.queryKey });
   },
 });
@@ -74,103 +64,35 @@ const toggleAuto = () => {
   saveStage.mutate({ autoSearch: next, autoTransfer: next });
 };
 
-/** The window editor works on a copy while it edits, then saves it after a short pause. */
-const draft = ref<ScheduleDto | null>(null);
-
-watch(
-  view,
-  (current) => {
-    if (current !== undefined) {
-      draft.value = { ...current.schedule, days: [...current.schedule.days] };
-    }
-  },
-  { immediate: true },
+const { draft, edit } = useAutosave<ScheduleDto>(
+  () => view.value?.schedule,
+  (schedule) => commands.saveSchedule(schedule),
+  { key: "auto-window", title: "Could not save the automation window" },
 );
+
+const change = (patch: Partial<ScheduleDto>) => {
+  if (draft.value !== undefined) {
+    edit({ ...draft.value, ...patch });
+  }
+};
 
 /** The range control works in 0–24h; the store calls midnight end 0, so the two ends say the same thing. */
 const range = computed({
   get: () => ({
     start: draft.value?.startMinute ?? 0,
-    end: draft.value === null || draft.value.endMinute === 0 ? 24 * 60 : draft.value.endMinute,
+    end: draft.value?.endMinute || 24 * 60,
   }),
-  set: (next: { start: number; end: number }) => {
-    if (draft.value === null) {
-      return;
-    }
-    draft.value = {
-      ...draft.value,
-      startMinute: next.start,
-      endMinute: next.end === 24 * 60 ? 0 : next.end,
-    };
-    queueSave();
+  set: ({ start, end }: { start: number; end: number }) => {
+    change({ startMinute: start, endMinute: end === 24 * 60 ? 0 : end });
   },
-});
-
-const saveSchedule = useMutation({
-  mutationFn: (schedule: ScheduleDto) => commands.saveSchedule(schedule),
-  // Also sent while the page is being left, where no inline line could be read.
-  ...failureToast<ScheduleDto>(() => ({
-    key: "auto-window",
-    title: "Could not save the automation window",
-  })),
-  onSuccess: () => {
-    void client.invalidateQueries({ queryKey: autoQuery.queryKey });
-    void client.invalidateQueries({ queryKey: settingsQuery.queryKey });
-  },
-});
-
-const dirty = computed(() => {
-  const current = view.value?.schedule;
-  const edited = draft.value;
-  if (current === undefined || edited === null) {
-    return false;
-  }
-  return (
-    current.startMinute !== edited.startMinute ||
-    current.endMinute !== edited.endMinute ||
-    current.days.some((day, index) => day !== edited.days[index])
-  );
-});
-
-let saveTimer: ReturnType<typeof setTimeout> | undefined;
-
-/** There is no Save button: a change settles, then the window saves itself. */
-function queueSave() {
-  if (saveTimer !== undefined) {
-    clearTimeout(saveTimer);
-  }
-  saveTimer = setTimeout(() => {
-    saveTimer = undefined;
-    if (dirty.value && draft.value !== null) {
-      saveSchedule.mutate({ ...draft.value, days: [...draft.value.days] });
-    }
-  }, 350);
-}
-
-onBeforeUnmount(() => {
-  if (saveTimer !== undefined) {
-    clearTimeout(saveTimer);
-  }
-  // Leaving the page is not a reason to lose the last edit.
-  if (dirty.value && draft.value !== null) {
-    saveSchedule.mutate({ ...draft.value, days: [...draft.value.days] });
-  }
 });
 
 const fullDay = () => {
-  if (draft.value !== null) {
-    draft.value = { ...draft.value, startMinute: 0, endMinute: 0 };
-    queueSave();
-  }
+  change({ startMinute: 0, endMinute: 0 });
 };
 
 const toggleDay = (index: number) => {
-  if (draft.value !== null) {
-    const days = [...draft.value.days];
-    days[index] = !days[index];
-    draft.value = { ...draft.value, days };
-    queueSave();
-  }
+  change({ days: (draft.value?.days ?? []).map((on, at) => (at === index ? !on : on)) });
 };
 
 /** Both-off is the hero's own state, so only a real blocker gets a second line. */

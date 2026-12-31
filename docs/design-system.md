@@ -168,6 +168,7 @@ carries what the user must correct or what is still going on, because it leaves.
 | An invalid field, a form that cannot be submitted | inline, on the field |
 | A page or a panel could not load | `UiLoadError` or an empty state |
 | Work is running, a condition is ongoing | inline |
+| An action that cannot be undone, before it is sent | `await confirmAction(question)` from `shared/ipc`: the system dialog in the desktop app, the browser's own in a browser. Read what will be acted on before asking. Lint refuses `window.confirm`: in the desktop window it answers yes at once |
 
 - **Words:** a success is what happened ("3 hunts stopped"), a failure starts with "Could not". No "Success!", no
   "Error:", no full stop on a title.

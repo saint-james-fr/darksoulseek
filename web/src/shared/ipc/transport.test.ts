@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { afterEach, expect, it, vi } from "vitest";
 
 /** A fresh module per test: the SSE hub remembers its stream. */
@@ -130,4 +132,52 @@ it("resets when the first connection succeeds after a failed attempt", async () 
   stream?.fire("error");
   stream?.fire("open");
   expect(seen).toEqual([{ kind: "invalidate_all" }]);
+});
+
+/** A server that never answers, and a clock on which every timeout has already run out. */
+const silentServer = () => {
+  const asked: number[] = [];
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    asked.push(ms);
+    return AbortSignal.abort(new DOMException("signal timed out", "TimeoutError"));
+  });
+  const fetch = vi.fn((_url: string, init: RequestInit) =>
+    init.signal?.aborted === true
+      ? Promise.reject(init.signal.reason as DOMException)
+      : Promise.resolve(new Response("1", { status: 200 })),
+  );
+  vi.stubGlobal("fetch", fetch);
+  return asked;
+};
+
+it("gives up on a page that does not load after a minute", async () => {
+  const asked = silentServer();
+  const { invoke } = await transport();
+
+  await expect(invoke("list_releases")).rejects.toMatchObject({ name: "TimeoutError" });
+  await expect(invoke("get_settings")).rejects.toMatchObject({ name: "TimeoutError" });
+  expect(asked).toEqual([60_000, 60_000]);
+});
+
+it.each([
+  "library_maintenance",
+  "apply_library_maintenance",
+  "lookup_soulseek",
+  "repoint_library_root",
+  "import_legacy",
+  "file_tracks",
+  "cancel_all_downloads",
+])("never hangs up on %s, which can take many minutes", async (command) => {
+  const asked = silentServer();
+  const { invoke } = await transport();
+
+  await expect(invoke(command)).resolves.toBe(1);
+  expect(asked).toEqual([]);
+});
+
+it("names only commands that exist among the long ones", async () => {
+  const { LONG_COMMANDS } = await transport();
+  const bindings = readFileSync("src/shared/ipc/bindings.ts", "utf8");
+
+  expect([...LONG_COMMANDS].filter((name) => !bindings.includes(`>("${name}"`))).toEqual([]);
 });

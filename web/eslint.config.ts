@@ -21,6 +21,8 @@ export default defineConfig(
       },
     },
     rules: {
+      // The desktop window replaces these with promises: ask with `confirmAction`, tell with `notify`.
+      "no-alert": "error",
       "no-restricted-syntax": [
         "error",
         { selector: "TSEnumDeclaration", message: "No enum: use an `as const` map." },

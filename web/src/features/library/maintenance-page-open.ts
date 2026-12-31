@@ -1,4 +1,4 @@
-import { commands, inShell } from "@/shared/ipc";
+import { commands, downloadTextFile, inShell } from "@/shared/ipc";
 import { notify } from "@/shared/notify";
 import { saveReport } from "@/shared/save-report";
 
@@ -7,14 +7,14 @@ import { reportStemFromPath } from "./maintenance-display";
 /** Open text in a new tab, or force a download when the popup is blocked. */
 const openTextBlob = (text: string, type: string, downloadName: string): void => {
   const url = URL.createObjectURL(new Blob([text], { type }));
-  const popup = window.open(url, "_blank", "noopener");
+  // Not opened with "noopener": the answer is then null even when the tab opened, and the file was saved as well.
+  const popup = window.open(url, "_blank");
   if (popup === null) {
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = downloadName;
-    anchor.rel = "noopener";
-    anchor.click();
+    URL.revokeObjectURL(url);
+    downloadTextFile(downloadName, text, type);
+    return;
   }
+  popup.opener = null;
   window.setTimeout(() => {
     URL.revokeObjectURL(url);
   }, 60_000);

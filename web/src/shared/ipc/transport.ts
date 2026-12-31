@@ -27,6 +27,38 @@ let established = false;
 /** Long enough for a congested daemon; short enough to replace an infinite skeleton. */
 const HTTP_COMMAND_TIMEOUT_MS = 60_000;
 
+/**
+ * Commands whose work grows with the library or with the size of its files, or that wait for peers: they end when they
+ * end. Hanging up on one would not stop the server, only report work that is still going on as failed.
+ */
+export const LONG_COMMANDS: ReadonlySet<string> = new Set([
+  // The whole library, or many releases one after the other.
+  "library_maintenance",
+  "apply_library_maintenance",
+  "repoint_library_root",
+  "import_legacy",
+  "repair_rollups",
+  "hunt_selected",
+  "clear_search_queue",
+  "cancel_all_downloads",
+  "stop_all_automation",
+  // Audio files, often on a network drive.
+  "rename_tracks",
+  "file_tracks",
+  "file_local_file",
+  "write_track_tags",
+  "adopt_orphan_folder",
+  "refresh_tracklist",
+  "delete_release_files",
+  "repick_manual_release",
+  "apply_discogs_metadata",
+  "apply_discogs_cover_art",
+  "apply_on_disk_artwork_variant",
+  "scan_release_artwork",
+  // Peers answer in their own time, and an empty answer is asked again in other words.
+  "lookup_soulseek",
+]);
+
 /** What both transports reject with, so `errorMessage` reads either. */
 type WireError = { code?: string; message?: string };
 
@@ -44,8 +76,10 @@ const httpInvoke = async <T>(name: string, args?: InvokeArgs): Promise<T> => {
   const init: RequestInit = {
     method: "POST",
     headers: { "content-type": "application/json" },
-    signal: AbortSignal.timeout(HTTP_COMMAND_TIMEOUT_MS),
   };
+  if (!LONG_COMMANDS.has(name)) {
+    init.signal = AbortSignal.timeout(HTTP_COMMAND_TIMEOUT_MS);
+  }
   if (args !== undefined) {
     init.body = JSON.stringify(args);
   }

@@ -1,17 +1,16 @@
 <script setup lang="ts">
-import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useQuery } from "@tanstack/vue-query";
+import { computed } from "vue";
 
-import { autoQuery, railCountsQuery, settingsQuery } from "@/app/queries";
-import { failureToast } from "@/shared/failure-toast";
+import { railCountsQuery } from "@/app/queries";
 import { commands, type AutoScopeDto, type DecadeDto } from "@/shared/ipc";
 import UiMultiSelect, { type MultiSelectOption } from "@/shared/ui/UiMultiSelect.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
-const { scope } = defineProps<{ scope: AutoScopeDto | null }>();
+import { useAutosave } from "./autosave";
 
-const client = useQueryClient();
+const { scope } = defineProps<{ scope: AutoScopeDto | null }>();
 
 const letterOptions: SelectOption<string>[] = [
   { value: "", label: "Any letter" },
@@ -32,75 +31,21 @@ const empty = (): AutoScopeDto => ({
   text: null,
 });
 
-/** The editor works on a copy while it edits, then saves itself after a short pause. The fields are always on
- * screen; hiding them behind an "Edit" click made the page look like it had no filters at all. */
-const draft = ref<AutoScopeDto>(empty());
-
 const copy = (value: AutoScopeDto | null): AutoScopeDto =>
   value === null ? empty() : { ...value, status: null, genres: [...value.genres], styles: [...value.styles] };
 
-watch(
-  () => scope,
-  (next) => {
-    draft.value = copy(next);
-  },
-  { immediate: true },
+/** The fields are always on screen; hiding them behind an "Edit" click made the page look like it had no filters. */
+const { draft: edited, edit } = useAutosave<AutoScopeDto>(
+  () => copy(scope),
+  (next) => commands.saveAutoScope(next),
+  { key: "auto-scope", title: "Could not save the automation scope" },
 );
 
-const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(copy(scope)));
+const draft = computed(() => edited.value ?? empty());
 
-const save = useMutation({
-  mutationFn: (next: AutoScopeDto) => commands.saveAutoScope(next),
-  ...failureToast<AutoScopeDto>(() => ({ key: "auto-scope", title: "Could not save the automation scope" })),
-  onSuccess: () => {
-    void client.invalidateQueries({ queryKey: settingsQuery.queryKey });
-    void client.invalidateQueries({ queryKey: autoQuery.queryKey });
-  },
-});
-
-let saveTimer: ReturnType<typeof setTimeout> | undefined;
-
-/** There is no Save button: a filter change settles, then the scope saves itself. */
-function queueSave() {
-  if (saveTimer !== undefined) {
-    clearTimeout(saveTimer);
-  }
-  saveTimer = setTimeout(() => {
-    saveTimer = undefined;
-    if (dirty.value) {
-      save.mutate({
-        ...draft.value,
-        status: null,
-        genres: [...draft.value.genres],
-        styles: [...draft.value.styles],
-      });
-    }
-  }, 350);
-}
-
-watch(
-  draft,
-  () => {
-    if (dirty.value) {
-      queueSave();
-    }
-  },
-  { deep: true },
-);
-
-onBeforeUnmount(() => {
-  if (saveTimer !== undefined) {
-    clearTimeout(saveTimer);
-  }
-  if (dirty.value) {
-    save.mutate({
-      ...draft.value,
-      status: null,
-      genres: [...draft.value.genres],
-      styles: [...draft.value.styles],
-    });
-  }
-});
+const change = (patch: Partial<AutoScopeDto>) => {
+  edit({ ...draft.value, ...patch });
+};
 
 const genreOptions = computed((): MultiSelectOption[] =>
   (facets.data.value?.facets.genres ?? []).map(({ value, count }) => ({
@@ -151,11 +96,11 @@ const decadeOptions = computed((): SelectOption<string>[] => {
 
 const setDecade = (value: string) => {
   if (value === "") {
-    draft.value = { ...draft.value, decade: null, unknownDecade: false };
+    change({ decade: null, unknownDecade: false });
   } else if (value === "unknown") {
-    draft.value = { ...draft.value, decade: null, unknownDecade: true };
+    change({ decade: null, unknownDecade: true });
   } else {
-    draft.value = { ...draft.value, decade: Number(value), unknownDecade: false };
+    change({ decade: Number(value), unknownDecade: false });
   }
 };
 
@@ -188,14 +133,14 @@ const summary = computed(() => {
         label="Genre"
         placeholder="Any genre"
         :options="genreOptions"
-        @update:model-value="(values) => (draft = { ...draft, genres: values })"
+        @update:model-value="(values) => change({ genres: values })"
       />
       <UiMultiSelect
         :model-value="draft.styles"
         label="Style"
         placeholder="Any style"
         :options="styleOptions"
-        @update:model-value="(values) => (draft = { ...draft, styles: values })"
+        @update:model-value="(values) => change({ styles: values })"
       />
       <UiSelect
         :model-value="decadeValue(draft.decade, draft.unknownDecade)"
@@ -209,13 +154,13 @@ const summary = computed(() => {
         label="First letter"
         :options="letterOptions"
         :active="draft.letter !== null"
-        @update:model-value="(value) => (draft = { ...draft, letter: value || null })"
+        @update:model-value="(value) => change({ letter: value || null })"
       />
       <UiTextField
         :model-value="draft.text ?? ''"
         label="Search"
         placeholder="Artist or title"
-        @update:model-value="(value) => (draft = { ...draft, text: value || null })"
+        @update:model-value="(value) => change({ text: value || null })"
       />
     </div>
   </div>

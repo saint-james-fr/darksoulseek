@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/vue";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
+import { answerQuestions } from "@/app/testing-confirm";
 import { mockApp, needsYouEmpty, renderApp, toastRegion } from "@/app/testing";
 import type { NeedsYouView } from "@/shared/ipc";
 
@@ -268,7 +269,7 @@ const unfound = (release: number, title: string) => ({
 
 it("skips the ticked releases only once confirmed, and only those the filter shows", async () => {
   const skipRelease = vi.fn(() => null);
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const { confirm, asked } = answerQuestions(false);
   mockApp({
     getNeedsYou: () => view({ rows: [unfound(1, "Tender Buttons"), unfound(2, "Haha Sound")] }),
     skipRelease,
@@ -279,7 +280,7 @@ it("skips the ticked releases only once confirmed, and only those the filter sho
   await userEvent.type(screen.getByRole("searchbox", { name: "Filter by artist or title" }), "haha");
   const bar = () => within(screen.getByRole("toolbar", { name: "Selection" }));
   await userEvent.click(bar().getByRole("button", { name: "Skip" }));
-  expect(confirm).toHaveBeenCalledWith("Skip 1 release? Its tracks will no longer be hunted.");
+  expect(await asked()).toBe("Skip 1 release? Its tracks will no longer be hunted.");
   expect(skipRelease).not.toHaveBeenCalled();
 
   confirm.mockReturnValue(true);

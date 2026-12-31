@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 
-import { commands, type ReportFileDto } from "@/shared/ipc";
+import { commands, confirmAction, type ReportFileDto } from "@/shared/ipc";
 import { failureToast } from "@/shared/failure-toast";
 import { notify } from "@/shared/notify";
 import { REPORTS_TOAST, saveReport } from "@/shared/save-report";
@@ -34,9 +34,9 @@ const clear = useMutation({
   },
 });
 
-const clearAll = () => {
+const clearAll = async () => {
   const count = maintenanceReports.value.length;
-  const confirmed = window.confirm(
+  const confirmed = await confirmAction(
     `Delete ${plural(count, "maintenance report", "maintenance reports")}? Both files of every run are removed from the app's data folder.`,
   );
   if (confirmed) {
