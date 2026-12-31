@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use domain::{FailureReason, FileId, Input, Position, ReleaseId, TransferId, TransferState};
@@ -7,7 +9,8 @@ use crate::App;
 use crate::jobs::{ClaimedJob, JobError, Origin};
 use crate::library::guard::guard_disk;
 use crate::library::{
-    LibraryError, LibraryFs, LocalFileError, TagWriter, VolumeSpace, file_into_library_for_transfer,
+    LibraryError, LibraryFs, LocalFileError, TagWriter, VolumeSpace,
+    file_into_library_for_transfer, pick_album_folder,
 };
 use crate::release::HandleError;
 use crate::release::store::{claimed_library_paths, load_release, next_file_id};
@@ -89,12 +92,11 @@ async fn file(
 
     // The user's own actions on this release's files wait their turn, and so does this one.
     let _files = app.file_locks().hold(release_id).await;
-    let (release_row, folders, disk_space, claimed) = app
+    let (release_row, folders, disk_space) = app
         .read(move |conn| {
             let release_row = load_release(conn, release_id)?;
             let settings = read_settings(conn)?;
-            let claimed = claimed_library_paths(conn, release_id)?;
-            Ok::<_, StoreError>((release_row, settings.folders, settings.disk_space, claimed))
+            Ok::<_, StoreError>((release_row, settings.folders, settings.disk_space))
         })
         .await?;
 
@@ -112,6 +114,22 @@ async fn file(
     }
 
     guard_disk(disk_space, Some(&folders), volume_space)?;
+
+    // Two pressings of one album want one folder. The second waits until the store knows the first one's file, or it
+    // would take that file for its own. Only then is it asked what others have.
+    let catalog = &release_row.catalog;
+    let album = pick_album_folder(
+        &folders.library,
+        &catalog.artist,
+        &catalog.title,
+        release_id,
+        release_row.album_folder().map(Path::new),
+        &HashSet::<PathBuf>::new(),
+    );
+    let _folder = app.file_locks().hold_folder(&album).await;
+    let claimed = app
+        .read(move |conn| claimed_library_paths(conn, release_id))
+        .await?;
 
     // S2: a file whose bytes contradict the track is not filed. The transfer is failed with `SizeCheckFailed`, which
     // `decide` turns into a failover to the next source — the same outcome slskd's own verdict on a bad file produces,
