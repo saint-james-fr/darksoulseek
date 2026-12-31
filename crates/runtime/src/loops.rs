@@ -43,7 +43,8 @@ pub async fn supervise(tasks: Vec<Task>, cancel: CancellationToken, died: Cancel
     }
 }
 
-/// Waits for the shell's preparation (onboarding, import), queues the launch sync, then runs jobs until shutdown.
+/// Waits for the shell's preparation (onboarding, import), then runs jobs until shutdown. The launch work (the sync, old
+/// timelines to shrink) goes on beside them: a large library takes seconds, and a click must not wait for that.
 ///
 /// `prepare` returns whether it just onboarded: onboarding already queued the full sync, so an incremental one on
 /// top would only repeat it.
@@ -57,11 +58,17 @@ pub async fn run_jobs<D, S>(
     S: Slskd,
 {
     let just_onboarded = prepare.await;
-    if !just_onboarded && let Err(failure) = app.on_launch().await {
-        error!(%failure, "queuing the launch sync failed");
-    }
+    let launch = async {
+        if !just_onboarded && let Err(failure) = app.on_launch().await {
+            error!(%failure, "the launch work failed");
+        }
+    };
     let runner = app.runner(executor, RunnerConfig::default());
-    if let Err(failure) = runner.run(cancel).await {
+    let (_, ran) = tokio::join!(
+        cancel.run_until_cancelled(launch),
+        runner.run(cancel.clone())
+    );
+    if let Err(failure) = ran {
         error!(%failure, "the job runner stopped");
     }
 }
@@ -110,6 +117,8 @@ pub async fn run_auto(app: App, cancel: CancellationToken) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dss_core::testing::with_connection;
+    use dss_testkit::{FakeDiscogs, World, release};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[tokio::test]
@@ -158,5 +167,70 @@ mod tests {
             cancel.cancel();
             supervisor.await.expect("the supervisor joins cleanly");
         }
+    }
+
+    /// The first launch after an upgrade can have thousands of old timelines to shrink. A click does not wait for them.
+    #[test]
+    fn a_job_runs_while_old_timelines_are_still_being_compacted() {
+        const RELEASES: u32 = 400;
+        const LEFT: &str =
+            "SELECT count(*) FROM (SELECT 1 FROM release_history WHERE entry LIKE '%\"searched\"%'
+            GROUP BY release_id HAVING count(*) > 1)";
+        let mut w = World::new();
+        let id = w.sync(&release(1001, "Broadcast - Tender Buttons", &["1"]));
+        let old = w.now().0 - 150 * 24 * 60 * 60 * 1_000;
+        w.block_on(with_connection(w.app(), move |conn| {
+            for n in 1..=RELEASES {
+                conn.execute(
+                    "INSERT INTO releases (discogs_id, artist, title, genres, styles, scope, tracklist_fetched, hunt,
+                        track_count, wanted_count, filed_count, wanted_missing_count, active_transfer_count,
+                        source_count, status)
+                     VALUES (90000 + ?1, 'Artist', 'Title', '[]', '[]', 'collection', 1, 'not_hunted', 0, 0, 0, 0, 0,
+                        0, 'not_hunted')",
+                    [n],
+                )
+                .expect("a release");
+                conn.execute(
+                    "INSERT INTO release_history (release_id, at, entry)
+                     SELECT (SELECT max(id) FROM releases), ?1 + value,
+                        '{\"kind\":\"searched\",\"track\":null,\"query\":\"q\",\"found\":1,\"hidden\":0}'
+                     FROM json_each('[1, 2]')",
+                    [old],
+                )
+                .expect("its old searches");
+            }
+        }));
+        w.user().hunt(id).expect("the click");
+        let left = || async {
+            with_connection(w.app(), |conn| {
+                conn.query_row(LEFT, [], |row| row.get::<_, u32>(0))
+            })
+            .await
+            .expect("the backlog")
+        };
+        w.block_on(async {
+            assert_eq!(left().await, RELEASES, "arranged");
+        });
+        let executor = Arc::new(dss_core::Executor::new(
+            w.app().clone(),
+            Arc::new(FakeDiscogs::default()),
+            w.shared_slskd(),
+        ));
+
+        let cancel = CancellationToken::new();
+        let still_to_do = w.block_on(async {
+            let click_is_served = async {
+                while w.slskd().requests().is_empty() {
+                    tokio::task::yield_now().await;
+                }
+                let still_to_do = left().await;
+                cancel.cancel();
+                still_to_do
+            };
+            let loops = run_jobs(w.app().clone(), executor, cancel.clone(), async { false });
+            tokio::join!(loops, click_is_served).1
+        });
+
+        assert!(still_to_do > 0, "the click waited for {RELEASES} timelines");
     }
 }
