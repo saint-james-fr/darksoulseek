@@ -22,7 +22,7 @@ import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiSortControl from "@/shared/ui/UiSortControl.vue";
 import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
-import { useDensity } from "@/shared/ui/density";
+import { densityVars, useDensity } from "@/shared/ui/density";
 import { useBulkAction } from "@/shared/ui/use-bulk-action";
 import { useSelection } from "@/shared/ui/use-selection";
 
@@ -190,9 +190,7 @@ const rowGrid = computed(() =>
 <template>
   <section
     class="needs-you grid gap-lg"
-    :class="
-      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
-    "
+    :class="densityVars(density)"
     aria-labelledby="needs-you-title"
     :aria-busy="needsYou.isPending.value"
   >
@@ -289,7 +287,6 @@ const rowGrid = computed(() =>
             :title="row.title"
             :meta="trackLine(row, current)"
             :density="density"
-            keep-meta
             reveal-action
             stack-action
             :class="rowGrid"

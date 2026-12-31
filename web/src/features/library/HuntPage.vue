@@ -16,7 +16,7 @@ import UiSelectAll from "@/shared/ui/UiSelectAll.vue";
 import UiSelectionBar from "@/shared/ui/UiSelectionBar.vue";
 import UiSkeleton from "@/shared/ui/UiSkeleton.vue";
 import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
-import { useDensity } from "@/shared/ui/density";
+import { densityVars, useDensity } from "@/shared/ui/density";
 import { useBulkAction } from "@/shared/ui/use-bulk-action";
 import { useSelection } from "@/shared/ui/use-selection";
 
@@ -216,9 +216,7 @@ const rowGrid =
 <template>
   <section
     class="hunts grid gap-lg"
-    :class="
-      density === 'compact' ? '[--cover-size:var(--size-row-compact)]' : '[--cover-size:var(--size-row)]'
-    "
+    :class="densityVars(density)"
     aria-labelledby="hunts-title"
     :aria-busy="huntsBusy"
   >
@@ -229,7 +227,7 @@ const rowGrid =
       description="Releases the app is looking for now. Never hunted and Skipped releases stay in the Library."
     >
       <template #actions>
-        <UiDensityControl v-model="density" />
+        <UiDensityControl v-if="shown.length > 0" v-model="density" />
       </template>
     </UiPageHeader>
     <UiTabRow :tabs="tabs" :current="current" label="Hunt state" />

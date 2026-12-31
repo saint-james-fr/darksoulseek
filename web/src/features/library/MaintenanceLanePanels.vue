@@ -26,7 +26,7 @@ import MaintenanceInspectorPane from "./MaintenanceInspectorPane.vue";
 import type { MaintenanceLane } from "./maintenance-lanes";
 import type { MaintenancePageContext } from "./use-maintenance-page";
 
-const props = defineProps<{
+defineProps<{
   lane: MaintenanceLane;
   page: MaintenancePageContext;
   density: Density;
@@ -44,22 +44,17 @@ const emit = defineEmits<{
  * reserved art column (the audit lanes), the record and the action. Reserving the art column even for a release
  * without art is what keeps the head over the record instead of over the gap.
  */
-/** The cover column follows the page's density; the class declares it locally so the head and rows agree. */
-const coverClass = () =>
-  props.density === "compact" ? "[--cover-size:var(--size-row-compact)]" : "[--cover-size:var(--size-row)]";
-
 const rowGrid = (options: { pick: boolean; cover: boolean }): string => {
-  const cover = coverClass();
   if (options.pick && options.cover) {
-    return `${cover} grid-cols-[auto_var(--cover-size)_minmax(0,1fr)_max-content] max-shell:grid-cols-[auto_var(--size-row-compact)_minmax(0,1fr)_max-content]`;
+    return "grid-cols-[auto_var(--cover-size)_minmax(0,1fr)_max-content] max-shell:grid-cols-[auto_var(--size-row-compact)_minmax(0,1fr)_max-content]";
   }
   if (options.pick) {
-    return `${cover} grid-cols-[auto_minmax(0,1fr)_max-content]`;
+    return "grid-cols-[auto_minmax(0,1fr)_max-content]";
   }
   if (options.cover) {
-    return `${cover} grid-cols-[var(--cover-size)_minmax(0,1fr)_max-content]`;
+    return "grid-cols-[var(--cover-size)_minmax(0,1fr)_max-content]";
   }
-  return `${cover} grid-cols-[minmax(0,1fr)_max-content]`;
+  return "grid-cols-[minmax(0,1fr)_max-content]";
 };
 
 const PICK_COVER_HEAD =
@@ -68,7 +63,7 @@ const PICK_HEAD = "grid-cols-[auto_minmax(0,1fr)_max-content]";
 const LANE_HEAD = "lane-head mb-sm grid min-h-[3.25rem] gap-2xs";
 const LIST_HEAD = "list-head flex flex-wrap items-center justify-between gap-sm";
 const ROW_HEAD =
-  "rows-head -mb-lg grid items-center gap-md border-b-[length:var(--border-hairline)] border-line py-xs text-callout text-fg-3";
+  "rows-head -mb-lg grid items-center gap-(--row-gap) border-b-[length:var(--border-hairline)] border-line py-xs text-callout text-fg-3";
 const LANE_LIST =
   "library-rows m-0 grid list-none divide-y-[length:var(--border-hairline)] divide-line p-0 [&>li[data-settling=true]]:opacity-(--opacity-dimmed)";
 const NOTE = "note m-0 text-callout text-fg-2";
@@ -132,7 +127,6 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         <UiListRow
           compact
           :density="density"
-          keep-meta
           :artist="row.artist"
           :title="row.album"
           v-bind="maintenanceAuditPresentation(row, page.libraryRoot.value)"
@@ -219,7 +213,6 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         <UiListRow
           compact
           :density="density"
-          keep-meta
           :artist="row.artist"
           :title="row.album"
           v-bind="maintenanceAuditPresentation(row, page.libraryRoot.value)"
@@ -314,7 +307,6 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         <UiListRow
           compact
           :density="density"
-          keep-meta
           :title="row.title"
           :meta="`${row.position} · ${page.displayPath(row.path)}`"
           :class="rowGrid({ pick: true, cover: true })"
@@ -392,7 +384,6 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         <UiListRow
           compact
           :density="density"
-          keep-meta
           :title="pathFileName(row.path)"
           :meta="page.displayPath(row.path)"
           :class="rowGrid({ pick: true, cover: false })"
@@ -445,7 +436,6 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         <UiListRow
           compact
           :density="density"
-          keep-meta
           :title="pathFileName(folder.folder)"
           :meta="page.displayPath(folder.folder)"
           :class="rowGrid({ pick: false, cover: false })"
@@ -481,7 +471,6 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         <UiListRow
           compact
           :density="density"
-          keep-meta
           :title="pathFileName(row.folder)"
           :meta="`${row.onDisk} on disk · ${row.indexed} tracked · ${row.untracked} untracked · ${page.displayPath(row.folder)}`"
           :class="rowGrid({ pick: false, cover: false })"
@@ -548,7 +537,6 @@ const ROW_LEAVE_TO = "max-h-0 opacity-0";
         <UiListRow
           compact
           :density="density"
-          keep-meta
           :title="group.title"
           :meta="
             group.creditedVariant

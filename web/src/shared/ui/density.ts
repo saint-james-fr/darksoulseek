@@ -38,6 +38,15 @@ export const storeDensity = (storage: Pick<Storage, "setItem"> | undefined, dens
   }
 };
 
+/**
+ * The tracks a list's head and rows share, for the page's root: the art's size and the gap between cells. `UiListRow`
+ * sets the same two on itself; a head that hard-codes either drifts off its rows in Compact.
+ */
+export const densityVars = (density: Density) =>
+  density === "compact"
+    ? "[--cover-size:var(--size-row-compact)] [--row-gap:var(--space-sm)]"
+    : "[--cover-size:var(--size-row)] [--row-gap:var(--space-md)]";
+
 /** The page's density ref: read once at mount, saved whenever it changes. */
 export const useDensity = (): Ref<Density> => {
   const density = ref<Density>(readDensity(storage()));

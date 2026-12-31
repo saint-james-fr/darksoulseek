@@ -35,6 +35,8 @@ it("says nothing is being retried rather than leaving a gap", async () => {
 
   expect(await screen.findByRole("heading", { name: "Nothing to retry" })).toBeTruthy();
   expect(screen.getByText(/Nothing is being retried/)).toBeTruthy();
+  // No rows, so nothing for a density to change.
+  expect(screen.queryByRole("radiogroup", { name: "Row density" })).toBeNull();
 });
 
 it("retries a release once, however many of its tracks are ticked", async () => {

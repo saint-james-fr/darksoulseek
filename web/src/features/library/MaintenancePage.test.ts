@@ -621,4 +621,10 @@ it("toggles the shared row density on Maintenance and keeps the row's audit line
   expect(row?.getAttribute("data-density")).toBe("compact");
   expect(row?.textContent).toContain("Old Name.flac");
   expect(localStorage.getItem("darksoulseek.list_density")).toBe("compact");
+
+  // The bulk plan is a report: no rows, so no density to choose.
+  await openLane(/Bulk plan/);
+  await waitFor(() => {
+    expect(screen.queryByRole("radiogroup", { name: "Row density" })).toBeNull();
+  });
 });

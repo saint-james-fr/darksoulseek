@@ -19,7 +19,7 @@ import UiCover from "./UiCover.vue";
  *
  * When `to` is set the record carries a stretched link, so the whole row opens the release without nesting the
  * checkbox or the action inside the anchor. `compact` is the Maintenance shape (no state cell, cover optional);
- * `density="compact"` is the shared Compact density (shorter row, smaller art, no meta line unless `keepMeta`).
+ * `density="compact"` is the shared Compact density (shorter row, smaller art, same lines).
  */
 const props = defineProps<{
   /** The release this row opens. Absent for a row that acts in place (Maintenance). */
@@ -43,13 +43,8 @@ const props = defineProps<{
   revealAction?: boolean;
   /** Narrow rows: put the action under the record instead of beside it. For rows with more than one verb. */
   stackAction?: boolean;
-  /** How tall the row reads. Compact shrinks the art and hides the meta line, unless `keepMeta` keeps it. */
+  /** How tall the row reads. Compact shrinks the row, the gaps and the art; it never drops a line. */
   density?: "comfortable" | "compact";
-  /**
-   * Keep the meta line in Compact density. For lists whose meta is the row's own state (transfer progress, a retry
-   * reason, the tracks that sent a release to a lane), not secondary catalog copy.
-   */
-  keepMeta?: boolean;
 }>();
 
 const emit = defineEmits<{ action: [] }>();
@@ -152,10 +147,7 @@ const dotTone = computed(() => {
           <strong v-if="artist">{{ artist }}</strong><template v-if="artist && title"> — </template
           >{{ title }}
         </span>
-        <span
-          v-if="(meta || $slots.meta) && (density !== 'compact' || keepMeta)"
-          class="rec-meta block truncate text-callout text-fg-3"
-        >
+        <span v-if="meta || $slots.meta" class="rec-meta block truncate text-callout text-fg-3">
           <slot name="meta">{{ meta }}</slot>
         </span>
       </RouterLink>
@@ -165,7 +157,7 @@ const dotTone = computed(() => {
           >{{ title }}
         </span>
         <span
-          v-if="(meta || $slots.meta) && (density !== 'compact' || keepMeta)"
+          v-if="meta || $slots.meta"
           class="rec-meta block truncate text-callout text-fg-3 max-shell:whitespace-normal max-shell:wrap-anywhere"
         >
           <slot name="meta">{{ meta }}</slot>

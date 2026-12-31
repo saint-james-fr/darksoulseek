@@ -97,6 +97,8 @@ it("gives each empty tab its own words", async () => {
   expect(await screen.findByRole("heading", { name: "Nothing downloading" })).toBeTruthy();
   await router.push("/transfers?tab=queued");
   expect(await screen.findByRole("heading", { name: "Nothing queued at a peer" })).toBeTruthy();
+  // No rows, so nothing for a density to change.
+  expect(screen.queryByRole("radiogroup", { name: "Row density" })).toBeNull();
 });
 
 it("cancels one file without touching the rest of the release", async () => {
