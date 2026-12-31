@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use domain::{
-    Catalog, DiscogsId, Download, FileId, HuntState, PeerName, Position, Release, ReleaseId,
-    Rollup, Timestamp, Track, TrackHunt, TrackOutcome, TrackRetry, Transfer, TransferId,
+    Catalog, DiscogsId, Download, FileId, HuntState, LastSearch, PeerName, Position, Release,
+    ReleaseId, Rollup, Timestamp, Track, TrackHunt, TrackOutcome, TrackRetry, Transfer, TransferId,
     TransferState,
 };
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, named_params};
@@ -21,10 +21,7 @@ use super::columns::{
     failure_from_sql, failure_to_sql, from_i64, scope_from_sql, scope_to_sql, status_to_sql,
     to_i64, transfer_state_name,
 };
-use super::sources::{
-    load_search_state, load_search_states, load_sources, load_sources_for, memory_from_sql,
-    memory_to_sql, save_search_state,
-};
+use super::sources::{load_sources, memory_from_sql, memory_to_sql, save_sources};
 use crate::store::StoreError;
 
 /// Reserves a new release id and stores `Release::empty` under it. Call inside the transaction that saves the
@@ -118,30 +115,14 @@ pub(crate) fn claimed_library_paths(
 }
 
 pub fn load_release(conn: &Connection, id: ReleaseId) -> Result<Option<Release>, StoreError> {
-    let header = conn
-        .query_row(
-            &format!("SELECT {HEADER_COLUMNS} FROM releases WHERE id = ?1"),
-            [id.0],
-            Header::from_row,
-        )
-        .optional()?;
-    let Some(header) = header else {
-        return Ok(None);
-    };
-    let mut release = header.into_release(id, load_tracks(conn, id)?, load_transfers(conn, id)?)?;
-    let search = load_search_state(conn, id)?;
-    release.last_search = search.last_search;
-    release.query_memory = search.query_memory;
-    release.sources = load_sources(conn, id)?;
-    Ok(Some(release))
+    Ok(load_releases_batch(conn, &[id])?.remove(&id))
 }
 
 /// Ids one batch binds. `SQLite`'s built-in limit is 32 766 values, and a large library can have more incomplete
 /// releases than that.
 pub(super) const LOAD_BATCH: usize = 1_000;
 
-/// Loads many releases, one query per table per batch. `load_release` for a screen that ranks a page or a library's
-/// worth: Needs you and the list's progress bar read every release they show, and a load each is the read pool's
+/// Loads many releases, one query per table per batch, for a screen that ranks a page or a library's worth: Needs you and the list's progress bar read every release they show, and a load each is the read pool's
 /// budget.
 pub fn load_releases(
     conn: &Connection,
@@ -154,6 +135,7 @@ pub fn load_releases(
     Ok(loaded)
 }
 
+/// The one loader. Its statements are kept prepared because `handle` loads one release for every input.
 pub(super) fn load_releases_batch(
     conn: &Connection,
     releases: &[ReleaseId],
@@ -162,67 +144,48 @@ pub(super) fn load_releases_batch(
         return Ok(HashMap::new());
     }
     let placeholders = crate::store::sql_placeholders(releases.len());
-    let ids = || releases.iter().map(|release| release.0);
+    let ids = || rusqlite::params_from_iter(releases.iter().map(|release| release.0));
 
-    let mut headers = HashMap::with_capacity(releases.len());
+    let mut loaded = HashMap::with_capacity(releases.len());
     {
-        let mut statement = conn.prepare(&format!(
+        let mut statement = conn.prepare_cached(&format!(
             "SELECT {HEADER_COLUMNS}, id FROM releases WHERE id IN ({placeholders})"
         ))?;
-        let mut rows = statement.query(rusqlite::params_from_iter(ids()))?;
+        let id = statement.column_index("id")?;
+        let mut rows = statement.query(ids())?;
         while let Some(row) = rows.next()? {
-            headers.insert(ReleaseId(row.get(21)?), Header::from_row(row)?);
+            let id = ReleaseId(row.get(id)?);
+            loaded.insert(id, Header::from_row(row)?.into_release(id)?);
         }
     }
-
-    let mut tracks: HashMap<ReleaseId, Vec<Track>> = HashMap::with_capacity(headers.len());
     {
-        let mut statement = conn.prepare(&format!(
+        let mut statement = conn.prepare_cached(&format!(
             "SELECT position, title, duration_ms, wanted, outcome, filed_file_id, query_memory, hunt_misses,
                  hunt_next_try_at, retry_attempts, retry_next_try_at, filed_path, release_id
              FROM tracks WHERE release_id IN ({placeholders}) ORDER BY release_id, ordinal"
         ))?;
-        let mut rows = statement.query(rusqlite::params_from_iter(ids()))?;
+        let release_id = statement.column_index("release_id")?;
+        let mut rows = statement.query(ids())?;
         while let Some(row) = rows.next()? {
-            let release = ReleaseId(row.get(12)?);
-            tracks
-                .entry(release)
-                .or_default()
-                .push(track_from_row(row)?);
+            if let Some(release) = loaded.get_mut(&ReleaseId(row.get(release_id)?)) {
+                release.tracks.push(track_from_row(row)?);
+            }
         }
     }
-
-    let mut transfers: HashMap<ReleaseId, Vec<Transfer>> = HashMap::with_capacity(headers.len());
     {
-        let mut statement = conn.prepare(&format!(
+        let mut statement = conn.prepare_cached(&format!(
             "SELECT id, position, peer, state, queued_since, bytes, failure, remote_path, release_id
              FROM transfers WHERE release_id IN ({placeholders}) ORDER BY release_id, ordinal"
         ))?;
-        let mut rows = statement.query(rusqlite::params_from_iter(ids()))?;
+        let release_id = statement.column_index("release_id")?;
+        let mut rows = statement.query(ids())?;
         while let Some(row) = rows.next()? {
-            let release = ReleaseId(row.get(8)?);
-            transfers
-                .entry(release)
-                .or_default()
-                .push(transfer_from_row(row)?);
+            if let Some(release) = loaded.get_mut(&ReleaseId(row.get(release_id)?)) {
+                release.transfers.push(transfer_from_row(row)?);
+            }
         }
     }
-
-    let mut search = load_search_states(conn, releases)?;
-    let mut sources = load_sources_for(conn, releases)?;
-    let mut loaded = HashMap::with_capacity(headers.len());
-    for (id, header) in headers {
-        let mut release = header.into_release(
-            id,
-            tracks.remove(&id).unwrap_or_default(),
-            transfers.remove(&id).unwrap_or_default(),
-        )?;
-        let state = search.remove(&id).unwrap_or_default();
-        release.last_search = state.last_search;
-        release.query_memory = state.query_memory;
-        release.sources = sources.remove(&id).unwrap_or_default();
-        loaded.insert(id, release);
-    }
+    load_sources(conn, &mut loaded, &placeholders, ids())?;
     Ok(loaded)
 }
 
@@ -289,8 +252,7 @@ pub fn save_release(
     for (ordinal, transfer) in changed {
         upsert_transfer(conn, after.id, ordinal, transfer)?;
     }
-    save_search_state(conn, before, after)?;
-    Ok(())
+    save_sources(conn, before, after)
 }
 
 fn save_header(
@@ -310,7 +272,7 @@ fn save_header(
                 header.params(Some(&after.id.0), &rollup).as_slice(),
             )?;
         }
-        Some(old) if header_differs(old, after) => {
+        Some(old) if header != Header::of(old)? || rollup != RollupRow::of(old) => {
             conn.execute(
                 "UPDATE releases SET discogs_id = :discogs_id, artist = :artist, title = :title, year = :year,
                      genres = :genres, styles = :styles, label = :label, catalog_number = :catalog_number,
@@ -319,6 +281,8 @@ fn save_header(
                      hunting_since = :hunting_since, skipped_at = :skipped_at,
                      hunt_paused_at = :hunt_paused_at, library_path = :library_path,
                      last_filed_at = :last_filed_at, download_requested_at = :download_requested_at,
+                     last_search_at = :last_search_at, last_search_query = :last_search_query,
+                     last_search_found = :last_search_found, query_memory = :query_memory,
                      track_count = :track_count,
                      wanted_count = :wanted_count, filed_count = :filed_count,
                      wanted_missing_count = :wanted_missing_count,
@@ -364,26 +328,15 @@ fn write_styles(conn: &Connection, release: &Release) -> Result<(), StoreError> 
     Ok(())
 }
 
-fn header_differs(a: &Release, b: &Release) -> bool {
-    a.discogs != b.discogs
-        || a.catalog != b.catalog
-        || a.scope != b.scope
-        || a.added_at != b.added_at
-        || a.tracklist_fetched != b.tracklist_fetched
-        || a.hunt != b.hunt
-        || a.library_folder != b.library_folder
-        || a.last_filed_at != b.last_filed_at
-        || a.download_requested_at != b.download_requested_at
-        || Rollup::of(a) != Rollup::of(b)
-}
-
 /// The `releases` columns besides `id`, in the order `Header::from_row` reads them.
 const HEADER_COLUMNS: &str = "discogs_id, artist, title, year, genres, styles, label, catalog_number, format, \
      cover_url, thumb_url, scope, added_at, tracklist_fetched, hunt, hunting_since, skipped_at, hunt_paused_at, \
-     library_path, last_filed_at, download_requested_at";
+     library_path, last_filed_at, download_requested_at, last_search_at, last_search_query, last_search_found, \
+     query_memory";
 const HEADER_VALUES: &str = ":discogs_id, :artist, :title, :year, :genres, :styles, :label, :catalog_number, \
      :format, :cover_url, :thumb_url, :scope, :added_at, :tracklist_fetched, :hunt, :hunting_since, :skipped_at, \
-     :hunt_paused_at, :library_path, :last_filed_at, :download_requested_at";
+     :hunt_paused_at, :library_path, :last_filed_at, :download_requested_at, :last_search_at, :last_search_query, \
+     :last_search_found, :query_memory";
 /// Written with the header, never read back by `load_release` (which derives the rollup from the tracks).
 const ROLLUP_COLUMNS: &str = "track_count, wanted_count, filed_count, wanted_missing_count, \
      active_transfer_count, source_count, status";
@@ -391,6 +344,7 @@ const ROLLUP_VALUES: &str = ":track_count, :wanted_count, :filed_count, :wanted_
      :active_transfer_count, :source_count, :status";
 
 /// One `releases` row as SQL values.
+#[derive(PartialEq)]
 struct Header {
     discogs: Option<i64>,
     catalog: Catalog,
@@ -406,9 +360,14 @@ struct Header {
     library_path: Option<String>,
     last_filed_at: Option<i64>,
     download_requested_at: Option<i64>,
+    last_search_at: Option<i64>,
+    last_search_query: Option<String>,
+    last_search_found: Option<i64>,
+    query_memory: Option<String>,
 }
 
 /// The stored rollup of a release, as SQL values.
+#[derive(PartialEq)]
 struct RollupRow {
     rollup: Rollup,
     status: &'static str,
@@ -439,6 +398,7 @@ impl RollupRow {
 impl Header {
     fn of(release: &Release) -> Result<Self, StoreError> {
         let (hunt, hunting_since) = hunt_to_sql(release.hunt);
+        let last_search = release.last_search.as_ref();
         Ok(Self {
             discogs: release.discogs.map(|id| id.0),
             catalog: release.catalog.clone(),
@@ -454,6 +414,10 @@ impl Header {
             download_requested_at: release.download_requested_at.map(|at| at.0),
             library_path: release.library_folder.clone(),
             last_filed_at: release.last_filed_at.map(|at| at.0),
+            last_search_at: last_search.map(|search| search.at.0),
+            last_search_query: last_search.map(|search| search.query.clone()),
+            last_search_found: last_search.map(|search| i64::from(search.found)),
+            query_memory: memory_to_sql(release.query_memory.as_ref())?,
         })
     }
 
@@ -485,6 +449,10 @@ impl Header {
             (":download_requested_at", &self.download_requested_at),
             (":library_path", &self.library_path),
             (":last_filed_at", &self.last_filed_at),
+            (":last_search_at", &self.last_search_at),
+            (":last_search_query", &self.last_search_query),
+            (":last_search_found", &self.last_search_found),
+            (":query_memory", &self.query_memory),
         ];
         params.extend(rollup.params());
         if let Some(id) = id {
@@ -520,15 +488,33 @@ impl Header {
             library_path: row.get(18)?,
             last_filed_at: row.get(19)?,
             download_requested_at: row.get(20)?,
+            last_search_at: row.get(21)?,
+            last_search_query: row.get(22)?,
+            last_search_found: row.get(23)?,
+            query_memory: row.get(24)?,
         })
     }
 
-    fn into_release(
-        self,
-        id: ReleaseId,
-        tracks: Vec<Track>,
-        transfers: Vec<Transfer>,
-    ) -> Result<Release, StoreError> {
+    /// The release without its tracks, transfers and sources, which have their own tables.
+    fn into_release(self, id: ReleaseId) -> Result<Release, StoreError> {
+        let last_search = match (
+            self.last_search_at,
+            self.last_search_query,
+            self.last_search_found,
+        ) {
+            (Some(at), Some(query), Some(found)) => Some(LastSearch {
+                at: Timestamp(at),
+                query,
+                found: from_i64(found, "releases.last_search_found")?,
+            }),
+            (None, None, None) => None,
+            (at, query, found) => {
+                return Err(StoreError::Corrupt {
+                    column: "releases.last_search_*",
+                    value: format!("{at:?}, {query:?}, {found:?}"),
+                });
+            }
+        };
         Ok(Release {
             id,
             discogs: self.discogs.map(DiscogsId),
@@ -544,11 +530,11 @@ impl Header {
             skipped_at: self.skipped_at.map(Timestamp),
             hunt_paused_at: self.hunt_paused_at.map(Timestamp),
             download_requested_at: self.download_requested_at.map(Timestamp),
-            tracks,
-            transfers,
+            tracks: Vec::new(),
+            transfers: Vec::new(),
             sources: Vec::new(),
-            last_search: None,
-            query_memory: None,
+            last_search,
+            query_memory: memory_from_sql(self.query_memory, "releases.query_memory")?,
             library_folder: self.library_path,
             last_filed_at: self.last_filed_at.map(Timestamp),
         })
@@ -666,20 +652,6 @@ fn upsert_transfer(
     Ok(())
 }
 
-fn load_tracks(conn: &Connection, release: ReleaseId) -> Result<Vec<Track>, StoreError> {
-    let mut statement = conn.prepare_cached(
-        "SELECT position, title, duration_ms, wanted, outcome, filed_file_id, query_memory, hunt_misses,
-             hunt_next_try_at, retry_attempts, retry_next_try_at, filed_path
-         FROM tracks WHERE release_id = ?1 ORDER BY ordinal",
-    )?;
-    let mut rows = statement.query([release.0])?;
-    let mut tracks = Vec::new();
-    while let Some(row) = rows.next()? {
-        tracks.push(track_from_row(row)?);
-    }
-    Ok(tracks)
-}
-
 fn track_from_row(row: &Row<'_>) -> Result<Track, StoreError> {
     let outcome: String = row.get(4)?;
     let outcome = match outcome.as_str() {
@@ -748,19 +720,6 @@ fn hunt_from_columns(row: &Row<'_>) -> Result<Option<TrackHunt>, StoreError> {
         })?,
         next_try_at: Timestamp(at),
     }))
-}
-
-fn load_transfers(conn: &Connection, release: ReleaseId) -> Result<Vec<Transfer>, StoreError> {
-    let mut statement = conn.prepare_cached(
-        "SELECT id, position, peer, state, queued_since, bytes, failure, remote_path
-         FROM transfers WHERE release_id = ?1 ORDER BY ordinal",
-    )?;
-    let mut rows = statement.query([release.0])?;
-    let mut transfers = Vec::new();
-    while let Some(row) = rows.next()? {
-        transfers.push(transfer_from_row(row)?);
-    }
-    Ok(transfers)
 }
 
 fn transfer_from_row(row: &Row<'_>) -> Result<Transfer, StoreError> {

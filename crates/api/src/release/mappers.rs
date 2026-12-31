@@ -183,98 +183,12 @@ pub(super) fn timeline_row_dto(row: domain::TimelineRow) -> TimelineRowDto {
     match row {
         domain::TimelineRow::Entry { at, entry } => TimelineRowDto::Entry {
             at: at.0 as f64,
-            what: entry_kind(&entry).to_owned(),
-            line: describe(&entry),
+            line: entry.line(),
         },
         domain::TimelineRow::Compacted { latest_at, summary } => TimelineRowDto::Compacted {
             at: latest_at.0 as f64,
             attempts: summary.count,
             line: summary.line,
         },
-    }
-}
-
-/// The entry's discriminant, spelled the way the domain's serde tag spells it.
-const fn entry_kind(entry: &domain::History) -> &'static str {
-    match entry {
-        domain::History::Listed { .. } => "listed",
-        domain::History::TracklistFetched { .. } => "tracklist_fetched",
-        domain::History::CatalogChanged => "catalog_changed",
-        domain::History::TrackWantedChanged { .. } => "track_wanted_changed",
-        domain::History::HuntStarted => "hunt_started",
-        domain::History::HuntEnded => "hunt_ended",
-        domain::History::HuntStopped => "hunt_stopped",
-        domain::History::Skipped => "skipped",
-        domain::History::Searched { .. } => "searched",
-        domain::History::DownloadQueued { .. } => "download_queued",
-        domain::History::FailedOver { .. } => "failed_over",
-        domain::History::TrackFiled { .. } => "track_filed",
-        domain::History::TrackRepathed { .. } => "track_repathed",
-        domain::History::StaleFileCleared { .. } => "stale_file_cleared",
-        domain::History::TrackRemoved { .. } => "track_removed",
-        domain::History::FiledFilesDeleted { .. } => "filed_files_deleted",
-        domain::History::SearchForced { .. } => "search_forced",
-        domain::History::RetriesExhausted { .. } => "retries_exhausted",
-        domain::History::TransferFailed { .. } => "transfer_failed",
-        domain::History::TransfersCancelled => "transfers_cancelled",
-        domain::History::Compacted { .. } => "compacted",
-    }
-}
-
-/// A timeline entry said in one line, from the entry's own words.
-fn describe(entry: &domain::History) -> String {
-    match entry {
-        domain::History::Listed { scope } => format!("listed as {scope:?}"),
-        domain::History::TracklistFetched { added, removed } => {
-            format!(
-                "tracklist: {} added, {} removed",
-                added.len(),
-                removed.len()
-            )
-        }
-        domain::History::CatalogChanged => "catalog changed".to_owned(),
-        domain::History::TrackWantedChanged { position, wanted } => {
-            format!("{position} {}", if *wanted { "wanted" } else { "unticked" })
-        }
-        domain::History::HuntStarted => "hunting".to_owned(),
-        domain::History::HuntEnded => "hunt ended".to_owned(),
-        domain::History::HuntStopped => "hunt stopped".to_owned(),
-        domain::History::Skipped => "skipped".to_owned(),
-        domain::History::Searched {
-            track,
-            query,
-            found,
-            ..
-        } => match track {
-            Some(position) => format!("searched {position} with {query:?}, {found} found"),
-            None => format!("searched {query:?}, {found} found"),
-        },
-        domain::History::DownloadQueued { peer } => format!("queued from {}", peer.0),
-        domain::History::FailedOver { position, to, .. } => {
-            format!("{position} failed over to {}", to.0)
-        }
-        domain::History::TrackFiled { position } => format!("filed {position}"),
-        domain::History::TrackRepathed { position } => format!("renamed {position}"),
-        domain::History::StaleFileCleared { position } => {
-            format!("cleared stale path for {position}")
-        }
-        domain::History::TrackRemoved { position, file } => {
-            if *file {
-                format!("removed {position} (file deleted)")
-            } else {
-                format!("removed {position}")
-            }
-        }
-        domain::History::FiledFilesDeleted { positions } => match positions.as_slice() {
-            [position] => format!("deleted file for {position}"),
-            positions => format!("deleted files for {} tracks", positions.len()),
-        },
-        domain::History::SearchForced { position } => format!("searched {position} now"),
-        domain::History::RetriesExhausted { position } => format!("gave up retrying {position}"),
-        domain::History::TransfersCancelled => "downloads cancelled".to_owned(),
-        domain::History::TransferFailed { position, peer } => {
-            format!("{position} failed at {}, nothing left to try", peer.0)
-        }
-        domain::History::Compacted { attempts, line } => format!("{attempts} attempts · {line}"),
     }
 }

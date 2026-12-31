@@ -396,7 +396,7 @@ it("shows the timeline, with old attempts compacted into one line", async () => 
     getRelease: () => ({
       ...view,
       timeline: [
-        { kind: "entry" as const, at: 1_700_000_000_000, what: "hunt_started", line: "hunting" },
+        { kind: "entry" as const, at: 1_700_000_000_000, line: "hunting" },
         {
           kind: "compacted" as const,
           at: 1_690_000_000_000,
@@ -426,7 +426,6 @@ it("shows four recent activity rows and ten more on request", async () => {
       timeline: Array.from({ length: 25 }, (_unused, index) => ({
         kind: "entry" as const,
         at: 1_700_000_000_000 + index,
-        what: "hunt_started",
         line: `event ${String(index + 1)}`,
       })),
     }),

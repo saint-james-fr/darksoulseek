@@ -384,6 +384,27 @@ fn skipped_and_paused_markers_survive_a_save() {
     );
 }
 
+/// Nothing changes these two alone today; a rule that does must not lose them on save.
+#[test]
+fn a_marker_that_changes_alone_is_saved() {
+    let release = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["A1"])
+        .skipped(Timestamp(1))
+        .build()
+        .unwrap();
+    let mut paused = release.clone();
+    paused.hunt_paused_at = Some(Timestamp(5));
+    let mut skipped_later = release.clone();
+    skipped_later.skipped_at = Some(Timestamp(5));
+
+    for changed in [paused, skipped_later] {
+        let mut conn = open_in_memory().unwrap();
+        save_new(&mut conn, &release);
+        save_release(&conn, Some(&release), &changed).unwrap();
+        assert_eq!(load_release(&conn, release.id).unwrap(), Some(changed));
+    }
+}
+
 #[test]
 fn an_unchanged_save_writes_nothing_and_a_track_change_writes_the_track_and_the_rollup() {
     let mut conn = open_in_memory().unwrap();
@@ -566,7 +587,7 @@ fn active_transfer_lines_are_ordered_like_the_list_and_exclude_finished_files() 
 }
 
 #[test]
-fn load_releases_matches_loading_one_at_a_time() {
+fn load_releases_loads_what_was_saved() {
     let mut conn = open_in_memory().unwrap();
     let first = ReleaseBuilder::new(ReleaseId(1))
         .tracks(&["A1", "A2"])
@@ -621,17 +642,15 @@ fn batch_loading_spans_more_than_one_chunk() {
 
 proptest! {
     #[test]
-    fn batch_loading_matches_one_at_a_time(first in release(1), second in release(2)) {
+    fn a_batch_loads_every_release_as_it_was_saved(first in release(1), second in release(2)) {
         let mut conn = open_in_memory().unwrap();
         save_new(&mut conn, &first);
         save_new(&mut conn, &second);
 
         let batched = load_releases(&conn, &[second.id, first.id]).unwrap();
-        let single_first = load_release(&conn, first.id).unwrap();
-        let single_second = load_release(&conn, second.id).unwrap();
 
-        prop_assert_eq!(batched.get(&first.id), single_first.as_ref());
-        prop_assert_eq!(batched.get(&second.id), single_second.as_ref());
+        prop_assert_eq!(batched.get(&first.id), Some(&first));
+        prop_assert_eq!(batched.get(&second.id), Some(&second));
         prop_assert!(!batched.contains_key(&ReleaseId(404)));
     }
 }

@@ -672,7 +672,7 @@ fn undo_skip(
         track.wanted = wanted.contains(&track.position);
     }
     let mut jobs = Vec::new();
-    let mut history = Vec::new();
+    let mut history = vec![History::SkipUndone];
     if hunting && next.wanted_missing().next().is_some() {
         next.hunt = HuntState::Hunting { since: ctx.now };
         jobs.push(JobPayload::ReleaseSearch {

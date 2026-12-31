@@ -12,7 +12,7 @@ mod sources;
 pub(crate) mod store;
 mod summary;
 
-pub use compact::{Compacted, compact_release, releases_with_old_entries};
+pub use compact::{Compacted, compact_release, compactable_releases};
 pub use handle::HandleError;
 pub(crate) use handle::{Committed, handle_on_writer};
 pub use list::{
