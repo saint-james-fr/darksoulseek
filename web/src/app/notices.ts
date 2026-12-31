@@ -55,6 +55,8 @@ const invalidatedBy = (notice: Notice): QueryKey[] => {
     }
     case "engine_changed":
       return [engineStatusQuery.queryKey];
+    case "needs_you_changed":
+      return [needsYouQuery.queryKey];
     case "ranking_changed":
       return [releaseKeys.details()];
     case "settings_changed":
