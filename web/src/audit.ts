@@ -200,6 +200,16 @@ const pickFrom = (candidate: CandidateDto, index: number) => {
   };
 };
 
+/** What release 4 waits for: an album whose second file arrived after the drive was unplugged. */
+const waitingFiles = [
+  {
+    track: "A2",
+    file: "02 Microscopic.flac",
+    reason:
+      "the library folder at /Volumes/Music is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it first",
+  },
+];
+
 /** One release with a deep source list, so the pane is judged against twelve folders rather than two. */
 const releaseView = (id: number): ReleaseView => {
   const wav = sourceOf(
@@ -369,8 +379,19 @@ const releaseView = (id: number): ReleaseView => {
         reason: "slskd refused: the Id field must be a positive integer",
       },
     ],
+    waiting: [],
   };
 };
+
+/** The same release with nothing left to download: its last file waits for the library. */
+const waitingRelease = (view: ReleaseView): ReleaseView => ({
+  ...view,
+  release: { ...view.release, status: "transferring", hunting: false },
+  primary: { kind: "none", label: "" },
+  activeTransfers: [],
+  failures: [],
+  waiting: waitingFiles,
+});
 
 /** The harness starts at a FLAC floor so the three badge bands are all on screen; the settings page can change it. */
 let auditSettings: SettingsDto = {
@@ -419,7 +440,7 @@ const maintenanceView: MaintenanceDto = {
         stored: "Black Cat",
         tagTitle: "Black Cat (Reprise)",
         tagTrack: "A2",
-        file: "02 Black Cat.flac",
+        file: "02 Microscopic.flac",
         path: "/music/library/Broadcast/Tender Buttons/02 Black Cat.flac",
         class: "tag_wrong",
       },
@@ -526,11 +547,21 @@ mockApp({
   getNeedsYou: () => ({
     rows: [
       {
+        release: 4,
+        artist: "Broadcast",
+        title: "Tender Buttons",
+        thumbUrl: null,
+        lastSearchedAt: null,
+        waiting: waitingFiles,
+        lanes: waitingFiles.map(({ track: position }) => ({ lane: "waiting_to_file", track: position })),
+      },
+      {
         release: 1,
         artist: "2000 Black",
         title: "Make It Hard",
         thumbUrl: null,
         lastSearchedAt: null,
+        waiting: [],
         lanes: [{ lane: "under_your_floor", track: "A1" }],
       },
       {
@@ -539,6 +570,7 @@ mockApp({
         title: "The Noise Made by People",
         thumbUrl: null,
         lastSearchedAt: null,
+        waiting: [],
         lanes: [{ lane: "contested", track: null }],
       },
       {
@@ -547,10 +579,11 @@ mockApp({
         title: "Tender Buttons",
         thumbUrl: null,
         lastSearchedAt: null,
+        waiting: [],
         lanes: [{ lane: "not_found_yet", track: "B2" }],
       },
     ],
-    badge: 2,
+    badge: 3,
   }),
   getAuto: () => ({
     searchOn: true,
@@ -600,7 +633,8 @@ mockApp({
       const view = releaseView(release.id);
       return view.activeTransfers.map((transfer) => ({ release, transfer }));
     }),
-  getRelease: ({ releaseId }) => asSkipped(releaseView(releaseId)),
+  getRelease: ({ releaseId }) =>
+    asSkipped(releaseId === 4 ? waitingRelease(releaseView(4)) : releaseView(releaseId)),
   getStatistics: () => ({
     accounting: {
       inLibrary: 998,

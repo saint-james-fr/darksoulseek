@@ -196,7 +196,7 @@ trailing edge. Below it:
   Search control that opens the ⌘K palette without a keyboard. The drawer opens on the page's own branch: idle
   branches are folded and opening one folds the others, so the menu is one screen at touch size. The brand, Search
   and the foot (three across, icon over label) stay put; only the branch list scrolls, and only when the open
-  branch's leaves are taller than the viewport (the eight Needs you lanes at 568px).
+  branch's leaves are taller than the viewport (the nine Needs you lanes at 568px).
 - **Secondary panes** (`SidePane`: Sources, the Maintenance inspector) are bottom sheets: full width, `--radius-lg` top corners,
   the same scrim and `--ease-drawer` motion as the drawer, `--shadow-lg`. Their footer actions sit above
   `env(safe-area-inset-bottom)`; the body scrolls inside the sheet.

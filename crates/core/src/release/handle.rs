@@ -340,8 +340,12 @@ fn delete_release(
         [release.0],
     )
     .map_err(StoreError::from)?;
-    // A queued search must not wake up against a release that no longer exists.
-    tx.execute("DELETE FROM jobs WHERE release_id = ?1", [release.0])
+    // A queued search must not wake up against a release that no longer exists. A cancel still has to reach slskd: it is
+    // the only trace left of a download the user already stopped.
+    tx.execute(
+        "DELETE FROM jobs WHERE release_id = ?1 AND NOT (kind = 'cancel_transfers' AND state <> 'failed')",
+        [release.0],
+    )
         .map_err(StoreError::from)?;
     tx.execute("DELETE FROM releases WHERE id = ?1", [release.0])
         .map_err(StoreError::from)?;

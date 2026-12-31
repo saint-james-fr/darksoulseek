@@ -178,37 +178,53 @@ fn an_offline_library_never_rejects_a_peer_that_was_not_asked() {
 }
 
 #[test]
-fn an_engine_that_refuses_the_app_blames_no_peer() {
-    for error in [
-        SlskdError::Unauthorized,
-        SlskdError::Malformed("not JSON".into()),
-    ] {
-        let (mut w, id) = hunted(&["alice", "bob"]);
-        w.user().download_tracks(id, &["1"]).unwrap();
-        w.slskd().fail_next(error.clone());
+fn an_engine_that_keeps_refusing_the_app_blames_no_peer() {
+    let (mut w, id) = hunted(&["alice", "bob"]);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    for _ in 0..60 {
+        w.slskd().fail_next(SlskdError::Unauthorized);
         w.run_until_idle();
-        w.advance(Duration::from_mins(5));
-        w.run_until_idle();
-
-        let after = release(&w, id);
-        assert_eq!(
-            after.transfers[0].state,
-            TransferState::Failed(FailureReason::EngineUnreachable),
-            "{error}"
-        );
-        assert!(
-            after
-                .sources
-                .iter()
-                .all(|source| source.rejected_at.is_none()),
-            "{error}"
-        );
-        assert!(
-            after.tracks[0].retry.is_some(),
-            "{error}: automation waits before it asks again"
-        );
-        assert_eq!(w.job_count("failed"), 1, "{error}: the reason is kept");
+        w.advance(Duration::from_mins(1));
     }
+
+    let after = release(&w, id);
+    assert_eq!(after.transfers[0].state, TransferState::Requested);
+    assert!(
+        after
+            .sources
+            .iter()
+            .all(|source| source.rejected_at.is_none())
+    );
+    assert_eq!(downloads(&w), 60, "one try a minute");
+    assert_eq!(w.job_count("failed"), 0, "it waits for the key");
+}
+
+#[test]
+fn an_engine_that_makes_no_sense_blames_no_peer() {
+    let (mut w, id) = hunted(&["alice", "bob"]);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.slskd()
+        .fail_next(SlskdError::Malformed("not JSON".into()));
+    w.run_until_idle();
+    w.advance(Duration::from_mins(5));
+    w.run_until_idle();
+
+    let after = release(&w, id);
+    assert_eq!(
+        after.transfers[0].state,
+        TransferState::Failed(FailureReason::EngineUnreachable)
+    );
+    assert!(
+        after
+            .sources
+            .iter()
+            .all(|source| source.rejected_at.is_none())
+    );
+    assert!(
+        after.tracks[0].retry.is_some(),
+        "automation waits before it asks again"
+    );
+    assert_eq!(w.job_count("failed"), 1, "the reason is kept");
 }
 
 #[test]
@@ -271,4 +287,48 @@ fn a_request_that_never_reached_the_queue_is_no_queue_timeout() {
 
     assert_ne!(release(&w, id).transfers[0].peer, first, "it moved on");
     assert_eq!(w.peer_burns(&first.0), 0);
+}
+
+/// slskd answers "busy" or refuses the key for a moment (it restarts, or reads its configuration again), then is fine.
+#[test]
+fn a_short_refusal_by_the_engine_costs_a_download_a_minute_not_hours() {
+    for (refusal, times) in [(SlskdError::Unauthorized, 1), (SlskdError::RateLimited, 8)] {
+        let (mut w, id) = hunted(&["alice"]);
+        w.user().download_tracks(id, &["1"]).unwrap();
+        for _ in 0..times {
+            w.slskd().fail_next(refusal.clone());
+            assert_eq!(w.run_until_idle().len(), 1, "{refusal}: it never spins");
+            w.advance(Duration::from_mins(1) / times);
+        }
+        w.run_until_idle();
+
+        assert_eq!(w.view(id).summary.rollup.filed, 1, "{refusal}");
+        assert_eq!(w.job_count("failed"), 0, "{refusal}");
+    }
+}
+
+/// slskd took the enqueue and never answered: it may still be asking the peer the track moves away from.
+#[test]
+fn an_enqueue_that_only_times_out_is_cancelled_before_another_peer_is_asked() {
+    let (mut w, id) = hunted(&["alice", "bob"]);
+    w.user().download_tracks(id, &["1"]).unwrap();
+    for _ in 0..5 {
+        w.slskd()
+            .fail_next(SlskdError::Unreachable("timed out".into()));
+        w.run_at_most(1);
+        w.advance(Duration::from_secs(31));
+    }
+    w.run_until_idle();
+
+    let asked: Vec<String> = w
+        .slskd()
+        .requests()
+        .into_iter()
+        .filter(|request| request.starts_with("download ") || request.starts_with("cancel "))
+        .collect();
+    let cancel = asked
+        .iter()
+        .position(|request| request.starts_with("cancel "));
+    assert_eq!(cancel, Some(asked.len() - 2), "{asked:?}");
+    assert!(asked[asked.len() - 1].starts_with("download "), "{asked:?}");
 }

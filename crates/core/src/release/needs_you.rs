@@ -1,12 +1,12 @@
 //! Needs you as the store sees it: every release that asks for a person, with the reason. The rules are the
 //! domain's (`domain::lanes`); this module only reads the rows they need.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use domain::PeerFilters;
 use domain::search::{RankRules, rank_sources};
 use domain::{
-    FailureReason, Lane, LaneEntry, ReleaseId, TrackHunt, TrackRetry, badge_count, lanes,
+    FailureReason, Lane, LaneEntry, Position, ReleaseId, TrackHunt, TrackRetry, badge_count, lanes,
 };
 use rusqlite::Connection;
 
@@ -28,15 +28,28 @@ pub struct NeedsYouEntry {
     /// When the release was last searched, so the informational "no match" lane can say how stale it is.
     pub last_searched_at: Option<domain::Timestamp>,
     pub lanes: Vec<LaneEntry>,
+    /// The files behind [`Lane::WaitingToFile`].
+    pub waiting: Vec<WaitingFile>,
+}
+
+/// A finished download the library cannot take now. Its filing job waits and tries again without failing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingFile {
+    pub track: Position,
+    /// The file's own name, without the peer's folders.
+    pub file: String,
+    /// What it waits for, and what the user can do about it.
+    pub reason: String,
 }
 
 /// The badge: how many decisions wait. "Not found yet" is left out, as the domain says.
 ///
-/// One field per lane, in the order the rail lists them, so the rail's seven sub-destinations and the page's seven
+/// One field per lane, in the order the rail lists them, so the rail's sub-destinations and the page's
 /// tables come from the same read.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NeedsYouCounts {
     pub cant_file: u32,
+    pub waiting_to_file: u32,
     pub contested: u32,
     pub incomplete_album: u32,
     pub out_of_retries: u32,
@@ -52,14 +65,16 @@ pub fn needs_you(conn: &Connection) -> Result<Vec<NeedsYouEntry>, StoreError> {
     let now = store_now(conn)?;
     let ranking = read_ranking(conn)?;
     let peers = read_peer_filters(conn, now)?;
-    // Only releases with a wanted track missing can ask for anything, and each clause below is the necessary half
+    // Only releases with a wanted track missing can ask for anything (a file that waits to be filed says so even when
+    // its track was unticked since), and each clause below is the necessary half
     // of one lane's test. Every clause reads the tables, never a stored rollup: a store the doctor wants repaired
     // must not silently hide a lane. A release with no source, nothing filed, no spent retry and no failed search
     // cannot be in a lane, so a library's never-hunted backlog never reaches the loader.
     let ids: Vec<ReleaseId> = conn
         .prepare_cached(
             "SELECT id FROM releases r
-             WHERE EXISTS (SELECT 1 FROM tracks t
+             WHERE r.id IN (SELECT release_id FROM jobs WHERE kind = 'file_track' AND waits_for IS NOT NULL)
+               OR EXISTS (SELECT 1 FROM tracks t
                            WHERE t.release_id = r.id AND t.wanted AND t.outcome = 'missing')
                AND (
                  EXISTS (SELECT 1 FROM sources s WHERE s.release_id = r.id)
@@ -101,6 +116,7 @@ fn entries_for(
     peers: &PeerFilters,
     search_failed: &HashSet<ReleaseId>,
 ) -> Result<Vec<NeedsYouEntry>, StoreError> {
+    let mut waiting = waiting_files(conn)?;
     let mut entries = Vec::new();
     for batch in ids.chunks(LOAD_BATCH) {
         let releases = load_releases_batch(conn, batch)?;
@@ -109,7 +125,12 @@ fn entries_for(
                 continue;
             };
             let ranked = rank_sources(release, ranking, peers);
-            let release_lanes = lanes(release, &ranked, search_failed.contains(id));
+            let waiting = waiting.remove(id).unwrap_or_default();
+            let mut release_lanes = lanes(release, &ranked, search_failed.contains(id));
+            release_lanes.extend(waiting.iter().map(|file| LaneEntry {
+                lane: Lane::WaitingToFile,
+                track: Some(file.track.clone()),
+            }));
             if release_lanes.is_empty() {
                 continue;
             }
@@ -120,6 +141,7 @@ fn entries_for(
                 thumb_url: release.catalog.thumb_url.clone(),
                 last_searched_at: release.last_search.as_ref().map(|search| search.at),
                 lanes: release_lanes,
+                waiting,
             });
         }
     }
@@ -136,6 +158,33 @@ fn failed_searches(conn: &Connection) -> Result<HashSet<ReleaseId>, StoreError> 
         )?
         .query_map([], |row| Ok(ReleaseId(row.get(0)?)))?
         .collect::<Result<_, _>>()?)
+}
+
+/// Every finished download that waits for the library, by release, in tracklist order. The transfer says which track the
+/// file is for: another pressing may have renumbered it since the job was queued.
+pub(super) fn waiting_files(
+    conn: &Connection,
+) -> Result<HashMap<ReleaseId, Vec<WaitingFile>>, StoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT t.release_id, t.position, json_extract(j.payload, '$.remote_path'), j.waits_for
+         FROM jobs j JOIN transfers t ON t.id = json_extract(j.payload, '$.transfer')
+         WHERE j.kind = 'file_track' AND j.waits_for IS NOT NULL AND t.state = 'completed'
+         ORDER BY t.release_id, t.ordinal",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut waiting: HashMap<ReleaseId, Vec<WaitingFile>> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let path: String = row.get(2)?;
+        waiting
+            .entry(ReleaseId(row.get(0)?))
+            .or_default()
+            .push(WaitingFile {
+                track: Position(row.get(1)?),
+                file: path.rsplit(['\\', '/']).next().unwrap_or(&path).to_owned(),
+                reason: row.get(3)?,
+            });
+    }
+    Ok(waiting)
 }
 
 /// One computed Needs you view: the badge and the entries, from the same scan. The app caches this for a moment so
@@ -209,6 +258,7 @@ pub fn counts(entries: &[NeedsYouEntry]) -> NeedsYouCounts {
     };
     NeedsYouCounts {
         cant_file: of(Lane::CantFile),
+        waiting_to_file: of(Lane::WaitingToFile),
         contested: of(Lane::Contested),
         incomplete_album: of(Lane::IncompleteAlbum),
         out_of_retries: of(Lane::OutOfRetries),

@@ -472,3 +472,30 @@ it("keeps a failed track's reason on the release after the Jobs list is cleared"
   expect(failures.textContent).toContain("Request transfers");
   expect(failures.textContent).toContain("the Id field must be a positive integer");
 });
+
+it("names a finished download the library cannot take, and forgets it once it is filed", async () => {
+  let waiting: ReleaseView["waiting"] = [
+    {
+      track: "A2",
+      file: "02 Black Cat.flac",
+      reason: "the library folder is empty. Put any file in it first",
+    },
+  ];
+  mockApp({
+    getSettings: () => onboarded,
+    getRelease: () => ({ ...view, release: { ...view.release, status: "transferring" }, waiting }),
+  });
+  const { queryClient } = await renderApp("/release/7");
+
+  const files = await screen.findByRole("list", { name: "Waiting to be filed" });
+  expect(files.textContent).toContain("Track A2");
+  expect(files.textContent).toContain("02 Black Cat.flac");
+  expect(screen.getByText("The library folder is empty. Put any file in it first.")).toBeTruthy();
+  expect(screen.queryByText("Downloading")).toBeNull();
+
+  waiting = [];
+  await queryClient.invalidateQueries();
+  await waitFor(() => {
+    expect(screen.queryByRole("list", { name: "Waiting to be filed" })).toBeNull();
+  });
+});

@@ -4,6 +4,7 @@ use super::*;
 use crate::builder::ReleaseBuilder;
 use crate::decide::decide;
 use crate::input::Input;
+use crate::release::TransferState;
 use crate::source::SourceFile;
 use crate::values::{ReleaseId, Timestamp};
 
@@ -799,4 +800,51 @@ fn a_peer_re_sharing_one_file_under_many_names_does_not_use_up_the_other_peers_r
         ["peer", "other"],
         "the duplicate share is one row and the other peer still fits"
     );
+}
+
+/// Its file is on this disk and only has to be filed, or is on its way: nobody needs another copy.
+#[test]
+fn a_track_that_is_spoken_for_is_not_searched() {
+    for state in [
+        TransferState::Completed,
+        TransferState::InProgress { bytes: 1 },
+    ] {
+        let mut release = hunting(&["1", "2"])
+            .transfer("1:1", "1", "alice", state)
+            .build()
+            .unwrap();
+        release.tracks[0].hunt = Some(TrackHunt {
+            misses: 3,
+            next_try_at: Timestamp(5),
+        });
+        let due = Input::SearchDue {
+            position: "1".into(),
+        };
+        let d = decide(&release, due, &now_ctx()).unwrap();
+        assert!(d.is_noop(&release), "{:?}", d.jobs);
+
+        let nothing = finished(SearchTarget::Release, "Artist Album", false, Vec::new());
+        let d = decide(&release, nothing, &now_ctx()).unwrap();
+        assert_eq!(
+            d.jobs,
+            [JobPayload::TrackSearch {
+                release: ReleaseId(1),
+                track: "2".into(),
+            }]
+        );
+    }
+}
+
+/// The ladder searches the track at its own time: a release search in between would hand it to the same peers.
+#[test]
+fn a_release_search_leaves_a_track_on_its_retry_ladder_alone() {
+    let waiting = on_the_retry_ladder(1, Some(Timestamp(i64::MAX)));
+    let nothing = || finished(SearchTarget::Release, "Artist Album", false, Vec::new());
+    let d = decide(&waiting, nothing(), &now_ctx()).unwrap();
+    assert_eq!(d.jobs, []);
+    assert_eq!(d.release.tracks[0].retry, waiting.tracks[0].retry);
+
+    let due = on_the_retry_ladder(1, Some(Timestamp(0)));
+    let d = decide(&due, nothing(), &now_ctx()).unwrap();
+    assert_eq!(d.jobs.len(), 1, "a wait that ended is searched");
 }

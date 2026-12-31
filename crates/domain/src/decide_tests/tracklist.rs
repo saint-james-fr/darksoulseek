@@ -351,3 +351,159 @@ fn a_position_used_again_gets_a_transfer_of_its_own() {
         .collect();
     assert_eq!(ids, ["1:1", "1:1+"]);
 }
+
+fn pressing(tracks: &[(&str, &str)]) -> FetchedRelease {
+    FetchedRelease {
+        discogs: DiscogsId(1),
+        master_id: None,
+        catalog: catalog("Album"),
+        tracks: tracks
+            .iter()
+            .map(|(position, title)| FetchedTrack {
+                position: (*position).into(),
+                title: (*title).into(),
+                duration: None,
+            })
+            .collect(),
+    }
+}
+
+/// A release with these tracks; the ones named in `filed` are filed at `/library/Album/<position>.flac`.
+fn listing(tracks: &[(&str, &str)], filed: &[&str]) -> Release {
+    let mut release = ReleaseBuilder::new(ReleaseId(1)).discogs(DiscogsId(1));
+    for (position, title) in tracks {
+        release = release.tracks(&[position]).track_title(position, title);
+    }
+    for (id, position) in (1..).zip(filed) {
+        release = release.filed(position, FileId(id));
+    }
+    release.build().unwrap()
+}
+
+/// Each row as `position title`, and the position its file had before when it is filed.
+fn rows(release: &Release) -> Vec<String> {
+    release
+        .tracks
+        .iter()
+        .map(|track| {
+            let row = format!("{} {}", track.position.0, track.title);
+            match &track.outcome {
+                TrackOutcome::Filed { path, .. } => {
+                    let name = path.rsplit('/').next().unwrap();
+                    format!("{row} <- {}", name.trim_end_matches(".flac"))
+                }
+                TrackOutcome::Missing => row,
+            }
+        })
+        .collect()
+}
+
+fn re_pick(release: &Release, tracks: &[(&str, &str)]) -> Decision {
+    let input = Input::ManualRelease(Box::new(pressing(tracks)));
+    decide(release, input, &now_ctx()).unwrap()
+}
+
+#[test]
+fn repeated_titles_keep_their_order_when_both_tracklists_have_as_many() {
+    let release = listing(
+        &[("1", "Untitled"), ("2", "Untitled"), ("3", "Untitled")],
+        &["3"],
+    );
+    let vinyl = [("A1", "Untitled"), ("A2", "Untitled"), ("B1", "Untitled")];
+
+    let after = re_pick(&release, &vinyl).release;
+
+    assert_eq!(
+        rows(&after),
+        ["A1 Untitled", "A2 Untitled", "B1 Untitled <- 3"]
+    );
+}
+
+#[test]
+fn the_filed_row_goes_first_when_titles_repeat_and_one_has_to_go() {
+    let release = listing(&[("1", "Intro"), ("2", "Song"), ("3", "Intro")], &["3"]);
+
+    let after = re_pick(&release, &[("A1", "Intro"), ("A2", "Song")]).release;
+
+    assert_eq!(rows(&after), ["A1 Intro <- 3", "A2 Song"]);
+}
+
+/// One "Untitled" is filed and the new tracklist has three: any of them would be a guess.
+#[test]
+fn a_file_that_could_stand_for_several_tracks_stays_where_it_was() {
+    let release = listing(&[("1", "Untitled"), ("2", "Song")], &["1"]);
+    let vinyl = [("A1", "Untitled"), ("A2", "Untitled"), ("B1", "Song")];
+
+    let after = re_pick(&release, &vinyl).release;
+    assert_eq!(
+        rows(&after),
+        ["A1 Untitled", "A2 Untitled", "B1 Song", "1 Untitled <- 1"]
+    );
+
+    // "Refresh tracklist" keeps no row Discogs does not list: a guess is better than a file nobody owns.
+    let input = Input::TracklistReplaced(Box::new(pressing(&vinyl)));
+    let after = decide(&release, input, &now_ctx()).unwrap().release;
+    assert_eq!(rows(&after), ["A1 Untitled <- 1", "A2 Untitled", "B1 Song"]);
+}
+
+#[test]
+fn a_song_keeps_its_file_when_the_other_pressing_plays_it_at_another_position() {
+    let mut release = listing(&[("1", "Foo"), ("2", "Bar")], &["1"]);
+    release.tracks[1].wanted = false;
+
+    let d = re_pick(&release, &[("1", "Bar"), ("2", "Foo")]);
+
+    assert_eq!(rows(&d.release), ["1 Bar", "2 Foo <- 1"]);
+    assert!(!d.release.tracks[0].wanted, "the tick follows its song too");
+    assert_eq!(
+        d.history[0],
+        History::TracklistFetched {
+            added: Vec::new(),
+            removed: Vec::new(),
+        },
+        "no position came or went"
+    );
+}
+
+#[test]
+fn a_download_follows_its_song_to_a_position_another_download_leaves() {
+    let mut release = listing(&[("1", "Foo"), ("2", "Bar")], &[]);
+    release.transfers = ReleaseBuilder::new(ReleaseId(1))
+        .tracks(&["1", "2"])
+        .transfer("1:1", "1", "bob", TransferState::InProgress { bytes: 1 })
+        .transfer("1:2", "2", "bob", TransferState::Requested)
+        .build()
+        .unwrap()
+        .transfers;
+
+    let d = re_pick(&release, &[("1", "Bar"), ("2", "Foo")]);
+
+    let tracks: Vec<&str> = d
+        .release
+        .transfers
+        .iter()
+        .map(|row| row.track.0.as_str())
+        .collect();
+    assert_eq!(tracks, ["2", "1"]);
+    assert_eq!(d.jobs, []);
+}
+
+/// The kept file is not on the new tracklist, and another song has its position now.
+#[test]
+fn a_file_the_new_tracklist_does_not_list_moves_aside_for_the_song_at_its_position() {
+    let release = listing(&[("1", "Foo"), ("2", "Bar")], &["1", "2"]);
+
+    let after = re_pick(&release, &[("1", "Bar")]).release;
+
+    assert_eq!(rows(&after), ["1 Bar <- 2", "1+ Foo <- 1"]);
+}
+
+/// Discogs corrected a title: the row is the same track.
+#[test]
+fn a_renamed_title_keeps_the_file_at_its_position() {
+    let release = listing(&[("1", "Foo"), ("2", "Bar")], &["1"]);
+
+    let after = re_pick(&release, &[("1", "Foo Fighters"), ("2", "Bar")]).release;
+
+    assert_eq!(rows(&after), ["1 Foo Fighters <- 1", "2 Bar"]);
+}

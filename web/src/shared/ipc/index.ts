@@ -66,6 +66,7 @@ export type {
   TrackRow,
   TransferStateDto,
   UpdateCheckDto,
+  WaitingFileDto,
 } from "./bindings";
 export { confirmAction } from "./confirm";
 export { downloadTextFile, openInBrowser, pickFolder, pickSavePath } from "./native";

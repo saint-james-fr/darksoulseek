@@ -95,7 +95,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     bullets: [
       "Library (Collection, Wantlist, Other, Maintenance): browse your synced Discogs records and maintain filed audio.",
       "Hunt (Active hunts, Manual search, Transfers, Handling, Auto): monitor running searches, type custom Soulseek queries, watch downloads, review automatic retries, and configure unattended automation.",
-      "Needs you: the inbox for releases that require a human decision — broken writes, disagreeing sources, incomplete albums, exhausted retries, below-floor copies, or fuzzy matches.",
+      "Needs you: the inbox for releases that require a human decision — broken writes, files the library cannot take, disagreeing sources, incomplete albums, exhausted retries, below-floor copies, or fuzzy matches.",
       "Soulseek engine (bottom of the sidebar): a green / orange / red light for the connection. It opens Settings → Soulseek, where the engine, its account and the fixes live.",
     ],
     links: [
@@ -210,7 +210,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: "Where do finished downloads go?",
     paragraphs: [
       "While a transfer is running, Soulseek writes to your Incomplete downloads folder, then moves finished transfers to your Downloads folder. Once darksoulseek verifies the file, it files the album into your Library folder under Artist - Album.",
-      "If any configured folder is unreachable (such as an unmounted external drive or network share), automation pauses rather than marking your downloads as lost, and resumes once the folder is reachable again.",
+      "If any configured folder is unreachable (such as an unmounted external drive or network share), automation pauses rather than marking your downloads as lost, and resumes once the folder is reachable again. A library folder that is suddenly empty counts as an unplugged drive. Finished downloads wait meanwhile, in Needs you → Waiting to be filed.",
     ],
     links: [
       { label: "Folder settings", to: { name: "settings", query: { section: "folders" } } },
@@ -236,10 +236,11 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "needs-you",
     question: "Why is a release in Needs you, and what do its lists mean?",
     paragraphs: [
-      "Needs you collects releases where automatic work deliberately stopped so you can make the call. The lists are ordered by urgency; the first 7 count toward the sidebar badge, while No source is informational only.",
+      "Needs you collects releases where automatic work deliberately stopped so you can make the call. The lists are ordered by urgency; the first 8 count toward the sidebar badge, while No source is informational only.",
     ],
     bullets: [
       "Errored: a download or library write failed in a way retrying cannot fix (for example, a folder permission or path error).",
+      "Waiting to be filed: a download is finished, but the library folder is missing, empty or its disk is full. Nothing is lost: the file is filed by itself once the folder is back or there is space. If you emptied the library on purpose, put any file in it.",
       "Sources disagree: the highest-quality folder and the most complete folder are different uploads. Open Compare to choose a full folder or cherry-pick tracks.",
       "Incomplete tracklist: part of the album is already filed in your library while other wanted tracks are still missing and not downloading.",
       "Out of retries: all 5 automatic download retries were spent and a final release search did not resolve it.",
@@ -249,7 +250,8 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
       "No source (not badged): searched 3+ times with nothing usable yet. Shows when it was last tried while slower background checks continue.",
     ],
     links: [{ label: "Open Needs you", to: { name: "needs-you" } }],
-    keywords: "lanes badge errored contested incomplete retries stopped floor unverified no source",
+    keywords:
+      "lanes badge errored waiting filed contested incomplete retries stopped floor unverified no source",
   },
   {
     id: "compare-and-cherry-pick",
@@ -284,7 +286,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: "Why is Auto paused, and how does the Schedule window work?",
     paragraphs: [
       "On the Auto page, the Window panel lets you pick which days of the week and which hours of the day Auto may start new work (including overnight windows like 22:00–06:00, or Full day).",
-      "Auto pauses automatically rather than guessing whenever free disk space drops below the safety guard or a configured folder cannot be read. Releases that need a decision are skipped and left in Needs you. Your own manual clicks always run even when Auto is paused or outside its window.",
+      "Auto pauses automatically rather than guessing whenever free disk space drops below the safety guard or a configured folder cannot be read, or the library folder is suddenly empty. Releases that need a decision are skipped and left in Needs you. Your own manual clicks always run even when Auto is paused or outside its window.",
     ],
     links: [{ label: "Open Auto", to: { name: "auto" } }],
     keywords: "paused schedule window overnight disk full volume offline",

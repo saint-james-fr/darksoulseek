@@ -188,7 +188,7 @@ _Avoid_: Move library, migrate (repoint does not relocate bytes).
 ## Human attention
 
 **Needs you**:
-Inbox of releases waiting on a human decision (below-floor picks, policy choices, manual search follow-ups).
+Inbox of releases waiting on a human decision (below-floor picks, files the library cannot take, policy choices, manual search follow-ups).
 _Avoid_: Todo, inbox (generic).
 
 **Manual search**:

@@ -702,7 +702,7 @@ export type JobsView = {
 /**  One lane entry: the release, why it is here, and the track when the reason is about one. */
 export type LaneDto = {
 	/**
-	 *  One of the seven lane names: `cant_file`, `contested`, `incomplete_album`, `out_of_retries`,
+	 *  The lane's name: `cant_file`, `waiting_to_file`, `contested`, `incomplete_album`, `out_of_retries`,
 	 *  `search_stopped`, `under_your_floor`, `not_found_yet`.
 	 */
 	lane: string,
@@ -880,6 +880,8 @@ export type NeedsYouRow = {
 	/**  Milliseconds since the epoch, for the informational "No source" lane. */
 	lastSearchedAt: number | null,
 	lanes: LaneDto[],
+	/**  The files behind `waiting_to_file`. */
+	waiting: WaitingFileDto[],
 };
 
 /**  The badge counts and the lanes, from one read of the same entries. One count per lane, and the badge. */
@@ -1019,6 +1021,8 @@ export type ReleaseView = {
 	 *  cleared, so a release never forgets why a track did not arrive.
 	 */
 	failures: JobFailureDto[],
+	/**  Finished downloads the library cannot take now, with the reason. Empty again once they are filed. */
+	waiting: WaitingFileDto[],
 	/**  Hero primary action (download / take anyway / cancel / unskip). */
 	primary: PrimaryActionDto,
 };
@@ -1266,6 +1270,13 @@ export type UpdateCheckDto = {
 };
 
 export type UpdateStatusDto = "up_to_date" | "available" | "unknown";
+
+/**  A finished download the library cannot take now. It is filed by itself once the reason is gone. */
+export type WaitingFileDto = {
+	track: string,
+	file: string,
+	reason: string,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

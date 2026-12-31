@@ -315,6 +315,7 @@ export const viewOf = (release: DemoRelease): ReleaseView => {
     activeTransfers: transfersOf(release),
     timeline: release.history.map((entry) => ({ kind: "entry" as const, ...entry })),
     failures: [],
+    waiting: [],
     primary: primaryOf(release, plan),
   };
 };

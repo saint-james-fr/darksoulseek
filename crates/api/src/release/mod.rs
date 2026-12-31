@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::library::{ReleaseRow, release_row};
+use super::needs_you::WaitingFileDto;
 use super::settings::QualityTierDto;
 use crate::CommandError;
 
@@ -45,6 +46,8 @@ pub struct ReleaseView {
     /// Jobs that gave up on this release, newest first, with the track and the reason. Kept after the Jobs monitor is
     /// cleared, so a release never forgets why a track did not arrive.
     pub failures: Vec<JobFailureDto>,
+    /// Finished downloads the library cannot take now, with the reason. Empty again once they are filed.
+    pub waiting: Vec<WaitingFileDto>,
     /// Hero primary action (download / take anyway / cancel / unskip).
     pub primary: PrimaryActionDto,
 }
@@ -385,6 +388,7 @@ pub async fn get_release(app: &App, release_id: u32) -> Result<Option<ReleaseVie
                 reason: failure.reason.clone(),
             })
             .collect(),
+        waiting: detail.waiting.iter().map(WaitingFileDto::of).collect(),
         primary,
     }))
 }
