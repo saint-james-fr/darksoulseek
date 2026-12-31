@@ -5,13 +5,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import LoginView from "./LoginView.vue";
 
 /** A fetch that answers by path, so the form's first `auth/status` call is covered too. */
-const server = (status: "configured" | "fresh") => {
+const server = () => {
   const calls: { url: string; init: RequestInit }[] = [];
   const fetch = vi.fn((url: string, init: RequestInit = {}) => {
     calls.push({ url, init });
     if (url === "/auth/status") {
       return Promise.resolve(
-        new Response(JSON.stringify({ configured: status === "configured", username: "admin" }), {
+        new Response(JSON.stringify({ username: "admin", defaultAccount: false }), {
           status: 200,
         }),
       );
@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 it("signs in with a name and a password", async () => {
-  const calls = server("configured");
+  const calls = server();
   const signedIn = vi.fn();
   render(LoginView, { props: { onSignedIn: signedIn } });
 
@@ -41,44 +41,15 @@ it("signs in with a name and a password", async () => {
   expect(signedIn).toHaveBeenCalled();
 });
 
-it("creates the first account, with confirmation", async () => {
-  const calls = server("fresh");
-  const signedIn = vi.fn();
-  render(LoginView, { props: { onSignedIn: signedIn } });
-
-  expect(await screen.findByText("Create the account for this server.")).toBeTruthy();
-  await userEvent.type(screen.getByLabelText("Password"), "long enough");
-  await userEvent.type(screen.getByLabelText("Confirm password"), "long enough");
-  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-
-  const registration = calls.find((call) => call.url === "/register");
-  expect(registration?.init.body).toBe(JSON.stringify({ username: "admin", password: "long enough" }));
-  expect(signedIn).toHaveBeenCalled();
-});
-
-it("refuses a confirmation that does not match", async () => {
-  const calls = server("fresh");
-  const signedIn = vi.fn();
-  render(LoginView, { props: { onSignedIn: signedIn } });
-
-  await userEvent.type(await screen.findByLabelText("Password"), "one password");
-  await userEvent.type(screen.getByLabelText("Confirm password"), "two password");
-  await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-
-  expect(await screen.findByText("The two passwords do not match.")).toBeTruthy();
-  expect(calls.some((call) => call.url === "/register")).toBe(false);
-  expect(signedIn).not.toHaveBeenCalled();
-});
-
 it("says when the name or password is wrong", async () => {
-  const calls = server("configured");
+  const calls = server();
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init: RequestInit = {}) => {
       calls.push({ url, init });
       if (url === "/auth/status") {
         return Promise.resolve(
-          new Response(JSON.stringify({ configured: true, username: "admin" }), { status: 200 }),
+          new Response(JSON.stringify({ username: "admin", defaultAccount: false }), { status: 200 }),
         );
       }
       return Promise.resolve(new Response(null, { status: 401 }));
@@ -98,7 +69,7 @@ it("says when attempts are throttled", async () => {
     vi.fn((url: string) => {
       if (url === "/auth/status") {
         return Promise.resolve(
-          new Response(JSON.stringify({ configured: true, username: "admin" }), { status: 200 }),
+          new Response(JSON.stringify({ username: "admin", defaultAccount: false }), { status: 200 }),
         );
       }
       return Promise.resolve(new Response(null, { status: 429 }));
@@ -118,9 +89,7 @@ it("says how to get in on a first start, and never sends an empty password", asy
     "fetch",
     vi.fn((url: string) => {
       calls.push(url);
-      return Promise.resolve(
-        new Response(JSON.stringify({ configured: true, username: "admin", defaultAccount: true })),
-      );
+      return Promise.resolve(new Response(JSON.stringify({ username: "admin", defaultAccount: true })));
     }),
   );
   render(LoginView);
@@ -136,7 +105,7 @@ it("says how to get in on a first start, and never sends an empty password", asy
 });
 
 it("says the session ended when that is why the page is here, once", async () => {
-  server("configured");
+  server();
   sessionStorage.setItem("session-ended", "1");
   const first = render(LoginView);
   expect(await screen.findByText("Your session ended. Sign in again.")).toBeTruthy();
@@ -148,8 +117,23 @@ it("says the session ended when that is why the page is here, once", async () =>
   expect(screen.queryByText("Your session ended. Sign in again.")).toBeNull();
 });
 
+it("still offers to sign in, and says why it cannot, when the account on the server is damaged", async () => {
+  const message = "the account on this server cannot be read; its log says why";
+  const fetch = vi.fn(() =>
+    Promise.resolve(new Response(JSON.stringify({ code: "internal", message }), { status: 500 })),
+  );
+  vi.stubGlobal("fetch", fetch);
+  render(LoginView);
+
+  await userEvent.type(await screen.findByLabelText("Password"), "hunter2");
+  expect(screen.queryByRole("button", { name: "Create account" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+  expect(await screen.findByText(message)).toBeTruthy();
+});
+
 it("says the server is not answering, not what the browser calls it", async () => {
-  server("configured");
+  server();
   render(LoginView);
   await userEvent.type(await screen.findByLabelText("Password"), "hunter2");
 

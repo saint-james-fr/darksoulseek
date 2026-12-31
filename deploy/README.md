@@ -86,6 +86,8 @@ loopback-only, so a deployment on the LAN needs a proxy (Traefik, Caddy, nginx) 
   - 172.16.0.0/12
   ```
   Without a trusted network the `X-Forwarded-Proto` header is ignored, whoever sends it.
+- Five wrong passwords lock an address out for five minutes. The same flag makes the daemon read the real address from
+  the proxy's `X-Forwarded-For`; without it, everyone behind the proxy counts as one address and is locked out together.
 
 ## Backups
 
@@ -151,6 +153,9 @@ docker exec darksoulseek darksoulseekd backup --data-dir /data    # a snapshot n
 
 - **`EACCES` on the first write** — the uid the container runs as does not own the mounted folder. `chown` it (see
   first run), or set `user:` in `compose.yml` to the owner.
+- **"The account on this server cannot be read"** — `config/password` is damaged or belongs to another user. Nobody can
+  sign in until you set the account again: `docker compose run --rm darksoulseek passwd --data-dir /data --username
+  <name>`, then type the password.
 - **Login loops back** — the cookie is `HttpOnly` and `SameSite=Strict`; behind a proxy, the browser must reach the
   daemon on the same origin it logs in to.
 - **Engine never turns ready** — the slskd URL is `http://slskd:5030` on the compose network and the API key must

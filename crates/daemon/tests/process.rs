@@ -16,7 +16,8 @@ use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
 
-const PATIENCE: Duration = Duration::from_secs(20);
+/// Long: macOS scans a freshly built binary the first time it runs, which can take 20 s on a busy machine.
+const PATIENCE: Duration = Duration::from_mins(1);
 
 fn command(args: &[&str], data: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_darksoulseekd"));

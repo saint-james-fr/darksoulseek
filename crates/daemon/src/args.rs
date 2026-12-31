@@ -19,7 +19,7 @@ usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
   --bind      where to listen (serve only; default 127.0.0.1:6767)
   --assets    the built web folder to serve (serve only)
   --insecure  accept that a non-loopback bind sends the password in cleartext
-  --trust-proxy-cidr <CIDR>  believe X-Forwarded-Proto only from this network (repeatable)
+  --trust-proxy-cidr <CIDR>  believe X-Forwarded-Proto and X-Forwarded-For only from this network (repeatable)
   --bootstrap-admin  on a store with no account, create admin/admin for the first sign-in
   --username  the account passwd creates (default admin)
   -h, --help  this text";
@@ -35,7 +35,7 @@ pub(crate) struct Serve {
     pub(crate) assets: Option<PathBuf>,
     /// A non-loopback bind without a TLS proxy is refused unless this names the risk.
     pub(crate) insecure: bool,
-    /// The networks whose `X-Forwarded-Proto` is believed. Empty: none.
+    /// The networks whose `X-Forwarded-Proto` and `X-Forwarded-For` are believed. Empty: none.
     pub(crate) trusted_proxies: Vec<crate::cidr::Cidr>,
     /// First start on a deployed store: create `admin`/`admin` so the browser can sign in and be forced to change it.
     pub(crate) bootstrap_admin: bool,

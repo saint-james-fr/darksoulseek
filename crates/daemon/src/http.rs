@@ -156,7 +156,6 @@ pub(crate) fn router(ctx: Ctx) -> axum::Router {
     axum::Router::new()
         .route("/healthz", get(healthz))
         .route("/auth/status", get(auth_status))
-        .route("/register", post(register))
         .route("/login", post(login))
         .merge(protected.layer(middleware::from_fn_with_state(ctx.clone(), require_session)))
         // An unknown command is a JSON 404, not the SPA shell.
@@ -258,58 +257,27 @@ fn credentials(body: &axum::body::Bytes) -> Result<Credentials, ApiError> {
     })
 }
 
-/// Whether the first account exists yet: the login page draws "Create account" until it does.
-async fn auth_status(State(ctx): State<Ctx>) -> Json<Status> {
-    Json(ctx.auth.status())
+/// Who may sign in, and whether the account is still the deployed one: what the login page draws.
+async fn auth_status(State(ctx): State<Ctx>) -> Result<Json<Status>, ApiError> {
+    ctx.auth.status().map(Json).map_err(account_unreadable)
 }
 
-/// First run: create the one account. Refused once it exists, so the network cannot take a configured box.
-async fn register(
-    State(ctx): State<Ctx>,
-    ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
-    headers: HeaderMap,
-    body: axum::body::Bytes,
-) -> Response {
-    let credentials = match credentials(&body) {
-        Ok(credentials) => credentials,
-        Err(error) => return error.into_response(),
-    };
-    if !origin_ok(&headers) {
-        return ApiError::new(
-            StatusCode::FORBIDDEN,
-            "cross_origin",
-            "cross-origin requests are refused",
-        )
-        .into_response();
-    }
-    if ctx.auth.is_configured() {
-        return ApiError::new(
-            StatusCode::CONFLICT,
-            "configured",
-            "An account already exists. Sign in instead.",
-        )
-        .into_response();
-    }
-    if let Err(error) = ctx
-        .auth
-        .set_account(&credentials.username, &credentials.password)
-    {
-        return ApiError::invalid(error.to_string()).into_response();
-    }
-    match ctx.auth.login(&credentials.username, &credentials.password) {
-        Ok(Login::Accepted(token)) => signed_in(&ctx, peer, &headers, &token),
-        Ok(_) => ApiError::internal("the account was created but not signed in").into_response(),
-        Err(error) => ApiError::internal(error.to_string()).into_response(),
-    }
+/// The detail names a file on the server, so it goes to the log and not to a stranger.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "a `map_err` handler takes the error it answers"
+)]
+fn account_unreadable(failure: anyhow::Error) -> ApiError {
+    tracing::error!(
+        failure = format!("{failure:#}"),
+        "the account cannot be used"
+    );
+    ApiError::internal("the account on this server cannot be read; its log says why")
 }
 
 /// The cookie that carries a token, `Secure` only where TLS is real and the proxy is one this deployment named.
 fn signed_in(ctx: &Ctx, peer: std::net::SocketAddr, headers: &HeaderMap, token: &str) -> Response {
-    let trusted = ctx
-        .trusted_proxies
-        .iter()
-        .any(|network| network.contains(peer.ip()));
-    let secure = trusted
+    let secure = trusted(ctx, peer)
         && headers
             .get("x-forwarded-proto")
             .and_then(|value| value.to_str().ok())
@@ -319,6 +287,23 @@ fn signed_in(ctx: &Ctx, peer: std::net::SocketAddr, headers: &HeaderMap, token: 
         cookie.push_str("; Secure");
     }
     ([(header::SET_COOKIE, cookie)], StatusCode::NO_CONTENT).into_response()
+}
+
+fn trusted(ctx: &Ctx, peer: std::net::SocketAddr) -> bool {
+    ctx.trusted_proxies
+        .iter()
+        .any(|network| network.contains(peer.ip()))
+}
+
+/// Where a request came from: the peer, or behind a trusted proxy the last address, the one that proxy added itself.
+fn client(ctx: &Ctx, peer: std::net::SocketAddr, headers: &HeaderMap) -> std::net::IpAddr {
+    headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
+        .filter(|_| trusted(ctx, peer))
+        .and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok())
+        .unwrap_or(peer.ip())
 }
 
 async fn login(
@@ -331,7 +316,11 @@ async fn login(
         Ok(credentials) => credentials,
         Err(error) => return error.into_response(),
     };
-    match ctx.auth.login(&credentials.username, &credentials.password) {
+    let from = client(&ctx, peer, &headers);
+    match ctx
+        .auth
+        .login(from, &credentials.username, &credentials.password)
+    {
         Ok(Login::Accepted(token)) => signed_in(&ctx, peer, &headers, &token),
         Ok(Login::WrongPassword) => {
             ApiError::unauthorized("wrong name or password").into_response()
@@ -339,7 +328,7 @@ async fn login(
         Ok(Login::Throttled) => {
             ApiError::too_many_requests("too many attempts; wait a few minutes").into_response()
         }
-        Err(error) => ApiError::internal(error.to_string()).into_response(),
+        Err(error) => account_unreadable(error).into_response(),
     }
 }
 
@@ -379,17 +368,20 @@ async fn change_credentials(
             )
             .into_response();
         }
-        Err(error) => return ApiError::internal(error.to_string()).into_response(),
+        Err(error) => return account_unreadable(error).into_response(),
     }
     if let Err(error) = ctx.auth.set_account(&username, &password) {
         return ApiError::invalid(error.to_string()).into_response();
     }
-    match ctx.auth.login(&username, &password) {
+    match ctx
+        .auth
+        .login(client(&ctx, peer, &headers), &username, &password)
+    {
         Ok(Login::Accepted(token)) => signed_in(&ctx, peer, &headers, &token),
         Ok(_) => {
             ApiError::internal("the account changed but could not be signed in").into_response()
         }
-        Err(error) => ApiError::internal(error.to_string()).into_response(),
+        Err(error) => account_unreadable(error).into_response(),
     }
 }
 
@@ -419,14 +411,19 @@ async fn require_session(State(ctx): State<Ctx>, request: Request, next: Next) -
         )
         .into_response();
     }
-    match session_token(request.headers()).filter(|token| ctx.auth.valid(token)) {
-        Some(_) => {
+    let session = match session_token(request.headers()).map(|token| ctx.auth.session(token)) {
+        Some(Ok(session)) => session,
+        Some(Err(failure)) => return account_unreadable(failure).into_response(),
+        None => None,
+    };
+    match session {
+        Some(default_account) => {
             let path = request.uri().path();
             let setup_command = matches!(
                 path,
                 "/api/get_app_info" | "/api/logout" | "/api/change_credentials"
             );
-            if ctx.auth.status().default_account && !setup_command {
+            if default_account && !setup_command {
                 return ApiError::new(
                     StatusCode::FORBIDDEN,
                     "setup_required",

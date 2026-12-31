@@ -89,7 +89,12 @@ impl Daemon {
     }
 
     fn session(&self, username: &str, password: &str) -> String {
-        let Login::Accepted(token) = self.ctx.auth.login(username, password).unwrap() else {
+        let Login::Accepted(token) = self
+            .ctx
+            .auth
+            .login(self.address.ip(), username, password)
+            .unwrap()
+        else {
             panic!("expected a session");
         };
         format!("Cookie: session={token}")
@@ -437,4 +442,49 @@ async fn a_refused_argument_and_an_unknown_command_answer_in_json() {
     let unknown = daemon.send("POST", "/api/no_such_command", &[&cookie], "");
     assert_eq!(unknown.status, 404);
     assert_eq!(unknown.json()["code"], "not_found");
+}
+
+/// A damaged account file closes the door: nobody signs in, and nobody becomes the owner.
+#[tokio::test(flavor = "multi_thread")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test damages the file the way an interrupted write did"
+)]
+async fn a_damaged_account_file_lets_nobody_in() {
+    let (daemon, cookie) = Daemon::signed_in().await;
+    let account = r#"{"username":"stranger","password":"long enough"}"#;
+    assert_eq!(daemon.send("GET", "/auth/status", &[], "").status, 200);
+    std::fs::write(daemon.dir.path().join("password"), "").unwrap();
+
+    assert_eq!(daemon.send("GET", "/auth/status", &[], "").status, 500);
+    assert_eq!(daemon.send("POST", "/login", &[], account).status, 500);
+    assert_eq!(
+        daemon
+            .send("POST", "/api/get_settings", &[&cookie], "")
+            .status,
+        500
+    );
+    let created = daemon.send("POST", "/register", &[], account);
+    assert_eq!(
+        created.status, 405,
+        "accounts are not made over the network"
+    );
+    assert_eq!(created.header("set-cookie"), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_trusted_proxy_says_where_a_request_came_from() {
+    let mut daemon = Daemon::start().await;
+    let proxy: SocketAddr = "172.18.0.1:4000".parse().unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert("x-forwarded-for", "10.9.9.9, 192.168.1.20".parse().unwrap());
+
+    assert_eq!(client(&daemon.ctx, proxy, &headers), proxy.ip());
+    daemon.ctx.trusted_proxies = vec!["172.16.0.0/12".parse().unwrap()];
+    assert_eq!(
+        client(&daemon.ctx, proxy, &headers),
+        "192.168.1.20".parse::<std::net::IpAddr>().unwrap(),
+        "the first address is whatever the client claimed"
+    );
+    assert_eq!(client(&daemon.ctx, proxy, &HeaderMap::new()), proxy.ip());
 }

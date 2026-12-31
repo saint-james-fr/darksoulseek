@@ -2,6 +2,7 @@
 
 use std::future::IntoFuture as _;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Context as _;
@@ -65,21 +66,7 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
         Arc::clone(&engine),
     ));
 
-    let auth = Auth::new(paths.data_dir());
-    if config.bootstrap_admin
-        && auth
-            .bootstrap_admin()
-            .context("creating the first sign-in account")?
-    {
-        info!(
-            "created the default admin account; the browser forces a credential change before the app loads"
-        );
-    }
-    anyhow::ensure!(
-        auth.is_configured(),
-        "no account yet: start with --bootstrap-admin for the first sign-in, or run `darksoulseekd passwd --data-dir {}`",
-        paths.data_dir().display()
-    );
+    let auth = account(paths.data_dir(), config.bootstrap_admin)?;
     let api = DaemonApi {
         app: app.clone(),
         paths: paths.clone(),
@@ -194,6 +181,26 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The account the daemon serves with. No listener opens without one, so no route ever has to create it.
+fn account(data_dir: &Path, bootstrap_admin: bool) -> anyhow::Result<Auth> {
+    let auth = Auth::new(data_dir);
+    if bootstrap_admin
+        && auth
+            .bootstrap_admin()
+            .context("creating the first sign-in account")?
+    {
+        info!(
+            "created the default admin account; the browser forces a credential change before the app loads"
+        );
+    }
+    anyhow::ensure!(
+        auth.is_configured()?,
+        "no account yet: start with --bootstrap-admin for the first sign-in, or run `darksoulseekd passwd --data-dir {}`",
+        data_dir.display()
+    );
+    Ok(auth)
+}
+
 /// The state file `darksoulseekd health` reads to find a running daemon (pid, bind, version). There is no token:
 /// sessions are cookies, and the CLI opens the store directly.
 fn write_state(paths: &Paths, bind: SocketAddr) -> anyhow::Result<()> {
@@ -258,6 +265,26 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test empties the file the way an interrupted write did"
+    )]
+    fn a_daemon_never_serves_without_a_readable_account() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(account(dir.path(), false).is_err(), "no account");
+        assert!(
+            account(dir.path(), true).is_ok(),
+            "the first start makes one"
+        );
+
+        std::fs::write(dir.path().join("password"), "").unwrap();
+        assert!(
+            account(dir.path(), true).is_err(),
+            "an empty file is damage, not a first start"
+        );
+    }
 
     #[test]
     fn the_loopback_is_the_only_address_a_password_may_cross_in_cleartext() {
