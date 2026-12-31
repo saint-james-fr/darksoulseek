@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{History, Input, JobPayload, ReleaseId, Timestamp, TrackOutcome};
-use dss_core::auto_hunt::{AutoFacts, AutoPass, LiveAuto};
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::engine::{EnginePlan, EngineState, Host};
 use dss_core::jobs::{Origin, Runner, RunnerConfig};
@@ -20,6 +19,7 @@ use dss_core::settings::{Folders, SettingsError, SettingsView};
 use dss_core::store::{StoreError, Writer, open_in_memory};
 use dss_core::transfer::tick as transfer_monitor_tick;
 
+mod auto;
 mod manual;
 use dss_core::{App, Executor, Notice};
 use rusqlite::Connection;
@@ -738,56 +738,6 @@ impl World {
     /// What asks for a person, as the Needs you page lists it.
     pub fn needs_you(&self) -> Vec<NeedsYouEntry> {
         self.read(needs_you)
-    }
-
-    /// The facts the app itself reads before a pass, against this scenario's library.
-    pub fn live_auto(&self) -> LiveAuto {
-        let mut facts = self
-            .block_on(LiveAuto::read(&self.app, &*self.library))
-            .expect("auto facts");
-        facts.space = shared_library_fs(Arc::clone(&self.library)).1;
-        facts
-    }
-
-    /// One auto pass with the given facts (disk and volumes), then the queue drains. Each hunt or download it
-    /// starts is a commit, so the pass is checked the way a user command is.
-    pub fn auto_pass(&mut self, facts: &dyn AutoFacts) -> AutoPass {
-        let before = self.history_by_release();
-        let app = self.app.clone();
-        let pass = self
-            .runtime
-            .block_on(app.auto_pass(facts))
-            .expect("auto pass");
-        self.timeline.record(
-            self.clock.now(),
-            "auto",
-            format!("pass started {} ({:?})", pass.started, pass.paused),
-        );
-        let after = self.history_by_release();
-        let committed: BTreeSet<ReleaseId> = after
-            .iter()
-            .filter(|(release, rows)| before.get(*release) != Some(*rows))
-            .map(|(release, _)| *release)
-            .collect();
-        let announced: BTreeSet<ReleaseId> = self
-            .drain_notices()
-            .into_iter()
-            .filter_map(|notice| match notice {
-                Notice::ReleaseChanged { release, .. } => Some(release),
-                Notice::JobsChanged(_)
-                | Notice::EngineChanged
-                | Notice::RankingChanged
-                | Notice::SettingsChanged => None,
-            })
-            .collect();
-        assert_eq!(
-            announced,
-            committed,
-            "each release the pass changed announces itself once\n{}",
-            self.timeline.render()
-        );
-        self.run_until_idle();
-        pass
     }
 
     /// The Needs you badge and its lanes, counted from the same entries.
