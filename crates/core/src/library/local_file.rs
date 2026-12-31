@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use domain::{Input, Position, Release, ReleaseId, TrackOutcome, TransferState};
+use domain::{Input, Position, Release, ReleaseId, Track, TrackOutcome, TransferState};
 
 use crate::App;
 use crate::jobs::Origin;
@@ -22,7 +22,8 @@ use crate::settings::read_settings;
 use crate::store::StoreError;
 
 use super::fs::{add_name, drop_name};
-use super::unlink::{filed_rows, library_is_there};
+use super::present::missing_but_present;
+use super::unlink::{filed_at, filed_rows, library_is_there, used_by_another};
 
 #[derive(Debug, thiserror::Error)]
 pub enum LocalFileError {
@@ -42,7 +43,9 @@ pub enum LocalFileError {
     FileInUse(Position),
     #[error("track {0} is not filed")]
     NotFiled(Position),
-    #[error("the file is still referenced by a track")]
+    #[error(
+        "a track uses this file; if two tracks share it, choose the one that keeps it in Library > Maintenance > Duplicates"
+    )]
     Referenced,
     #[error("the library folder at {} is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it first", .0.display())]
     LibraryUnavailable(PathBuf),
@@ -67,15 +70,29 @@ pub enum LocalFileError {
 }
 
 impl App {
-    /// Files `path` as `position` on `release`: the file is tagged with the release's catalog, then the release
-    /// state marks the track filed and points at it. Nothing is left to do when the track is filed on that file.
+    /// Files a file a scan paired with a track. The report may be old, or written by a version that paired by number
+    /// alone, so the file's name must still say that it is this track.
     pub async fn file_local_file(
         &self,
         release: ReleaseId,
         position: Position,
         path: PathBuf,
     ) -> Result<(), LocalFileError> {
+        self.file_as(release, position, path, true).await
+    }
+
+    /// Files `path` as `position` on `release`: the file is tagged with the release's catalog, then the release
+    /// state marks the track filed and points at it. Nothing is left to do when the track is filed on that file.
+    /// `by_name` asks the file's name again whether it is this track.
+    pub(super) async fn file_as(
+        &self,
+        release: ReleaseId,
+        position: Position,
+        path: PathBuf,
+        by_name: bool,
+    ) -> Result<(), LocalFileError> {
         let _files = self.file_locks().hold(release).await;
+        let _folder = self.hold_folder_of(&path).await;
         let (row, folders, filed) = self
             .read(move |conn| {
                 let row = load_release(conn, release)?;
@@ -107,6 +124,13 @@ impl App {
             .find(|(_, _, filed)| holds([filed.as_path()], &path))
         {
             return Err(LocalFileError::FileInUse(other.clone()));
+        }
+        if by_name && !is_still_paired(&row, track, &path) {
+            return Err(LocalFileError::NotAllowed(format!(
+                "the file's name does not say that it is track {position}, \"{}\"; scan again: {}",
+                track.title,
+                path.display()
+            )));
         }
 
         let patch = patch_for_track(
@@ -147,7 +171,8 @@ impl App {
 }
 
 impl App {
-    /// Clears a filed track whose path is missing or unusable so the track is missing again. A track that is gone or
+    /// Clears a filed track whose path is missing or unusable, or is another track's file too, so the track is missing
+    /// again. A track that is gone or
     /// not filed any more points at nothing, which is what was asked for.
     ///
     /// The finding comes from an earlier scan, so the file is looked at once more: a drive that was away then may be
@@ -158,11 +183,11 @@ impl App {
         position: Position,
     ) -> Result<(), LocalFileError> {
         let _files = self.file_locks().hold(release).await;
-        let (row, folders) = self
+        let (row, folders, filed) = self
             .read(move |conn| {
                 let row = load_release(conn, release)?;
                 let folders = read_settings(conn)?.folders;
-                Ok::<_, StoreError>((row, folders))
+                Ok::<_, StoreError>((row, folders, filed_rows(conn)?))
             })
             .await?;
         let Some(TrackOutcome::Filed { path, .. }) = row
@@ -173,7 +198,9 @@ impl App {
             return Ok(());
         };
         let path = PathBuf::from(path);
-        if read_audio(&path).is_some() {
+        // A file another track is filed on stays with that one: this is how the user says whose it is.
+        let shared = used_by_another(&filed, &[(release, position.clone())], &path);
+        if !shared && read_audio(&path).is_some() {
             return Err(LocalFileError::NotAllowed(format!(
                 "the file is there and can be read; scan again: {}",
                 path.display()
@@ -199,31 +226,29 @@ impl App {
         log: &Path,
     ) -> Result<Renamed, LocalFileError> {
         let _files = self.file_locks().hold(release).await;
-        let (row, filed) = self
-            .read(move |conn| {
-                Ok::<_, StoreError>((load_release(conn, release)?, filed_rows(conn)?))
-            })
-            .await?;
-        let row = row.ok_or(LocalFileError::UnknownRelease(release))?;
+        let row = self
+            .read(move |conn| load_release(conn, release))
+            .await?
+            .ok_or(LocalFileError::UnknownRelease(release))?;
+        let from = filed_at(&row, &position)?.ok_or(LocalFileError::NotFiled(position.clone()))?;
+        // Until the store knows the new name, a filing in this folder would take it for a file of nobody.
+        let _folder = self.hold_folder_of(&from).await;
+        let filed = self.read(filed_rows).await?;
         let track = row
             .track(&position)
             .ok_or_else(|| LocalFileError::UnknownTrack(position.clone()))?;
-        let TrackOutcome::Filed { path, .. } = &track.outcome else {
-            return Err(LocalFileError::NotFiled(position));
-        };
-        let from = PathBuf::from(path);
         if !from.is_file() {
-            return Err(LocalFileError::NoFile(path.clone()));
+            return Err(LocalFileError::NoFile(from.display().to_string()));
+        }
+        // Another row on the same file would be left pointing at a name that is gone.
+        if used_by_another(&filed, &[(release, position.clone())], &from) {
+            return Err(LocalFileError::Referenced);
         }
         let others: Vec<PathBuf> = filed
             .into_iter()
             .filter(|(of, at, _)| (*of, at) != (release, &position))
             .map(|(_, _, path)| path)
             .collect();
-        // Another row on the same file would be left pointing at a name that is gone.
-        if holds(others.iter().map(PathBuf::as_path), &from) {
-            return Err(LocalFileError::Referenced);
-        }
         let Some(to) = free_name(&from, &track.title, &others) else {
             return Ok(Renamed {
                 path: from,
@@ -271,10 +296,12 @@ impl App {
         position: Position,
     ) -> Result<(), LocalFileError> {
         let _files = self.file_locks().hold(release).await;
-        let row = self
-            .read(move |conn| load_release(conn, release))
-            .await?
-            .ok_or(LocalFileError::UnknownRelease(release))?;
+        let (row, filed) = self
+            .read(move |conn| {
+                Ok::<_, StoreError>((load_release(conn, release)?, filed_rows(conn)?))
+            })
+            .await?;
+        let row = row.ok_or(LocalFileError::UnknownRelease(release))?;
         let track = row
             .track(&position)
             .ok_or_else(|| LocalFileError::UnknownTrack(position.clone()))?;
@@ -292,6 +319,10 @@ impl App {
         if !path.is_file() {
             return Err(LocalFileError::NoFile(path.display().to_string()));
         }
+        // One file has one title: writing this track's would take the other track's away.
+        if used_by_another(&filed, &[(release, position.clone())], &path) {
+            return Err(LocalFileError::Referenced);
+        }
         let tag_path = path.clone();
         tokio::task::spawn_blocking(move || FileTagWriter.apply(&tag_path, &patch))
             .await
@@ -302,6 +333,25 @@ impl App {
             })?;
         Ok(())
     }
+}
+
+/// Whether the name of the file still says `track`. Another missing track whose very title it is comes first.
+fn is_still_paired(release: &Release, track: &Track, path: &Path) -> bool {
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    let others = release
+        .tracks
+        .iter()
+        .filter(|other| !other.outcome.is_filed() && other.position != track.position);
+    let tracks: Vec<(String, String)> = std::iter::once(track)
+        .chain(others)
+        .map(|track| (track.position.0.clone(), track.title.clone()))
+        .collect();
+    let name = [name.to_string_lossy().into_owned()];
+    missing_but_present(release.id, folder, &tracks, &name)
+        .iter()
+        .any(|found| found.position == track.position.0)
 }
 
 /// Where [`App::rename_filed_track`] left the file.
@@ -319,11 +369,17 @@ fn free_name(from: &Path, title: &str, others: &[PathBuf]) -> Option<PathBuf> {
     let current = from.file_name()?.to_string_lossy();
     let wanted = library_track_file_name(title, &current);
     let to = unique_file_name(folder, &wanted, |candidate| {
-        // On a volume that ignores case, "intro.flac" is already there under the name "Intro.flac".
-        (candidate.exists() && !same_file(candidate, from))
+        path_key(candidate) != path_key(from) && has_another(candidate, from)
             || holds(others.iter().map(PathBuf::as_path), candidate)
     });
     (path_key(&to) != path_key(from)).then_some(to)
+}
+
+/// Whether a name belongs to something else than the file at `from`. On a volume that ignores case, "intro.flac" is
+/// already there under the name "Intro.flac"; a link to the file is a thing of its own.
+fn has_another(name: &Path, from: &Path) -> bool {
+    let is_link = |path: &Path| std::fs::symlink_metadata(path).map(|meta| meta.is_symlink());
+    is_link(name).is_ok_and(|link| link || is_link(from).unwrap_or(true) || !same_file(name, from))
 }
 
 /// One step of a rename, off the async threads.

@@ -42,6 +42,46 @@ fn filing_names_and_clashes() {
     assert_eq!(clash, first.join("01 Track (2).flac"));
 }
 
+/// Two pressings of one album share a folder. Until the store knows the first one's file, nothing says that the name on
+/// the disk is taken.
+#[test]
+fn two_releases_of_one_name_filed_beside_each_other_get_a_file_each() {
+    let mut w = World::new();
+    w.slskd().add_peer(FakePeer::new("peer").sharing_album(
+        "Broadcast - Tender Buttons",
+        &["Paper Girl"],
+        "flac",
+    ));
+    let pressings = [1001, 1002].map(|number| {
+        w.sync(&release_tracks(
+            number,
+            "Broadcast - Tender Buttons",
+            &[("1", "Paper Girl")],
+        ))
+    });
+    for release in pressings {
+        w.user().hunt(release).unwrap();
+        w.run_until_idle();
+    }
+    for release in pressings {
+        w.user().download_best(release).unwrap();
+    }
+    w.run_at_most(2);
+    while w.poll_transfers() > 0 {}
+
+    w.run_two_at_once();
+
+    let [one, two] = pressings.map(|release| {
+        w.view(release).tracks[0]
+            .outcome
+            .is_filed()
+            .then(|| w.view(release).tracks[0].outcome.clone())
+            .expect("filed")
+    });
+    assert_ne!(one, two);
+    assert_eq!(w.library_files().len(), 2, "{:?}", w.library_files());
+}
+
 /// `FileTrack` + `FakeLibraryFs`: flat `Artist - Album/Title.ext` on disk.
 #[test]
 fn filing_names_and_clashes_on_disk() {

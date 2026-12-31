@@ -431,7 +431,7 @@ fn a_download_still_being_copied_waits_until_it_is_whole() {
 
 /// An empty file left in the album folder used to count as the filed track: every new download was thrown away for it.
 #[test]
-fn an_empty_file_in_the_library_is_replaced_by_the_download() {
+fn an_empty_file_in_the_library_is_not_the_track() {
     let library = Arc::new(FakeLibraryFs::new());
     let release = ReleaseBuilder::new(ReleaseId(1))
         .catalog(Catalog {
@@ -463,6 +463,9 @@ fn an_empty_file_in_the_library_is_replaced_by_the_download() {
     )
     .expect("the download is filed");
 
-    assert_eq!(filed, target, "under the same name");
-    assert!(library.file_len(&target) > Some(0), "with its audio");
+    assert!(library.file_len(&filed) > Some(0), "with its audio");
+    assert_ne!(
+        filed, target,
+        "an empty file may be a copy that is about to start"
+    );
 }

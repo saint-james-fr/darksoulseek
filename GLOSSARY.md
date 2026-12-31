@@ -165,8 +165,14 @@ checked again against the store and the disk before a file is deleted or a refer
 _Avoid_: Health report, cleanup report.
 
 **Row fix**:
-A single maintenance action on one file or track (rename, write tags, file into a missing track, delete untracked, clear stale filed reference, drop a duplicate copy after picking a keeper).
+A single maintenance action on one file or track (rename, write tags, file into a missing track, delete untracked, clear stale filed reference, drop a duplicate copy after picking a keeper, choose the one track that keeps a **shared file**).
 _Avoid_: Patch, heal.
+
+**Shared file**:
+One file that several tracks are filed on, which a version before 2.6 could store. It holds one song, so no rule renames
+it, tags it, deletes it or keeps it in place of another copy until the user says which track it is. The others become
+**missing**.
+_Avoid_: Duplicate (that is one track with several files).
 
 **Clear stale filed reference**:
 When the store still says **filed** but the path is missing or unusable on disk, checked again at that moment while the

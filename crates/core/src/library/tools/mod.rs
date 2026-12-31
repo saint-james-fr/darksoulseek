@@ -1,19 +1,22 @@
 //! The library tools (14.3, P9/P10): find duplicate copies, retag the library from Discogs data, and repoint the
 //! library root. The scan and the pass that acts on it share every decision.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use domain::{FileId, ReleaseId};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::library::identity::{holds, path_key, strip_root};
-use crate::library::{LibraryFs as _, StdLibraryFs, read_audio};
+use crate::library::identity::{behind_links, holds, path_key, strip_root};
+use crate::library::track_title::file_key;
+use crate::library::{LibraryFs as _, StdLibraryFs, clean_file_name, read_audio};
 use crate::store::StoreError;
 
 mod duplicates;
 mod names;
 mod retag;
+mod shared;
 pub use duplicates::{DuplicateCopy, Duplicates, duplicates};
 pub(super) use names::position_in_front;
 pub use names::same_track_name;
@@ -30,6 +33,10 @@ pub struct FiledTrack {
     pub title: String,
     /// The Discogs position ("A1", "3"). The patch writes it as the track number.
     pub position: String,
+    /// Where else on the release this title stands ("Untitled" on A1 and B1), filed or not.
+    pub same_title_at: Vec<String>,
+    /// Another track is filed on this very file. Filled by [`crate::App::filed_tracks`], which can ask the disk.
+    pub shared: bool,
     pub year: Option<u16>,
     pub genres: Vec<String>,
     /// Discogs styles, which `STYLE` receives and `GENRE` takes its one value from.
@@ -68,8 +75,38 @@ impl FiledTrack {
     }
 }
 
-/// Every filed track with a known path, so a tool can work from one query.
+/// A title as the comparison of file names sees it: without a number in front or a copy counter behind, so "Etude" and
+/// "Etude (2)" are one name and neither proves the other a copy.
+fn title_key(title: &str) -> String {
+    file_key(&clean_file_name(&format!("{title}.flac")))
+}
+
+/// Every title of every release, with the positions that have it.
+fn positions_by_title(
+    conn: &Connection,
+) -> Result<HashMap<(ReleaseId, String), Vec<String>>, StoreError> {
+    let mut statement = conn.prepare_cached("SELECT release_id, position, title FROM tracks")?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            ReleaseId(row.get(0)?),
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut positions: HashMap<_, Vec<String>> = HashMap::new();
+    for row in rows {
+        let (release, position, title) = row?;
+        positions
+            .entry((release, title_key(&title)))
+            .or_default()
+            .push(position);
+    }
+    Ok(positions)
+}
+
+/// Every filed track with a known path, as the store has it. [`crate::App::filed_tracks`] also looks at the disk.
 pub fn filed_tracks(conn: &Connection) -> Result<Vec<FiledTrack>, StoreError> {
+    let same_title = positions_by_title(conn)?;
     let mut statement = conn.prepare_cached(
         "SELECT t.release_id, t.filed_file_id, t.filed_path, t.title, r.artist, r.title, r.year, r.genres,
                 r.styles, r.label, r.catalog_number, t.position, t.tagged_size, t.tagged_at
@@ -94,10 +131,25 @@ pub fn filed_tracks(conn: &Connection) -> Result<Vec<FiledTrack>, StoreError> {
                 label: row.get(9)?,
                 catalog_number: row.get(10)?,
                 position: row.get(11)?,
+                same_title_at: Vec::new(),
+                shared: false,
                 tagged_size: row.get(12)?,
                 tagged_at: row.get(13)?,
             })
         })?
+        .map(|track| {
+            track.map(|mut track| {
+                let key = (track.release, title_key(&track.title));
+                track.same_title_at = same_title
+                    .get(&key)
+                    .into_iter()
+                    .flatten()
+                    .filter(|position| **position != track.position)
+                    .cloned()
+                    .collect();
+                track
+            })
+        })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
@@ -116,7 +168,7 @@ pub fn album_folder(track: &FiledTrack) -> PathBuf {
 /// The filed tracks by the folder they live in, one entry per folder however its name is spelled or reached.
 #[must_use]
 pub fn by_folder(tracks: &[FiledTrack]) -> Vec<(PathBuf, Vec<&FiledTrack>)> {
-    let mut keys: std::collections::HashMap<PathBuf, String> = std::collections::HashMap::new();
+    let mut keys: HashMap<PathBuf, String> = HashMap::new();
     let mut folders: std::collections::BTreeMap<String, (PathBuf, Vec<&FiledTrack>)> =
         std::collections::BTreeMap::new();
     for track in tracks {
@@ -279,6 +331,15 @@ pub fn is_library_audio_name(name: &str) -> bool {
 /// Nothing is deleted here. A candidate is a claim, and both the report and the user stand between it and a deletion.
 #[must_use]
 pub fn scan_folder(folder: &Path, known: &[&FiledTrack]) -> FolderScan {
+    scan_folder_with(folder, known, &[])
+}
+
+/// [`scan_folder`] with what the filed links of the whole library open: such a song can be in any folder.
+pub(in crate::library) fn scan_folder_with(
+    folder: &Path,
+    known: &[&FiledTrack],
+    behind_links: &[PathBuf],
+) -> FolderScan {
     let Ok(names) = StdLibraryFs.file_names_in(folder) else {
         return FolderScan::default();
     };
@@ -297,6 +358,7 @@ pub fn scan_folder(folder: &Path, known: &[&FiledTrack]) -> FolderScan {
         // Calling such a file untracked would offer the user's own track for deletion.
         if indexed.contains(&path_key(Path::new(name)))
             || holds(known.iter().map(|track| track.path.as_path()), &path)
+            || holds(behind_links.iter().map(PathBuf::as_path), &path)
         {
             continue;
         }
@@ -334,6 +396,7 @@ pub fn orphan_folders(
         .iter()
         .map(|(folder, _)| folder_key(folder))
         .collect();
+    let behind_links = behind_links(tracks.iter().map(|track| track.path.as_path()));
     let mut out = Vec::new();
     for entry in entries.flatten() {
         if stopped() {
@@ -353,6 +416,7 @@ pub fn orphan_folders(
             .iter()
             .filter(|file| is_library_audio_name(file))
             .map(|file| folder.join(file))
+            .filter(|path| !holds(behind_links.iter().map(PathBuf::as_path), path))
             .collect();
         if paths.is_empty() {
             continue;
@@ -402,6 +466,8 @@ pub fn still_a_copy(candidate: &Path, known: &[&FiledTrack]) -> Option<CopyCandi
         // Duration alone is not evidence: two different tracks on one album can run the same length, and deleting on
         // that basis destroys audio. The names must agree first; duration only confirms.
         .filter(|kept| same_track_name(candidate, &kept.path))
+        // A file of two tracks may hold the other one's song.
+        .filter(|kept| !kept.shared && !names::is_another_track(candidate, kept))
         .filter_map(|kept| duration(&kept.path).map(|secs| (secs.abs_diff(candidate_secs), kept)))
         .filter(|(gap, _)| *gap <= SAME_LENGTH_CROSS_FORMAT_SECS)
         .min_by_key(|(gap, kept)| (*gap, keep_rank(&kept.path)));
@@ -493,7 +559,7 @@ pub fn repointed(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
 /// actually holds a file for them. A track the user does not want is not a gap, so only wanted ones are listed.
 pub fn missing_tracks_by_release(
     conn: &Connection,
-) -> Result<std::collections::HashMap<ReleaseId, Vec<(String, String)>>, StoreError> {
+) -> Result<HashMap<ReleaseId, Vec<(String, String)>>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT release_id, position, title FROM tracks
          WHERE outcome = 'missing' AND wanted = 1
@@ -506,8 +572,7 @@ pub fn missing_tracks_by_release(
             row.get::<_, String>(2)?,
         ))
     })?;
-    let mut map: std::collections::HashMap<ReleaseId, Vec<(String, String)>> =
-        std::collections::HashMap::new();
+    let mut map: HashMap<ReleaseId, Vec<(String, String)>> = HashMap::new();
     for row in rows {
         let (release, position, title) = row?;
         map.entry(release).or_default().push((position, title));

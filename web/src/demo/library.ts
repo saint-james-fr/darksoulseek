@@ -22,6 +22,8 @@ let findings: Finding[] = [
   { slug: "soft-geometry", track: 4, class: "tag_wrong", tag: "paper plane [www]" },
   { slug: "dust-season", track: 2, class: "missing_file" },
 ];
+/** One song filed for two tracks, which an old version could do. */
+let shared = [{ slug: "vespers", tracks: [0, 1] }];
 let doubles = [{ slug: "signal-loss", track: 2, copy: "Dropout (1).mp3" }];
 
 const bySlug = (slug: string) => {
@@ -98,6 +100,23 @@ export const scanResult = (only: number | null = null): MaintenanceDto => {
           };
         })
         .filter((double) => only === null || double.release === only),
+      shared: shared
+        .map(({ slug, tracks }) => {
+          const release = bySlug(slug);
+          const { artist, title: album } = release.record;
+          const of = tracks.map((track) => trackAt(release, track));
+          return {
+            path: `${folderOf(release.record)}/${of[0]?.title ?? ""}.flac`,
+            tracks: of.map(({ position, title }) => ({
+              release: release.id,
+              artist,
+              album,
+              position,
+              title,
+            })),
+          };
+        })
+        .filter((file) => only === null || file.tracks.some((track) => track.release === only)),
       orphanFolders: [],
       deleteLogPath: "/Music/library-deletes.tsv",
       renameLogPath: "/Music/library-renames.tsv",
@@ -139,6 +158,12 @@ export const fix = (release: number, position: string): string => {
     return row.release === release && row.position === position;
   };
   findings = findings.filter((finding) => !isIt(finding));
+  const givenAway = scanResult().health.shared?.some((file) =>
+    file.tracks.some((track) => track.release === release && track.position === position),
+  );
+  if (givenAway) {
+    shared = shared.filter(({ slug }) => bySlug(slug).id !== release);
+  }
   const owner = world.releases.find((each) => each.id === release);
   const track = owner?.tracks.find((each) => each.position === position);
   return owner && track ? `${folderOf(owner.record)}/${track.title}.flac` : "";

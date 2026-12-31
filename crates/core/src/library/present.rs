@@ -67,6 +67,19 @@ pub(super) fn file_names(files: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+/// Whether two Discogs positions can be one place on a record: "A1" and "1" can, "A1" and "B1" or "1" and "2" cannot.
+/// A side of its own ("A", "B") has no number to compare, so only the same side is.
+pub(super) fn may_be_one_place(left: &str, right: &str) -> bool {
+    let (left, right) = (left.trim(), right.trim());
+    let (left_numbers, right_numbers) = (numbers(left), numbers(right));
+    left.is_empty()
+        || right.is_empty()
+        || left.eq_ignore_ascii_case(right)
+        || (!left_numbers.is_empty()
+            && !right_numbers.is_empty()
+            && agree(&left_numbers, &right_numbers))
+}
+
 /// Whether the number in front of a file name is this track's. One of them may leave out the disc or the side.
 fn same_place(position: &str, title: &str, file: &str) -> bool {
     let place = numbers(position);
@@ -190,6 +203,28 @@ mod tests {
             ),
             pairs(&[("1", "01 Blue (Dub).flac"), ("A1", "01 Blue.flac")])
         );
+    }
+
+    #[test]
+    fn two_sides_or_two_numbers_are_two_places() {
+        for (left, right) in [
+            ("A1", "1"),
+            ("a1", "A1"),
+            ("1-06", "6"),
+            ("A", "a"),
+            ("", "A1"),
+        ] {
+            assert!(may_be_one_place(left, right), "{left} / {right}");
+        }
+        for (left, right) in [
+            ("A1", "B1"),
+            ("1", "2"),
+            ("1-06", "2-06"),
+            ("A", "B"),
+            ("A", "1"),
+        ] {
+            assert!(!may_be_one_place(left, right), "{left} / {right}");
+        }
     }
 
     #[test]

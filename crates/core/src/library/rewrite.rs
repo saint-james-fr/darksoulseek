@@ -130,13 +130,13 @@ impl Evidence {
 }
 
 /// A file or folder of ours that goes away with this value. Removing one that was already renamed is a no-op.
-struct Scratch {
-    path: PathBuf,
+pub(super) struct Scratch {
+    pub(super) path: PathBuf,
     folder: Option<PathBuf>,
 }
 
 impl Scratch {
-    fn file(path: PathBuf) -> Self {
+    pub(super) fn file(path: PathBuf) -> Self {
         Self { path, folder: None }
     }
 }
@@ -156,7 +156,7 @@ impl Drop for Scratch {
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
-fn next_id() -> String {
+pub(super) fn next_id() -> String {
     format!(
         "{}-{}",
         std::process::id(),
@@ -165,7 +165,7 @@ fn next_id() -> String {
 }
 
 /// A hidden name in the file's own folder, short whatever the file is called. The scans skip dot files.
-fn beside(path: &Path) -> PathBuf {
+pub(super) fn beside(path: &Path) -> PathBuf {
     let extension = path
         .extension()
         .map(|extension| format!(".{}", extension.to_string_lossy()))

@@ -1,4 +1,4 @@
-import type { DuplicateCopyDto, DuplicateDto, HealthRowDto } from "@/shared/ipc";
+import type { DuplicateCopyDto, DuplicateDto, HealthRowDto, SharedFileDto } from "@/shared/ipc";
 
 export const ROW_SETTLE_MS = import.meta.env.MODE === "test" ? 0 : 2_200;
 
@@ -15,6 +15,11 @@ export const orphanRowKey = (folder: string): string => `orphan:${folder}`;
 
 /** A group on screen: the copies still there, under the key the scan gave it. */
 export type DupeGroup = DuplicateDto & { key: string; copyPaths: DuplicateCopyDto[] };
+
+/** One file that several tracks are filed on. */
+export type SharedFile = SharedFileDto & { key: string };
+
+export const sharedRowKey = (path: string): string => `shared:${path}`;
 
 export const copiesLabel = ({ copyPaths, creditedVariant }: DupeGroup): string =>
   `${String(copyPaths.length)} ${copyPaths.length === 1 ? "copy" : "copies"}${creditedVariant ? " · matched by name" : ""}`;

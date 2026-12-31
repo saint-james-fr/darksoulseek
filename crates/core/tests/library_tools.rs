@@ -28,6 +28,8 @@ fn track(release: i64, file: i64, path: &str, title: &str) -> FiledTrack {
         album: "Tender Buttons".into(),
         title: title.into(),
         position: "A1".into(),
+        same_title_at: Vec::new(),
+        shared: false,
         year: Some(2005),
         genres: vec!["Electronic".into()],
         styles: vec!["Synth-pop".into()],
@@ -36,6 +38,31 @@ fn track(release: i64, file: i64, path: &str, title: &str) -> FiledTrack {
         tagged_size: None,
         tagged_at: None,
     }
+}
+
+/// One plays the song and the other credits its players, on the two sides of a record: two tracks, whatever the names and
+/// the lengths say.
+#[test]
+fn two_sides_of_a_record_are_never_a_credited_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let plain = audio(dir.path(), "Synopsis One.flac", 9);
+    let credited = audio(dir.path(), "The 24-Carat Black - Synopsis One.flac", 9);
+    let one = track(1, 1, plain.to_str().unwrap(), "Synopsis One");
+    let mut other = track(
+        1,
+        2,
+        credited.to_str().unwrap(),
+        "The 24-Carat Black - Synopsis One",
+    );
+    other.position = "1".into();
+    assert_eq!(
+        duplicates(&[one.clone(), other.clone()]).len(),
+        1,
+        "A1 and 1 can be one track"
+    );
+
+    other.position = "B1".into();
+    assert_eq!(duplicates(&[one, other]), []);
 }
 
 #[test]
@@ -227,6 +254,8 @@ fn two_rips(root: &Path) -> Vec<FiledTrack> {
                 album: "Ghetto: Misfortune's Wealth".into(),
                 title: name.to_string(),
                 position: String::new(),
+                same_title_at: Vec::new(),
+                shared: false,
                 year: Some(1973),
                 genres: Vec::new(),
                 styles: Vec::new(),
@@ -535,6 +564,23 @@ fn a_pass_writes_the_tags_discogs_knows() {
         dss_core::library::read_audio(&rich.path).is_some(),
         "still audio"
     );
+}
+
+/// One file has one title: two rows would write theirs over each other, for ever.
+#[test]
+fn a_pass_leaves_a_file_of_two_tracks_alone_and_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = audio(dir.path(), "Untitled.flac", 5);
+    let before = std::fs::read(&path).unwrap();
+    let mut one = track(1, 1, path.to_str().unwrap(), "Untitled");
+    one.shared = true;
+
+    let applied = retag_all(&[one.clone(), one]);
+
+    assert_eq!((applied.tagged.len(), applied.unchanged), (0, 0));
+    assert_eq!(applied.failed.len(), 2);
+    assert!(applied.failed[0].contains("several tracks use this file"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
 /// The name gate. Duration alone said yes to all of these; every one is a different track, and deleting on that

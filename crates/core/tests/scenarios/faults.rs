@@ -4,7 +4,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use domain::{FailureReason, Lane, ReleaseId, TransferState};
+use domain::{FailureReason, FileId, Input, Lane, ReleaseId, TransferState};
+use dss_core::jobs::Origin;
 use dss_core::library::GB_BYTES;
 use dss_core::settings::Preferences;
 use dss_core::slskd::SlskdError;
@@ -88,6 +89,37 @@ fn a_finished_download_is_not_filed_into_the_empty_folder_of_an_unplugged_drive(
     wait_five_minutes(&mut w);
     assert_eq!(w.view(id).summary.rollup.filed, 2);
     assert_eq!(w.library_files().len(), 2);
+}
+
+/// The settings and the filed paths can spell the accents of the library folder two ways.
+#[test]
+fn a_library_whose_name_has_an_accent_is_seen_to_be_away_too() {
+    for filed_as in ["Mus\u{e9}e", "Muse\u{301}e"] {
+        let (mut w, id) = hunted(&["alice"]);
+        let mut folders = w.folders();
+        let parent = folders.library.parent().unwrap().to_path_buf();
+        folders.library = parent.join("Mus\u{e9}e");
+        std::fs::create_dir_all(&folders.library).unwrap();
+        w.user().save_folders(folders).unwrap();
+        let album = parent.join(filed_as).join("Album");
+        w.handle(
+            id,
+            Input::LocalFileFiled {
+                position: "1".into(),
+                file: FileId(1),
+                album_folder: album.to_string_lossy().into_owned(),
+                path: album.join("One.flac").to_string_lossy().into_owned(),
+            },
+            Origin::User,
+        )
+        .unwrap();
+
+        w.user().download_tracks(id, &["2"]).unwrap();
+        wait_five_minutes(&mut w);
+
+        assert_eq!(w.view(id).summary.rollup.filed, 1, "{filed_as}");
+        assert_eq!(w.library_files(), Vec::<PathBuf>::new());
+    }
 }
 
 #[test]

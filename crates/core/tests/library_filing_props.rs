@@ -126,7 +126,8 @@ proptest! {
     }
 
     /// Filing accepts a file only when it is whole: a zero or short download never becomes a library file, and an
-    /// empty file already in the album never hides the whole download that replaces it.
+    /// empty file already in the album never hides the whole download. The empty one stays: it can be a copy that is
+    /// about to start.
     #[test]
     fn a_file_is_filed_only_when_it_is_whole(
         existing in existing_library(),
@@ -175,12 +176,12 @@ proptest! {
 
         match outcome {
             Ok(filed) => {
-                prop_assert_eq!(&filed, &target);
-                prop_assert_eq!(
-                    files.as_slice(),
-                    std::slice::from_ref(&target),
-                    "one library file per track"
-                );
+                let songs: Vec<_> = files
+                    .iter()
+                    .filter(|path| library.file_len(path) > Some(0))
+                    .collect();
+                prop_assert_eq!(songs, [&filed], "one library file per track");
+                prop_assert_eq!(filed == target, !matches!(existing, Existing::Empty));
                 let len = library.file_len(&filed).unwrap_or_default();
                 prop_assert!(len > 0, "a filed track is never empty");
                 if !matches!(existing, Existing::Whole) {
