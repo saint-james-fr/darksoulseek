@@ -282,6 +282,13 @@ describe("the refresh windows", () => {
     expect([count(JOBS), count(LISTS)]).toEqual([2, 2]);
   });
 
+  it("Needs you is read again when its background scan found something else", async () => {
+    const { refreshed } = await listen();
+    await events.notice.emit({ kind: "needs_you_changed" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refreshed).toEqual([NEEDS_YOU]);
+  });
+
   it("a lost notice replaces the refreshes that were waiting, on both windows", async () => {
     const { refreshed } = await listen();
     await change();

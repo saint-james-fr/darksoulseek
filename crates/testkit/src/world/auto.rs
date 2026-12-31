@@ -47,7 +47,8 @@ impl World {
                 Notice::JobsChanged(_)
                 | Notice::EngineChanged
                 | Notice::RankingChanged
-                | Notice::SettingsChanged => None,
+                | Notice::SettingsChanged
+                | Notice::NeedsYouChanged => None,
             })
             .collect();
         assert_eq!(

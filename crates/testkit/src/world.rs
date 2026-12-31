@@ -396,7 +396,8 @@ impl World {
                 Notice::JobsChanged(_)
                 | Notice::EngineChanged
                 | Notice::RankingChanged
-                | Notice::SettingsChanged => None,
+                | Notice::SettingsChanged
+                | Notice::NeedsYouChanged => None,
             })
             .collect();
         assert_eq!(
@@ -416,12 +417,18 @@ impl World {
 
     /// Runs due jobs. The clock moves only while one of them sleeps on it, as a search waiting for its answers does.
     fn drain_jobs(&self) -> Vec<dss_core::jobs::JobId> {
+        self.while_time_passes(self.runner.run_until_idle())
+            .expect("job runner")
+    }
+
+    /// Runs `work`, and moves the clock whenever it sleeps on it.
+    fn while_time_passes<T>(&self, work: impl Future<Output = T>) -> T {
         self.runtime.block_on(async {
-            let mut jobs = std::pin::pin!(self.runner.run_until_idle());
+            let mut work = std::pin::pin!(work);
             loop {
                 tokio::select! {
                     biased;
-                    ran = &mut jobs => break ran.expect("job runner"),
+                    done = &mut work => break done,
                     () = tokio::task::yield_now() => {
                         if self.clock.is_awaited() {
                             self.clock.advance(Duration::from_millis(250));
@@ -912,7 +919,8 @@ impl World {
                 Notice::JobsChanged(_)
                 | Notice::EngineChanged
                 | Notice::RankingChanged
-                | Notice::SettingsChanged => None,
+                | Notice::SettingsChanged
+                | Notice::NeedsYouChanged => None,
             })
             .collect();
         assert_eq!(

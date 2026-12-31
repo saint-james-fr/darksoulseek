@@ -906,6 +906,8 @@ library_disk?: boolean } |
 { kind: "ranking_changed" } | 
 /**  The stored settings changed: every page that shows them rereads. */
 { kind: "settings_changed" } | 
+/**  Ask `get_needs_you` again. */
+{ kind: "needs_you_changed" } | 
 /**
  *  The menu asked for a page (story 2.3). The window is already open — the menu cannot reach a hidden one — so
  *  this only moves the router, which is the one thing a menu item can meaningfully ask for.

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use domain::QualityTier;
 use domain::ReleaseId;
+use dss_core::Notice;
 use dss_core::release::NeedsYouSnapshot;
 use dss_core::settings::Preferences;
 use dss_testkit::{FakePeer, World, release_tracks};
@@ -146,4 +147,39 @@ fn a_new_quality_floor_re_ranks_every_release() {
         }
     }
     panic!("the full rescan after a ranking change never ran");
+}
+
+/// The browser asks again only when a notice says so, and the read that starts a scan is answered with the old counts.
+#[test]
+fn new_answers_are_announced_and_the_same_ones_are_not() {
+    let (mut w, _id) = below_floor_world();
+    let rt = runtime();
+    let mut notices = w.app().subscribe();
+    let mut announced = |w: &World| {
+        let served = rt.block_on(w.app().needs_you()).unwrap();
+        for _ in 0..100 {
+            std::thread::sleep(Duration::from_millis(10));
+            rt.block_on(tokio::task::yield_now());
+            let next = rt.block_on(w.app().needs_you()).unwrap();
+            if !Arc::ptr_eq(&served, &next) {
+                let sent = std::iter::from_fn(|| notices.try_recv().ok());
+                return sent
+                    .filter(|notice| *notice == Notice::NeedsYouChanged)
+                    .count();
+            }
+        }
+        panic!("the background scan never replaced the snapshot");
+    };
+    rt.block_on(w.app().needs_you()).unwrap();
+
+    w.advance(Duration::from_secs(3));
+    assert_eq!(announced(&w), 0, "nothing changed");
+
+    w.user().save_preferences(Preferences::default()).unwrap();
+    w.advance(Duration::from_secs(3));
+    assert_eq!(
+        announced(&w),
+        1,
+        "the floor is gone, and so are the three tracks"
+    );
 }
