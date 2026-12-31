@@ -121,7 +121,7 @@ fn start(at: Timestamp, entry: &History, kind: AttemptKind) -> Summary {
         kind,
         at,
         count: 1,
-        line: line_of(entry),
+        line: entry.line(),
     }
 }
 
@@ -132,49 +132,66 @@ const fn compacted(summary: Summary) -> TimelineRow {
     }
 }
 
-/// One attempt said in a few words, keeping the part a person would ask about.
-fn line_of(entry: &History) -> String {
-    match entry {
-        History::Searched { query, found, .. } => format!("searched {query:?}, {found} found"),
-        History::SearchForced { position } => format!("searched {position} now"),
-        History::RetriesExhausted { position } => format!("gave up retrying {position}"),
-        History::DownloadQueued { peer } => format!("queued from {}", peer.0),
-        History::FailedOver { position, to, .. } => format!("{position} failed over to {}", to.0),
-        History::TransferFailed { position, peer } => {
-            format!("{position} failed at {}, nothing left to try", peer.0)
-        }
-        History::TrackFiled { position } => format!("filed {position}"),
-        History::TrackRepathed { position } => format!("renamed {position}"),
-        History::StaleFileCleared { position } => format!("cleared stale path for {position}"),
-        History::TransfersCancelled => "downloads cancelled".to_owned(),
-        History::Compacted { attempts, line } => format!("{attempts} attempts · {line}"),
-        History::Listed { scope } => format!("listed as {scope:?}"),
-        History::TracklistFetched { added, removed } => {
-            format!(
-                "tracklist: {} added, {} removed",
-                added.len(),
-                removed.len()
-            )
-        }
-        History::CatalogChanged => "catalog changed".to_owned(),
-        History::TrackWantedChanged { position, wanted } => {
-            format!("{position} {}", if *wanted { "wanted" } else { "unticked" })
-        }
-        History::TrackRemoved { position, file } => {
-            if *file {
-                format!("removed {position} (file deleted)")
-            } else {
-                format!("removed {position}")
+impl History {
+    /// The entry said in a few words, keeping the part a person would ask about. The release page prints it, and a
+    /// summary keeps its newest entry's.
+    #[must_use]
+    pub fn line(&self) -> String {
+        match self {
+            Self::Searched {
+                track: Some(position),
+                query,
+                found,
+                ..
+            } => {
+                format!("searched {position} with {query:?}, {found} found")
             }
+            Self::Searched {
+                track: None,
+                query,
+                found,
+                ..
+            } => format!("searched {query:?}, {found} found"),
+            Self::SearchForced { position } => format!("searched {position} now"),
+            Self::RetriesExhausted { position } => format!("gave up retrying {position}"),
+            Self::DownloadQueued { peer } => format!("queued from {}", peer.0),
+            Self::FailedOver { position, to, .. } => format!("{position} failed over to {}", to.0),
+            Self::TransferFailed { position, peer } => {
+                format!("{position} failed at {}, nothing left to try", peer.0)
+            }
+            Self::TrackFiled { position } => format!("filed {position}"),
+            Self::TrackRepathed { position } => format!("renamed {position}"),
+            Self::StaleFileCleared { position } => format!("cleared stale path for {position}"),
+            Self::TransfersCancelled => "downloads cancelled".to_owned(),
+            Self::Compacted { attempts, line } => format!("{attempts} attempts · {line}"),
+            Self::Listed { scope } => format!("listed as {scope:?}"),
+            Self::TracklistFetched { added, removed } => {
+                format!(
+                    "tracklist: {} added, {} removed",
+                    added.len(),
+                    removed.len()
+                )
+            }
+            Self::CatalogChanged => "catalog changed".to_owned(),
+            Self::TrackWantedChanged { position, wanted } => {
+                format!("{position} {}", if *wanted { "wanted" } else { "unticked" })
+            }
+            Self::TrackRemoved { position, file } => {
+                if *file {
+                    format!("removed {position} (file deleted)")
+                } else {
+                    format!("removed {position}")
+                }
+            }
+            Self::FiledFilesDeleted { positions } => match positions.as_slice() {
+                [position] => format!("deleted file for {position}"),
+                positions => format!("deleted files for {} tracks", positions.len()),
+            },
+            Self::HuntStarted => "hunting".to_owned(),
+            Self::HuntEnded => "hunt ended".to_owned(),
+            Self::HuntStopped => "hunt stopped".to_owned(),
+            Self::Skipped => "skipped".to_owned(),
         }
-        History::FiledFilesDeleted { positions } => match positions.as_slice() {
-            [position] => format!("deleted file for {position}"),
-            positions => format!("deleted files for {} tracks", positions.len()),
-        },
-        History::HuntStarted => "hunting".to_owned(),
-        History::HuntEnded => "hunt ended".to_owned(),
-        History::HuntStopped => "hunt stopped".to_owned(),
-        History::Skipped => "skipped".to_owned(),
     }
 }
 
@@ -228,6 +245,24 @@ mod tests {
         assert_eq!(summary.kind, AttemptKind::Search);
         assert_eq!(summary.count, 3, "three attempts, one line");
         assert!(summary.line.contains("three"), "the latest attempt's words");
+    }
+
+    #[test]
+    fn a_summary_of_track_searches_names_the_track() {
+        let old = Timestamp(now_ctx().0 - 200 * DAY);
+        let search = History::Searched {
+            track: Some("A1".into()),
+            query: "one".into(),
+            found: 1,
+            hidden: 0,
+        };
+
+        let rows = timeline(&[(old, search.clone()), (old, search)], now_ctx());
+
+        let [TimelineRow::Compacted { summary, .. }] = rows.as_slice() else {
+            panic!("one run: {rows:?}");
+        };
+        assert_eq!(summary.line, "searched A1 with \"one\", 1 found");
     }
 
     #[test]

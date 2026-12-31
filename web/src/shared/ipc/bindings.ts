@@ -1204,8 +1204,6 @@ export type SuggestionDto = {
 export type TimelineRowDto = { kind: "entry"; 
 /**  Milliseconds since the Unix epoch. */
 at: number | null; 
-/**  The entry as the domain names it (`hunt_started`, `searched`, …). */
-what: string; 
 /**  A short line the page can print without decoding the entry itself. */
 line: string } | { kind: "compacted"; 
 /**  Milliseconds since the Unix epoch. */
