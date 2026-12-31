@@ -290,12 +290,8 @@ pub fn is_library_audio_name(name: &str) -> bool {
     if is_untracked_junk(name) {
         return false;
     }
-    let lower = name.to_ascii_lowercase();
-    let ext = lower.rsplit('.').next().unwrap_or_default();
-    matches!(
-        ext,
-        "flac" | "mp3" | "wav" | "aiff" | "aif" | "m4a" | "ogg" | "opus" | "wv" | "ape"
-    )
+    name.rsplit_once('.')
+        .is_some_and(|(_, extension)| domain::search::is_audio_extension(extension))
 }
 
 /// Classifies one release folder against the tracks the database knows.

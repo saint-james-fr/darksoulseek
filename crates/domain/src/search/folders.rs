@@ -10,6 +10,7 @@ use crate::values::PeerName;
 /// 220 is the floor of a genuine V1 encode, well above the 128 to 192 most low-quality folders hold.
 pub const MP3_GOOD_KBPS: u32 = 220;
 
+/// What the app looks for at peers. A library may hold more: see [`is_audio_extension`].
 const AUDIO_EXTENSIONS: [&str; 11] = [
     "flac", "wav", "aif", "aiff", "alac", "mp3", "m4a", "ogg", "opus", "aac", "wma",
 ];
@@ -74,6 +75,15 @@ pub fn extension_of(path: &str, declared: &str) -> String {
         .rsplit_once('.')
         .map(|(_, extension)| extension.to_lowercase())
         .unwrap_or_default()
+}
+
+/// Whether a file with this extension, without its dot, is a song in the library: everything the app downloads, and
+/// what a rip of the user's own may be. Kept apart from the download list, where a new entry changes which peers match.
+#[must_use]
+pub fn is_audio_extension(extension: &str) -> bool {
+    let extension = extension.to_ascii_lowercase();
+    AUDIO_EXTENSIONS.contains(&extension.as_str())
+        || matches!(extension.as_str(), "ape" | "wv" | "oga")
 }
 
 /// The tier of an audio file, `None` for anything else (covers, logs, cue sheets).

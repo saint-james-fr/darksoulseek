@@ -349,8 +349,9 @@ export type ArtworkVariantDto = {
 	thumbBase64: string,
 	previewBase64: string,
 	mime: string,
-	width: number,
-	height: number,
+	/**  The picture's own size, not the preview's. Absent when its header does not say. */
+	width: number | null,
+	height: number | null,
 	sources: ArtworkSourceDto[],
 	positions: string[],
 };
@@ -412,7 +413,7 @@ export type BatchResultDto = {
 export type BatchRowDto = {
 	release: number,
 	position: string,
-	/**  The path the scan saw. The rename itself reloads the track; the log's `from` comes from here. */
+	/**  The path the scan saw. Filing uses it; a rename reads the path from the store. */
 	path: string,
 };
 
