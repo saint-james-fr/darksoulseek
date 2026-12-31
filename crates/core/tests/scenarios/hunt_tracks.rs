@@ -3,7 +3,11 @@
 use std::time::Duration;
 
 use domain::search::SharedFile;
-use domain::{JobPayload, ReleaseStatus, Timestamp, TrackHunt};
+use domain::{
+    Catalog, DiscogsId, FetchedRelease, FetchedTrack, Input, JobPayload, ReleaseStatus, Timestamp,
+    TrackHunt,
+};
+use dss_core::jobs::Origin;
 use dss_testkit::{DiscogsRelease, FakePeer, World, release_tracks};
 
 const TENDER_BUTTONS: &str = "Music\\Broadcast\\Tender Buttons";
@@ -171,4 +175,46 @@ fn unticking_a_missing_track_stops_its_loop() {
         ReleaseStatus::CandidatesFound,
         "the two wanted tracks remain missing; only the unticked one left the hunt"
     );
+}
+
+/// Discogs lists the two songs the other way round while the first one is being searched: what the search finds is not
+/// the song at that position any more.
+#[test]
+fn a_search_that_ran_across_a_refresh_finds_nothing_for_another_song() {
+    let mut w = World::new();
+    let id = w.sync(&release_tracks(
+        1001,
+        "Broadcast - Tender Buttons",
+        &[("1", TRACKS[2]), ("2", TRACKS[0])],
+    ));
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.slskd()
+        .add_peer(FakePeer::new("alice").sharing(&elsewhere().path));
+    w.user().search_now(id, "1").unwrap();
+    w.slskd().hold_searches();
+    let swapped = FetchedRelease {
+        discogs: DiscogsId(1001),
+        master_id: None,
+        catalog: Catalog::default(),
+        tracks: [("1", TRACKS[0]), ("2", TRACKS[2])]
+            .map(|(position, title)| FetchedTrack {
+                position: position.into(),
+                title: title.into(),
+                duration: None,
+            })
+            .into(),
+    };
+
+    let (app, slskd) = (w.app().clone(), w.shared_slskd());
+    w.run_one_beside(async move {
+        while slskd.searches().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        let input = Input::ReleaseFetched(Box::new(swapped));
+        app.handle(id, input, Origin::Background).await.unwrap();
+        slskd.release_searches();
+    });
+
+    assert_eq!(w.candidate_peers(id), Vec::<String>::new());
 }
