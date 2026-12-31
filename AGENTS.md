@@ -123,7 +123,7 @@ compile error claims a field or an enum variant that plainly exists in source, t
 ## Do not
 
 - Do not touch the live app: `~/Library/Application Support/darksoulseek`, `data/app.db` if you pointed dev at it, port 3847, the user's slskd.
-- Do not send secrets (slskd API key, Discogs token, Soulseek password) to a client; they live in the OS keychain (release desktop) or `<data>/secrets.json` at 0600 (daemon and debug builds).
+- Do not send secrets (slskd API key, Discogs token, Soulseek password) to a client; they live in `<data>/secrets.json` at 0600, on the desktop and the daemon.
 - The desktop binds nothing beyond 127.0.0.1. The **daemon** serves the browser build on loopback (`just dev-web`); see `deploy/README.md` for server posture. Non-loopback daemon bind is refused unless `--insecure` names the risk.
 - Do not commit `.env`, `data/`, or CSV files.
 - **Do not start a real slskd or talk to Soulseek unless the user has said it is allowed.** `just check` never does:

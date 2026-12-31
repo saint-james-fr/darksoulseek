@@ -1,4 +1,4 @@
-//! The Secrets port: tokens and passwords live in the OS keychain or the daemon's 0600 file, never in `SQLite` or a
+//! The Secrets port: tokens and passwords live in `<data>/secrets.json` at 0600 (`dss_runtime::secrets`), never in `SQLite` or a
 //! webview.
 
 use std::fmt::Debug;
@@ -22,7 +22,7 @@ impl SecretKey {
         Self::ExternalSlskdKey,
     ];
 
-    /// The keychain entry name.
+    /// The entry's name.
     pub const fn name(self) -> &'static str {
         match self {
             Self::DiscogsToken => "discogs-token",
@@ -34,10 +34,10 @@ impl SecretKey {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("the keychain refused: {0}")]
+#[error("the saved tokens and passwords cannot be used: {0}")]
 pub struct SecretError(pub String);
 
-/// Synchronous, because keychains are; `App` calls it off the async threads.
+/// Synchronous, because file and keychain calls are; `App` calls it off the async threads.
 pub trait SecretStore: Send + Sync + Debug + 'static {
     fn get(&self, key: SecretKey) -> Result<Option<String>, SecretError>;
     fn set(&self, key: SecretKey, value: &str) -> Result<(), SecretError>;

@@ -74,7 +74,7 @@ just check                         # before pushing to develop
 | `crates/runtime` | `dss-runtime`  | Paths, posture, secrets and the long-running loops both shells run.                            |
 | `crates/daemon`  | `dss-daemon`   | `darksoulseekd`: HTTP server, auth, SSE, backups and the admin CLI.                            |
 | `crates/testkit` | `dss-testkit`  | A scenario world that runs the real core with every out-of-process system faked.               |
-| `src-tauri`      | `darksoulseek` | The desktop shell: window, keychain, folder pickers, bundled slskd.                            |
+| `src-tauri`      | `darksoulseek` | The desktop shell: window, folder pickers, bundled slskd.                            |
 | `web`            | —              | The Vue 3 + Tailwind 4 UI used by both the desktop app and the browser.                        |
 
 Design rules worth knowing before changing anything:

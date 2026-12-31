@@ -1,5 +1,5 @@
-//! Typed settings in the `settings` table, read at use time so a change applies without a restart; secrets in
-//! the keychain. The onboarding commands live here.
+//! Typed settings in the `settings` table, read at use time so a change applies without a restart; secrets
+//! behind their own port (`crate::secrets`). The onboarding commands live here.
 
 pub mod auto_scope;
 mod soulseek;
