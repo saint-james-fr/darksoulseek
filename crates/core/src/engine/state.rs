@@ -84,7 +84,7 @@ impl EngineState {
 
     pub(crate) fn of_error(error: &SlskdError) -> Self {
         match error {
-            SlskdError::Unauthorized => Self::KeyRejected,
+            SlskdError::Unauthorized | SlskdError::ReadOnlyKey => Self::KeyRejected,
             SlskdError::NotLoggedIn(state) => Self::NotSignedIn {
                 state: state.clone(),
             },

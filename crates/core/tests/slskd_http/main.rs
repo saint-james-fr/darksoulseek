@@ -286,6 +286,7 @@ async fn statuses_map_to_errors_the_runner_can_act_on() {
     };
     let cases = [
         (ResponseTemplate::new(401), SlskdError::Unauthorized),
+        (ResponseTemplate::new(403), SlskdError::ReadOnlyKey),
         (ResponseTemplate::new(404), not_found()),
         (ResponseTemplate::new(429), SlskdError::RateLimited),
         (
