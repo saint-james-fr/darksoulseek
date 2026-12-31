@@ -8,7 +8,7 @@ use domain::{
     QueryMemory, Release, ReleaseBuilder, ReleaseId, Rollup, Scope, Source, SourceFile, Timestamp,
     Track, TrackOutcome, Transfer, TransferId, TransferState,
 };
-use dss_core::release::{get_release, list_active_transfer_lines, list_summaries};
+use dss_core::release::{ActiveState, get_release, list_active_transfer_lines, list_summaries};
 use dss_core::store::open_in_memory;
 use dss_core::testing::{load_release, load_releases, save_release};
 use proptest::prelude::*;
@@ -525,8 +525,9 @@ fn active_transfer_lines_are_ordered_like_the_list_and_exclude_finished_files() 
     assert_eq!(lines[0].transfer.id.0, "t3");
     assert_eq!(
         lines[0].transfer.state,
-        TransferState::QueuedAtPeer {
-            since: Timestamp(5)
+        ActiveState::Queued {
+            since: Timestamp(5),
+            moves_on_at: Timestamp(300_005),
         }
     );
     assert_eq!(lines[1].summary.id, first.id);
@@ -536,7 +537,7 @@ fn active_transfer_lines_are_ordered_like_the_list_and_exclude_finished_files() 
     assert_eq!(lines[2].transfer.id.0, "t2");
     assert_eq!(
         lines[2].transfer.state,
-        TransferState::InProgress { bytes: 10 }
+        ActiveState::Downloading { bytes: 10 }
     );
 }
 

@@ -1,10 +1,8 @@
 //! Release page DTO mappers (architecture review #8.3).
 
 use domain::search::SourceCheck;
-use domain::{
-    DEFAULT_QUEUE_WAIT_MS, FoundBy, LastSearch, Track, TrackOutcome, TransferState, moves_on_at,
-};
-use dss_core::release::{ActiveTransfer, Candidate};
+use domain::{FoundBy, LastSearch, Track, TrackOutcome};
+use dss_core::release::{ActiveState, ActiveTransfer, Candidate};
 
 use super::super::settings::quality_tier_dto;
 use super::{
@@ -168,23 +166,15 @@ pub(super) fn active_transfer_dto(
         bytes_per_second: speed
             .map(|speed| u32::try_from(speed.bytes_per_second).unwrap_or(u32::MAX)),
         expected_size: transfer.expected_size.map(|size| size as f64),
-        state: match &transfer.state {
-            TransferState::Requested => TransferStateDto::Requested,
-            TransferState::QueuedAtPeer { since } => {
-                let deadline = transfer
-                    .moves_on_at
-                    .unwrap_or_else(|| moves_on_at(*since, DEFAULT_QUEUE_WAIT_MS));
-                TransferStateDto::QueuedAtPeer {
-                    queued_since: since.0 as f64,
-                    moves_on_at: deadline.0 as f64,
-                }
-            }
-            TransferState::InProgress { bytes } => TransferStateDto::InProgress {
-                bytes: *bytes as f64,
+        state: match transfer.state {
+            ActiveState::Requested => TransferStateDto::Requested,
+            ActiveState::Queued { since, moves_on_at } => TransferStateDto::QueuedAtPeer {
+                queued_since: since.0 as f64,
+                moves_on_at: moves_on_at.0 as f64,
             },
-            TransferState::Completed | TransferState::Failed(_) => {
-                unreachable!("active_transfers excludes completed and failed rows")
-            }
+            ActiveState::Downloading { bytes } => TransferStateDto::InProgress {
+                bytes: bytes as f64,
+            },
         },
     }
 }

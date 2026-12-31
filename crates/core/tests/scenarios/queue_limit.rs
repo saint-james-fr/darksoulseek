@@ -6,7 +6,10 @@
 
 use std::time::Duration;
 
-use domain::{FailureReason, History, TransferState};
+use domain::History;
+use dss_core::release::{ActiveState, list_active_transfer_lines};
+use dss_core::settings::Preferences;
+use dss_core::testing::with_connection;
 use dss_testkit::{FakePeer, World, release_tracks};
 
 const FOLDER: &str = "Music\\Broadcast\\Tender Buttons";
@@ -81,6 +84,12 @@ fn a_transfer_that_waited_too_long_moves_to_the_next_source() {
 #[test]
 fn the_limit_is_what_the_countdown_shows() {
     let mut w = World::new();
+    w.user()
+        .save_preferences(Preferences {
+            queue_wait_minutes: 20,
+            ..Preferences::default()
+        })
+        .unwrap();
     w.slskd()
         .add_peer(FakePeer::new("aaa-patient").sharing_album(FOLDER, &TRACKS, "flac"));
     let id = w.sync(&tender_buttons());
@@ -95,20 +104,20 @@ fn the_limit_is_what_the_countdown_shows() {
         .unwrap();
     w.run_jobs_only();
 
-    // The page shows a deadline; the monitor uses `moves_on_at` with the same setting, so they agree by construction.
-    let transfer = w
-        .view(id)
-        .active_transfers
-        .first()
-        .cloned()
-        .expect("an active transfer");
-    assert!(
-        transfer.moves_on_at.is_some(),
-        "a queued transfer shows when it will move on"
+    let ActiveState::Queued { since, moves_on_at } = w.view(id).active_transfers[0].state else {
+        panic!("queued at the peer");
+    };
+    assert_eq!(
+        moves_on_at,
+        since.plus(Duration::from_mins(20)),
+        "the page counts down to the wait the user set"
     );
-    assert!(matches!(
-        transfer.state,
-        TransferState::QueuedAtPeer { .. } | TransferState::Requested
-    ));
-    let _ = FailureReason::QueueTimeout;
+    let lines = w.block_on(with_connection(w.app(), |conn| {
+        list_active_transfer_lines(conn).unwrap()
+    }));
+    assert_eq!(
+        lines[0].transfer.state,
+        ActiveState::Queued { since, moves_on_at },
+        "the Transfers page too"
+    );
 }

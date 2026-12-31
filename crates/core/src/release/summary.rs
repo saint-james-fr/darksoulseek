@@ -4,16 +4,16 @@ use std::sync::LazyLock;
 use crate::peers::{read_peer_filters, store_now};
 use domain::search::{RankedSource, SourceCheck, rank_sources};
 use domain::{
-    Catalog, DEFAULT_QUEUE_WAIT_MS, DiscogsId, FoundBy, History, LastSearch, PeerName, Position,
-    QualityTier, ReleaseId, Rollup, Scope, SourceFile, Timestamp, Track, TrackProgress, Transfer,
-    TransferState, moves_on_at,
+    Catalog, DiscogsId, FoundBy, History, LastSearch, PeerName, Position, QualityTier, ReleaseId,
+    Rollup, Scope, SourceFile, Timestamp, Track, TrackProgress, Transfer, TransferState,
+    moves_on_at,
 };
 use rusqlite::{Connection, Row};
 
 use super::columns::{from_i64, scope_from_sql};
 use super::store::{load_release, load_releases};
 use crate::jobs::{JobFailure, RELEASE_LIMIT, failures_for_release};
-use crate::settings::read_ranking;
+use crate::settings::{read_ranking, read_settings};
 use crate::store::StoreError;
 
 /// One row of the library list: who, what, and the counts its status is derived from.
@@ -75,11 +75,23 @@ pub struct ActiveTransfer {
     pub id: domain::TransferId,
     pub track: Position,
     pub peer: PeerName,
-    pub state: TransferState,
-    /// When a queued file will move to the next source (story 6.3).
-    pub moves_on_at: Option<Timestamp>,
+    pub state: ActiveState,
     /// What the source said the file weighs, when it is still kept: the transfer's percentage needs it.
     pub expected_size: Option<u64>,
+}
+
+/// Where a running download is. A finished or failed one is not active, so it has no case here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveState {
+    Requested,
+    Queued {
+        since: Timestamp,
+        /// When it will move to the next source (story 6.3), under the queue wait set now.
+        moves_on_at: Timestamp,
+    },
+    Downloading {
+        bytes: u64,
+    },
 }
 
 /// A source as the release page shows it, ranked under the current settings.
@@ -172,21 +184,18 @@ pub fn list_active_transfer_lines(
     }
     let ids: Vec<ReleaseId> = summaries.iter().map(|summary| summary.id).collect();
     let releases = load_releases(conn, &ids)?;
+    let queue_wait_minutes = read_settings(conn)?.preferences.queue_wait_minutes;
     let mut lines = Vec::with_capacity(ids.len());
     for summary in summaries {
         let Some(release) = releases.get(&summary.id) else {
             continue;
         };
-        for transfer in release
-            .transfers
-            .iter()
-            .filter(|transfer| transfer.state.is_active())
-        {
-            lines.push(ActiveTransferLine {
+        lines.extend(
+            active_transfers(release, queue_wait_minutes).map(|transfer| ActiveTransferLine {
                 summary: summary.clone(),
-                transfer: active_transfer(release, transfer),
-            });
-        }
+                transfer,
+            }),
+        );
     }
     Ok(lines)
 }
@@ -220,12 +229,8 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
             .map(|ranked| candidate(ranked, &peers, &release))
             .collect(),
     );
-    let active_transfers = release
-        .transfers
-        .iter()
-        .filter(|transfer| transfer.state.is_active())
-        .map(|transfer| active_transfer(&release, transfer))
-        .collect();
+    let queue_wait_minutes = read_settings(conn)?.preferences.queue_wait_minutes;
+    let active_transfers = active_transfers(&release, queue_wait_minutes).collect();
     let progress = TrackProgress::of(&release, &ranked);
     let failures = failures_for_release(conn, id, RELEASE_LIMIT)?;
     let library_folder = release.album_folder().map(str::to_owned);
@@ -255,13 +260,29 @@ pub fn get_release(conn: &Connection, id: ReleaseId) -> Result<Option<ReleaseDet
     }))
 }
 
-fn active_transfer(release: &domain::Release, transfer: &Transfer) -> ActiveTransfer {
-    let moves_on_at = match transfer.state {
-        TransferState::QueuedAtPeer { since } => Some(moves_on_at(since, DEFAULT_QUEUE_WAIT_MS)),
-        TransferState::Requested
-        | TransferState::InProgress { .. }
-        | TransferState::Completed
-        | TransferState::Failed(_) => None,
+fn active_transfers(
+    release: &domain::Release,
+    queue_wait_minutes: u32,
+) -> impl Iterator<Item = ActiveTransfer> {
+    release
+        .transfers
+        .iter()
+        .filter_map(move |transfer| active_transfer(release, transfer, queue_wait_minutes))
+}
+
+fn active_transfer(
+    release: &domain::Release,
+    transfer: &Transfer,
+    queue_wait_minutes: u32,
+) -> Option<ActiveTransfer> {
+    let state = match transfer.state {
+        TransferState::Requested => ActiveState::Requested,
+        TransferState::QueuedAtPeer { since } => ActiveState::Queued {
+            since,
+            moves_on_at: moves_on_at(since, queue_wait_minutes),
+        },
+        TransferState::InProgress { bytes } => ActiveState::Downloading { bytes },
+        TransferState::Completed | TransferState::Failed(_) => return None,
     };
     // The source that started the transfer keeps the size the peer reported. A later search can replace that
     // source, so a missing size is expected rather than corrupt: the page shows an indeterminate bar.
@@ -271,14 +292,13 @@ fn active_transfer(release: &domain::Release, transfer: &Transfer) -> ActiveTran
         .flat_map(|source| &source.files)
         .find(|file| file.path == transfer.remote_path)
         .map(|file| file.size);
-    ActiveTransfer {
+    Some(ActiveTransfer {
         id: transfer.id.clone(),
         track: transfer.track.clone(),
         peer: transfer.peer.clone(),
-        state: transfer.state.clone(),
-        moves_on_at,
+        state,
         expected_size,
-    }
+    })
 }
 
 fn candidate(

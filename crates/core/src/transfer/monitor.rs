@@ -97,12 +97,11 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
     // A transfer requested by a job that has not run yet is not "missing": the request is still queued behind
     // a burst or a slow enqueue, and failing it over would skip the source the user picked.
     let awaiting_request = app.read(pending_request_transfers).await?;
-    let wait_ms = app
+    let queue_wait_minutes = app
         .read(read_settings)
         .await?
         .preferences
         .queue_wait_minutes;
-    let wait_ms = u64::from(wait_ms).saturating_mul(60_000);
     let now = app.clock().now();
     let mut updates = 0;
     let mut active: HashSet<Download> = HashSet::new();
@@ -131,7 +130,7 @@ pub async fn tick<S: Slskd>(app: &App, slskd: &S, origin: Origin) -> Result<usiz
         // Past the queue limit: stop the transfer at the peer and record it as a timeout, so the track fails over
         // through the same path slskd's own `TimedOut` takes.
         if let TransferState::QueuedAtPeer { since } = row.state
-            && now >= moves_on_at(since, wait_ms)
+            && now >= moves_on_at(since, queue_wait_minutes)
         {
             if give_up(app, slskd, row, FailureReason::QueueTimeout, origin).await {
                 updates += 1;
