@@ -5,6 +5,7 @@ use domain::auto_plan::Paused;
 use domain::schedule::Schedule;
 use dss_core::App;
 use dss_core::auto_hunt::LiveAuto;
+use dss_core::library::StdLibraryFs;
 use dss_core::settings::current_settings as read_settings;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -83,7 +84,8 @@ pub struct AutoView {
 async fn view(app: &App) -> Result<AutoView, CommandError> {
     let settings = app.read(read_settings).await?;
     let schedule = app.read(dss_core::settings::stored_schedule).await?;
-    let preview = app.auto_preview(&LiveAuto::new(settings.clone())).await?;
+    let facts = LiveAuto::read(app, &StdLibraryFs).await?;
+    let preview = app.auto_preview(&facts).await?;
     Ok(AutoView {
         search_on: settings.preferences.auto_search,
         transfer_on: settings.preferences.auto_transfer,

@@ -15,6 +15,7 @@ tracing.workspace = true
 tracing-appender = "0.2"
 
 [dev-dependencies]
+dss-testkit.workspace = true
 tempfile = "3"
 
 [lints]

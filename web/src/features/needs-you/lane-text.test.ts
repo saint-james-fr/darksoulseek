@@ -29,6 +29,7 @@ describe("needs you lanes", () => {
           title: "Tender Buttons",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "under_your_floor", track: "A2" }],
         },
       ],
@@ -47,6 +48,7 @@ describe("needs you lanes", () => {
               title: "1",
               thumbUrl: null,
               lastSearchedAt: null,
+              waiting: [],
               lanes: [{ lane: "search_stopped", track: null }],
             },
             {
@@ -55,6 +57,7 @@ describe("needs you lanes", () => {
               title: "2",
               thumbUrl: null,
               lastSearchedAt: null,
+              waiting: [],
               lanes: [{ lane: "cant_file", track: null }],
             },
             {
@@ -63,6 +66,7 @@ describe("needs you lanes", () => {
               title: "3",
               thumbUrl: null,
               lastSearchedAt: null,
+              waiting: [],
               lanes: [{ lane: "contested", track: null }],
             },
           ],
@@ -71,8 +75,8 @@ describe("needs you lanes", () => {
     ).toEqual(["cant_file", "contested", "search_stopped"]);
   });
 
-  it("knows the eight lanes and refuses anything else", () => {
-    expect(LANE_ORDER).toHaveLength(8);
+  it("knows the nine lanes and refuses anything else", () => {
+    expect(LANE_ORDER).toHaveLength(9);
     for (const lane of LANE_ORDER) {
       expect(lanes[lane].label).not.toBe("");
       expect(lanes[lane].empty).not.toBe("");
@@ -90,6 +94,7 @@ describe("needs you lanes", () => {
           title: "Tender Buttons",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [
             { lane: "under_your_floor", track: "A2" },
             { lane: "under_your_floor", track: "B1" },
@@ -106,6 +111,7 @@ describe("needs you lanes", () => {
         title: "Tender Buttons",
         thumbUrl: null,
         lastSearchedAt: null,
+        waiting: [],
         tracks: ["A2", "B1"],
       },
     ]);
@@ -116,6 +122,7 @@ describe("needs you lanes", () => {
         title: "Tender Buttons",
         thumbUrl: null,
         lastSearchedAt: null,
+        waiting: [],
         tracks: ["A3"],
       },
     ]);
@@ -131,6 +138,7 @@ describe("needs you lanes", () => {
           title: "Dots and Loops",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [
             { lane: "cant_file", track: null },
             { lane: "contested", track: null },
@@ -150,7 +158,15 @@ describe("needs you lanes", () => {
 
   it("says how many tracks, and which, in one line", () => {
     expect(
-      trackLine({ release: 1, artist: "", title: "", thumbUrl: null, lastSearchedAt: null, tracks: ["A2"] }),
+      trackLine({
+        release: 1,
+        artist: "",
+        title: "",
+        thumbUrl: null,
+        lastSearchedAt: null,
+        waiting: [],
+        tracks: ["A2"],
+      }),
     ).toBe("1 track: A2");
     expect(
       trackLine({
@@ -159,6 +175,7 @@ describe("needs you lanes", () => {
         title: "",
         thumbUrl: null,
         lastSearchedAt: null,
+        waiting: [],
         tracks: ["A2", "B1"],
       }),
     ).toBe("2 tracks: A2, B1");
@@ -171,6 +188,7 @@ describe("needs you lanes", () => {
       title: "Tender Buttons",
       thumbUrl: null,
       lastSearchedAt: Date.now() - 3 * 60 * 60_000,
+      waiting: [],
       tracks: ["B2"],
     };
 
@@ -193,6 +211,7 @@ describe("needs you lanes", () => {
           title: "1",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "cant_file", track: null }],
         },
         {
@@ -201,6 +220,7 @@ describe("needs you lanes", () => {
           title: "2",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "contested", track: null }],
         },
         {
@@ -209,6 +229,7 @@ describe("needs you lanes", () => {
           title: "3",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "incomplete_album", track: null }],
         },
         {
@@ -217,6 +238,7 @@ describe("needs you lanes", () => {
           title: "4",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "out_of_retries", track: "A1" }],
         },
         {
@@ -225,6 +247,7 @@ describe("needs you lanes", () => {
           title: "5",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "search_stopped", track: null }],
         },
         {
@@ -233,6 +256,7 @@ describe("needs you lanes", () => {
           title: "6",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "under_your_floor", track: "A1" }],
         },
         {
@@ -241,6 +265,7 @@ describe("needs you lanes", () => {
           title: "7",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "unverified", track: "A1" }],
         },
         {
@@ -249,11 +274,21 @@ describe("needs you lanes", () => {
           title: "8",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "not_found_yet", track: "A1" }],
+        },
+        {
+          release: 9,
+          artist: "A",
+          title: "9",
+          thumbUrl: null,
+          lastSearchedAt: null,
+          waiting: [{ track: "A1", file: "01 One.flac", reason: "not enough free disk space" }],
+          lanes: [{ lane: "waiting_to_file", track: "A1" }],
         },
       ],
     });
-    expect(LANE_ORDER.map((lane) => countForLane(counted, lane))).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+    expect(LANE_ORDER.map((lane) => countForLane(counted, lane))).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1]);
   });
 
   it("lists an album-level lane that names no track", () => {
@@ -265,13 +300,22 @@ describe("needs you lanes", () => {
           title: "Short",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "incomplete_album", track: null }],
         },
       ],
     });
 
     expect(rowsForLane(short, "incomplete_album")).toEqual([
-      { release: 9, artist: "A", title: "Short", thumbUrl: null, lastSearchedAt: null, tracks: [] },
+      {
+        release: 9,
+        artist: "A",
+        title: "Short",
+        thumbUrl: null,
+        lastSearchedAt: null,
+        waiting: [],
+        tracks: [],
+      },
     ]);
     expect(presentLanes(short)).toEqual(["incomplete_album"]);
   });
@@ -285,6 +329,7 @@ describe("needs you lanes", () => {
           title: "1",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "not_found_yet", track: "A1" }],
         },
         {
@@ -293,6 +338,7 @@ describe("needs you lanes", () => {
           title: "2",
           thumbUrl: null,
           lastSearchedAt: null,
+          waiting: [],
           lanes: [{ lane: "contested", track: null }],
         },
       ],

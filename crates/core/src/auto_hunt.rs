@@ -22,7 +22,7 @@ pub const AUTO_TRANSFER_IN_FLIGHT_CEILING: usize = 8;
 pub trait AutoFacts: Send + Sync + std::fmt::Debug {
     /// The disk guard measured enough free space (always true when the guard is off).
     fn disk_ok(&self) -> bool;
-    /// Every configured folder root is listable.
+    /// Every configured folder root is listable, and the library's drive is there.
     fn volumes_readable(&self) -> bool;
 }
 
@@ -174,15 +174,26 @@ pub struct LiveAuto {
     /// The settings the guard needs, read per pass because the guard can be changed while the app runs.
     pub settings: crate::settings::Settings,
     pub space: crate::library::SharedVolumeSpace,
+    /// The library's drive is unplugged and left the empty folder it was mounted on: nothing could be filed.
+    library_away: bool,
 }
 
 impl LiveAuto {
-    #[must_use]
-    pub fn new(settings: crate::settings::Settings) -> Self {
-        Self {
+    /// The facts as they are now.
+    pub async fn read(
+        app: &App,
+        library: &dyn crate::library::LibraryFs,
+    ) -> Result<Self, StoreError> {
+        let settings = app.read(read_settings).await?;
+        let library_away = match &settings.folders {
+            Some(folders) => app.library_is_away(library, &folders.library).await?,
+            None => false,
+        };
+        Ok(Self {
             settings,
             space: crate::library::default_volume_space(),
-        }
+            library_away,
+        })
     }
 }
 
@@ -196,9 +207,11 @@ impl AutoFacts for LiveAuto {
     }
 
     fn volumes_readable(&self) -> bool {
-        self.settings
-            .folders
-            .as_ref()
-            .is_none_or(crate::volumes::folders_listable)
+        !self.library_away
+            && self
+                .settings
+                .folders
+                .as_ref()
+                .is_none_or(crate::volumes::folders_listable)
     }
 }

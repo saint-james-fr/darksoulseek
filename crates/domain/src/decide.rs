@@ -252,53 +252,88 @@ impl MergedTracklist {
     }
 }
 
-/// Puts `incoming` in place of the release's tracklist without losing what the user has: a known position keeps its
-/// row, and a row whose position is gone moves to the new position with its title, along with its file, its tick, its
-/// downloads and the sources found for it. `keep_unlisted` also keeps the rows nothing matches when they are filed or
-/// downloading. Every other row goes, and its downloads are stopped.
+/// For each listed track, the row of the release that is the same song, if any: the one with its title, or else the one
+/// at its position.
+///
+/// A title says more than a position, since two pressings may name their positions alike and order them differently. It
+/// has to be unambiguous though. A repeated title ("Untitled") is matched in order when both lists have it as often, and
+/// when there are more rows than places the ones with something to lose go first. With more places than rows, any match
+/// is a guess: `guess` allows it.
+fn same_songs(release: &Release, incoming: &[FetchedTrack], guess: bool) -> Vec<Option<usize>> {
+    let title_key = crate::search::normalize_for_match;
+    let old = &release.tracks;
+    let old_titles: Vec<String> = old.iter().map(|row| title_key(&row.title)).collect();
+    let new_titles: Vec<String> = incoming.iter().map(|row| title_key(&row.title)).collect();
+    let at_position = |index: usize| {
+        old.iter()
+            .position(|row| row.position == incoming[index].position)
+    };
+
+    let mut matched: Vec<Option<usize>> = (0..incoming.len())
+        .map(|index| at_position(index).filter(|row| old_titles[*row] == new_titles[index]))
+        .collect();
+    for title in new_titles.iter().filter(|title| !title.is_empty()) {
+        let places: Vec<usize> = (0..incoming.len())
+            .filter(|index| matched[*index].is_none() && new_titles[*index] == *title)
+            .collect();
+        let mut rows: Vec<usize> = (0..old.len())
+            .filter(|row| !matched.contains(&Some(*row)) && old_titles[*row] == *title)
+            .collect();
+        if rows.len() < places.len() && !guess {
+            continue;
+        }
+        rows.sort_by_key(|row| {
+            let row = &old[*row];
+            (!row.outcome.is_filed(), !release.is_claimed(&row.position))
+        });
+        rows.truncate(places.len());
+        rows.sort_unstable();
+        for (place, row) in places.into_iter().zip(rows) {
+            matched[place] = Some(row);
+        }
+    }
+    // What is left by position alone is a title that was corrected, unless either title is in the other list.
+    let listed = |titles: &[String], title: &String| !title.is_empty() && titles.contains(title);
+    for index in 0..incoming.len() {
+        if matched[index].is_none() && !listed(&old_titles, &new_titles[index]) {
+            matched[index] = at_position(index).filter(|row| {
+                !matched.contains(&Some(*row)) && !listed(&new_titles, &old_titles[*row])
+            });
+        }
+    }
+    matched
+}
+
+/// Puts `incoming` in place of the release's tracklist without losing what the user has: a row goes where its song is
+/// listed now (`same_songs`), along with its file, its tick, its downloads and the sources found for it.
+/// `keep_unlisted` also keeps the rows nothing matches when they are filed or downloading, under a position of their
+/// own. Every other row goes, and its downloads are stopped.
 fn merge_tracklist(
     next: &mut Release,
     incoming: &[FetchedTrack],
     keep_unlisted: bool,
 ) -> MergedTracklist {
-    let title_key = crate::search::normalize_for_match;
-    let listed = |position: &Position| incoming.iter().any(|track| track.position == *position);
-
+    let matched = same_songs(next, incoming, !keep_unlisted);
     let old = std::mem::take(&mut next.tracks);
-    let (known, mut unlisted): (Vec<Track>, Vec<Track>) =
-        old.into_iter().partition(|track| listed(&track.position));
-    // Two rows can share a title: the filed one goes first, so its file is not the one left behind.
-    unlisted.sort_by_key(|track| !track.outcome.is_filed());
 
-    let mut added = Vec::new();
     let mut moved: Vec<(Position, Position)> = Vec::new();
-    for track in incoming {
-        let row = if let Some(row) = known.iter().find(|row| row.position == track.position) {
-            row.clone()
-        } else {
-            added.push(track.position.clone());
-            let title = title_key(&track.title);
-            match unlisted
-                .iter()
-                .position(|row| title_key(&row.title) == title)
-            {
-                Some(index) => {
-                    let row = unlisted.remove(index);
-                    moved.push((row.position.clone(), track.position.clone()));
-                    row
-                }
-                None => Track {
-                    position: track.position.clone(),
-                    title: String::new(),
-                    duration: None,
-                    wanted: true,
-                    outcome: TrackOutcome::Missing,
-                    query_memory: None,
-                    hunt: None,
-                    retry: None,
-                },
-            }
-        };
+    for (track, row) in incoming.iter().zip(&matched) {
+        let row = row.map_or_else(
+            || Track {
+                position: track.position.clone(),
+                title: String::new(),
+                duration: None,
+                wanted: true,
+                outcome: TrackOutcome::Missing,
+                query_memory: None,
+                hunt: None,
+                retry: None,
+            },
+            |index| old[index].clone(),
+        );
+        if row.position != track.position {
+            moved.push((row.position.clone(), track.position.clone()));
+        }
         next.tracks.push(Track {
             position: track.position.clone(),
             title: track.title.clone(),
@@ -307,12 +342,30 @@ fn merge_tracklist(
         });
     }
 
-    let (kept, dropped): (Vec<Track>, Vec<Track>) = unlisted.into_iter().partition(|row| {
-        keep_unlisted && (row.outcome.is_filed() || next.is_claimed(&row.position))
-    });
-    next.tracks.extend(kept);
+    let mut dropped: Vec<Position> = Vec::new();
+    for (index, row) in old.iter().enumerate() {
+        if matched.contains(&Some(index)) {
+            continue;
+        }
+        if !keep_unlisted || !(row.outcome.is_filed() || next.is_claimed(&row.position)) {
+            dropped.push(row.position.clone());
+            continue;
+        }
+        let mut kept = row.clone();
+        // Another song may have its position now. The name it takes instead is no other row's either.
+        while next.track(&kept.position).is_some()
+            || (kept.position != row.position
+                && old.iter().any(|other| other.position == kept.position))
+        {
+            kept.position.0.push('+');
+        }
+        if kept.position != row.position {
+            moved.push((row.position.clone(), kept.position.clone()));
+        }
+        next.tracks.push(kept);
+    }
 
-    let gone = |position: &Position| dropped.iter().any(|row| row.position == *position);
+    let gone = |position: &Position| dropped.contains(position);
     let (mut jobs, mut withdraw) = drop_transfers(next, |transfer| gone(&transfer.track));
     for transfer in &mut next.transfers {
         let Some((_, to)) = moved.iter().find(|(from, _)| *from == transfer.track) else {
@@ -342,13 +395,15 @@ fn merge_tracklist(
         true
     });
 
+    let missing_from = |rows: &[Track], other: &[Track]| {
+        rows.iter()
+            .filter(|row| other.iter().all(|track| track.position != row.position))
+            .map(|row| row.position.clone())
+            .collect()
+    };
     MergedTracklist {
-        added,
-        removed: moved
-            .into_iter()
-            .map(|(from, _)| from)
-            .chain(dropped.into_iter().map(|row| row.position))
-            .collect(),
+        added: missing_from(&next.tracks, &old),
+        removed: missing_from(&old, &next.tracks),
         jobs,
         withdraw,
     }

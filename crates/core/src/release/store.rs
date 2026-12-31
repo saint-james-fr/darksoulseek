@@ -224,22 +224,26 @@ pub fn save_release(
             conn.execute("DELETE FROM transfers WHERE id = ?1", [&id.0])?;
         }
     }
-    for position in old_tracks.keys() {
-        if after.track(position).is_none() {
-            conn.execute(
-                "DELETE FROM tracks WHERE release_id = ?1 AND position = ?2",
-                (after.id.0, &position.0),
-            )?;
-        }
-    }
-
     for (ordinal, track) in after.tracks.iter().enumerate() {
         if old_tracks.get(&track.position) != Some(&(ordinal, track)) {
             upsert_track(conn, after.id, ordinal, track)?;
         }
     }
 
-    // Deactivations first, so the one-active-transfer-per-track index never sees two at once.
+    // A download that changes places with another one rests in between, so the one-active-transfer-per-track index never
+    // sees two at once. Deactivations go first for the same reason.
+    for transfer in &after.transfers {
+        if old_transfers
+            .get(&transfer.id)
+            .is_some_and(|(_, old)| old.track != transfer.track)
+        {
+            conn.execute(
+                "UPDATE transfers SET state = 'completed', queued_since = NULL, bytes = NULL, failure = NULL
+                 WHERE id = ?1",
+                [&transfer.id.0],
+            )?;
+        }
+    }
     let mut changed: Vec<(usize, &Transfer)> = after
         .transfers
         .iter()
@@ -251,6 +255,15 @@ pub fn save_release(
     changed.sort_by_key(|(_, transfer)| transfer.state.is_active());
     for (ordinal, transfer) in changed {
         upsert_transfer(conn, after.id, ordinal, transfer)?;
+    }
+    // Last: a track takes the downloads still on it along, and those that moved on carry who asked for them.
+    for position in old_tracks.keys() {
+        if after.track(position).is_none() {
+            conn.execute(
+                "DELETE FROM tracks WHERE release_id = ?1 AND position = ?2",
+                (after.id.0, &position.0),
+            )?;
+        }
     }
     save_sources(conn, before, after)
 }

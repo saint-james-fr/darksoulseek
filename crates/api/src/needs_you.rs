@@ -1,7 +1,7 @@
 //! Needs you: what asks for a person, and nothing that the app is still handling (stories 11.1, 11.2, 12.2).
 
 use dss_core::App;
-use dss_core::release::NeedsYouEntry;
+use dss_core::release::{NeedsYouEntry, WaitingFile};
 use serde::Serialize;
 use specta::Type;
 
@@ -11,7 +11,7 @@ use crate::CommandError;
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct LaneDto {
-    /// One of the seven lane names: `cant_file`, `contested`, `incomplete_album`, `out_of_retries`,
+    /// The lane's name: `cant_file`, `waiting_to_file`, `contested`, `incomplete_album`, `out_of_retries`,
     /// `search_stopped`, `under_your_floor`, `not_found_yet`.
     pub lane: &'static str,
     pub track: Option<String>,
@@ -28,6 +28,27 @@ pub struct NeedsYouRow {
     /// Milliseconds since the epoch, for the informational "No source" lane.
     pub last_searched_at: Option<f64>,
     pub lanes: Vec<LaneDto>,
+    /// The files behind `waiting_to_file`.
+    pub waiting: Vec<WaitingFileDto>,
+}
+
+/// A finished download the library cannot take now. It is filed by itself once the reason is gone.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingFileDto {
+    pub track: String,
+    pub file: String,
+    pub reason: String,
+}
+
+impl WaitingFileDto {
+    pub(crate) fn of(waiting: &WaitingFile) -> Self {
+        Self {
+            track: waiting.track.0.clone(),
+            file: waiting.file.clone(),
+            reason: waiting.reason.clone(),
+        }
+    }
 }
 
 /// The badge counts and the lanes, from one read of the same entries. One count per lane, and the badge.
@@ -60,6 +81,7 @@ impl NeedsYouRow {
                     track: lane.track.as_ref().map(|position| position.0.clone()),
                 })
                 .collect(),
+            waiting: entry.waiting.iter().map(WaitingFileDto::of).collect(),
         }
     }
 }
@@ -68,6 +90,7 @@ impl NeedsYouRow {
 const fn lane_name(lane: domain::Lane) -> &'static str {
     match lane {
         domain::Lane::CantFile => "cant_file",
+        domain::Lane::WaitingToFile => "waiting_to_file",
         domain::Lane::Contested => "contested",
         domain::Lane::IncompleteAlbum => "incomplete_album",
         domain::Lane::OutOfRetries => "out_of_retries",

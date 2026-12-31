@@ -65,6 +65,16 @@ fn entries(conn: &Connection) -> Vec<History> {
         .collect()
 }
 
+/// The instant of every row left, in the order the page shows them.
+fn instants(conn: &Connection) -> Vec<i64> {
+    conn.prepare("SELECT at FROM release_history ORDER BY at, id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
 #[test]
 fn timeline_compaction() {
     let now = Timestamp(200 * DAY);
@@ -236,6 +246,11 @@ fn each_run_is_replaced_by_its_own_summary_in_its_own_place() {
             summary(3, "searched \"five\", 1 found"),
             searched("recent"),
         ]
+    );
+    assert_eq!(
+        instants(&conn),
+        [old + DAY, old + 2 * DAY, old + 5 * DAY, now.0 - DAY],
+        "each summary stands where its run ended"
     );
 }
 

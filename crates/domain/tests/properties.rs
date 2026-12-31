@@ -33,13 +33,15 @@ struct TrackSeed {
 }
 
 fn transfer_state(seed: u8) -> TransferState {
-    match seed % 5 {
+    match seed % 7 {
         0 => TransferState::Requested,
         1 => TransferState::QueuedAtPeer {
             since: Timestamp(0),
         },
         2 => TransferState::InProgress { bytes: 1 },
         3 => TransferState::Completed,
+        4 => TransferState::Failed(FailureReason::EngineUnreachable),
+        5 => TransferState::Failed(FailureReason::LibraryWrite),
         _ => TransferState::Failed(FailureReason::Stalled),
     }
 }
@@ -132,27 +134,24 @@ fn fetched(positions: impl IntoIterator<Item = String>) -> Input {
     Input::ReleaseFetched(Box::new(songs(positions.into_iter().enumerate())))
 }
 
-/// A tracklist with some of the songs, under the usual positions or another pressing's.
+/// A tracklist with some of the songs, under the usual positions, another pressing's, or the usual ones the other way
+/// round.
 fn pressing_strategy() -> impl Strategy<Value = FetchedRelease> {
-    (
-        prop::collection::vec(any::<bool>(), POSITIONS),
-        any::<bool>(),
-    )
-        .prop_map(|(keep, vinyl)| {
-            songs(
-                keep.into_iter()
-                    .enumerate()
-                    .filter(|(_, kept)| *kept)
-                    .map(|(index, _)| {
-                        let position = if vinyl {
-                            format!("V{index}")
-                        } else {
-                            position(index)
-                        };
-                        (index, position)
-                    }),
-            )
-        })
+    (prop::collection::vec(any::<bool>(), POSITIONS), 0..3_u8).prop_map(|(keep, naming)| {
+        songs(
+            keep.into_iter()
+                .enumerate()
+                .filter(|(_, kept)| *kept)
+                .map(|(index, _)| {
+                    let position = match naming {
+                        0 => position(index),
+                        1 => format!("V{index}"),
+                        _ => position(POSITIONS - 1 - index),
+                    };
+                    (index, position)
+                }),
+        )
+    })
 }
 
 /// Discogs tracklists with headings or index tracks: repeated or blank positions.
@@ -539,6 +538,13 @@ fn check_users_choices(
     );
     for old in &before.tracks {
         let same_song = after.tracks.iter().filter(|new| new.title == old.title);
+        // Its title is gone and its position has one nobody had before: Discogs corrected the title.
+        let corrected = after
+            .track(&old.position)
+            .is_some_and(|new| before.tracks.iter().all(|row| row.title != new.title));
+        if corrected {
+            continue;
+        }
         if !forgets_files && old.outcome.is_filed() {
             prop_assert!(
                 same_song.clone().any(|new| new.outcome == old.outcome),

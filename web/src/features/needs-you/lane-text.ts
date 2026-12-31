@@ -1,4 +1,4 @@
-import type { NeedsYouView } from "@/shared/ipc";
+import type { NeedsYouView, WaitingFileDto } from "@/shared/ipc";
 import type { PillTone } from "@/shared/ui/UiPill.vue";
 
 /** A lane as the page shows it: what it means, how it reads, and whether it rings the badge. */
@@ -15,11 +15,12 @@ export type LaneInfo = {
 };
 
 /**
- * The seven lanes, in the order the rail lists them: what is broken and blocking first, then what wants a choice,
+ * The lanes, in the order the rail lists them: what is broken and blocking first, then what wants a choice,
  * then what is only information. The order is the reference app's, and it is the cost of leaving each one undone.
  */
 export const LANE_ORDER = [
   "cant_file",
+  "waiting_to_file",
   "contested",
   "incomplete_album",
   "out_of_retries",
@@ -39,6 +40,14 @@ export const lanes: Record<LaneName, LaneInfo> = {
     badge: true,
     emptyTitle: "Nothing errored",
     empty: "Every finished download made it into your library.",
+  },
+  waiting_to_file: {
+    label: "Waiting to be filed",
+    tone: "warn",
+    why: "These downloads are finished and safe, but the library cannot take them now. They are filed by themselves once that is fixed.",
+    badge: true,
+    emptyTitle: "Nothing waits to be filed",
+    empty: "The library takes every download as soon as it is finished.",
   },
   contested: {
     label: "Sources disagree",
@@ -123,6 +132,8 @@ export type LaneRow = {
   /** When the release was last searched; the informational lane says how stale it is. */
   lastSearchedAt: number | null;
   tracks: string[];
+  /** The files behind "Waiting to be filed". */
+  waiting: WaitingFileDto[];
 };
 
 /**
@@ -155,6 +166,7 @@ export const rowsForLane = (view: NeedsYouView, lane: LaneName): LaneRow[] =>
             thumbUrl: row.thumbUrl,
             lastSearchedAt: row.lastSearchedAt,
             tracks,
+            waiting: row.waiting,
           },
         ]
       : [];
@@ -162,6 +174,9 @@ export const rowsForLane = (view: NeedsYouView, lane: LaneName): LaneRow[] =>
 
 /** "2 tracks: A1, B2" when the lane is per-track, nothing when it is about the release. */
 export const trackLine = (row: LaneRow, lane?: LaneName) => {
+  if (lane === "waiting_to_file") {
+    return row.waiting.map(({ file }) => file).join(", ");
+  }
   const count = row.tracks.length;
   const tracks =
     count === 0 ? "" : `${String(count)} ${count === 1 ? "track" : "tracks"}: ${row.tracks.join(", ")}`;

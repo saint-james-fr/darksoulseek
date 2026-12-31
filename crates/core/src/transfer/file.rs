@@ -85,7 +85,6 @@ async fn file(
     let release_id = filing.release;
     let transfer_id = filing.transfer.clone();
     let remote_path = filing.remote_path.to_owned();
-    let position = filing.position.clone();
 
     // The user's own actions on this release's files wait their turn, and so does this one.
     let _files = app.file_locks().hold(release_id).await;
@@ -99,6 +98,13 @@ async fn file(
         .await?;
 
     let release_row = release_row.ok_or_else(|| JobError::permanent(UnknownRelease(release_id)))?;
+    // Another pressing may have renumbered the track since this job was queued: the transfer knows where it belongs now.
+    let position = release_row
+        .transfers
+        .iter()
+        .find(|row| row.id == transfer_id)
+        .map_or(filing.position, |row| &row.track)
+        .clone();
     let folders = folders.ok_or_else(|| JobError::permanent(NoFolders))?;
 
     if !folders_listable(&folders) {

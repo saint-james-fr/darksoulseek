@@ -22,6 +22,7 @@ it("keeps the filter line to one row, and says so below it when nothing matches"
             title: "Tender Buttons",
             thumbUrl: null,
             lastSearchedAt: null,
+            waiting: [],
             lanes: [{ lane: "under_your_floor", track: "A2" }],
           },
         ],
@@ -53,6 +54,7 @@ it("gives each lane its own address, its own title and its own count", async () 
             title: "Tender Buttons",
             thumbUrl: null,
             lastSearchedAt: null,
+            waiting: [],
             lanes: [
               { lane: "under_your_floor", track: "A2" },
               { lane: "under_your_floor", track: "B1" },
@@ -64,6 +66,7 @@ it("gives each lane its own address, its own title and its own count", async () 
             title: "Dots and Loops",
             thumbUrl: null,
             lastSearchedAt: null,
+            waiting: [],
             lanes: [{ lane: "not_found_yet", track: "A1" }],
           },
         ],
@@ -98,6 +101,7 @@ it("opens a named lane straight from the address, and says when it does not ring
             title: "Tender Buttons",
             thumbUrl: null,
             lastSearchedAt: null,
+            waiting: [],
             lanes: [{ lane: "under_your_floor", track: "A2" }],
           },
           {
@@ -106,6 +110,7 @@ it("opens a named lane straight from the address, and says when it does not ring
             title: "Dots and Loops",
             thumbUrl: null,
             lastSearchedAt: null,
+            waiting: [],
             lanes: [{ lane: "not_found_yet", track: "A1" }],
           },
         ],
@@ -138,6 +143,7 @@ it("gives an empty lane the lane's own words rather than a generic line", async 
             title: "Tender Buttons",
             thumbUrl: null,
             lastSearchedAt: null,
+            waiting: [],
             lanes: [{ lane: "cant_file", track: null }],
           },
         ],
@@ -164,6 +170,7 @@ it("lists a release in the tab that counts it", async () => {
             title: "Tender Buttons",
             thumbUrl: null,
             lastSearchedAt: null,
+            waiting: [],
             lanes: [{ lane: "incomplete_album", track: null }],
           },
         ],
@@ -190,6 +197,7 @@ it("sorts with the same artist and title labels as the library list", async () =
             title: "Tender Buttons",
             thumbUrl: null,
             lastSearchedAt: null,
+            waiting: [],
             lanes: [{ lane: "contested", track: "A1" }],
           },
         ],
@@ -228,6 +236,7 @@ it("lets the No source lane retry, pause or skip without opening the release", a
             title: "Dots and Loops",
             thumbUrl: null,
             lastSearchedAt: Date.now() - 60_000,
+            waiting: [],
             lanes: [{ lane: "not_found_yet", track: "A1" }],
           },
         ],
@@ -264,6 +273,7 @@ const unfound = (release: number, title: string) => ({
   title,
   thumbUrl: null,
   lastSearchedAt: null,
+  waiting: [],
   lanes: [{ lane: "not_found_yet" as const, track: "A1" }],
 });
 
@@ -362,4 +372,34 @@ it("offers the shared row density, keeps the lane's track line in compact, and r
   // The track line is the lane's own state, so Compact keeps it.
   expect(row?.textContent).toContain("1 track: A1");
   expect(localStorage.getItem("darksoulseek.list_density")).toBe("compact");
+});
+
+it("names the files that wait for the library, and what they wait for once", async () => {
+  const reason = "the library folder at /music is empty or not available. Put any file in it first";
+  const row = (release: number, title: string, file: string) => ({
+    release,
+    artist: "Broadcast",
+    title,
+    thumbUrl: null,
+    lastSearchedAt: null,
+    waiting: [{ track: "A2", file, reason }],
+    lanes: [{ lane: "waiting_to_file", track: "A2" }],
+  });
+  mockApp({
+    getNeedsYou: () =>
+      view({
+        rows: [row(1, "Tender Buttons", "02 Black Cat.flac"), row(2, "Haha Sound", "02 Pendulum.flac")],
+        badge: 2,
+      }),
+  });
+  await renderApp("/needs-you");
+
+  const rows = within(await screen.findByRole("list", { name: "Waiting to be filed" })).getAllByRole(
+    "listitem",
+  );
+  expect(rows[0]?.textContent).toContain("02 Black Cat.flac");
+  expect(rows[1]?.textContent).toContain("02 Pendulum.flac");
+  expect(
+    screen.getAllByText(/^The library folder at \/music is empty.*Put any file in it first\.$/),
+  ).toHaveLength(1);
 });

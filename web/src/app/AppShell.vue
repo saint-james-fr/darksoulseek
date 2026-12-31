@@ -621,7 +621,7 @@ onBeforeUnmount(() => {
   }
 
   /* The one scroller in the drawer. It only moves when the open branch's own leaves are taller than a short screen
-     (the eight Needs you lanes at 568px); the header and the foot stay put. */
+     (the nine Needs you lanes at 568px); the header and the foot stay put. */
   .rail-nav {
     flex: 1;
     min-block-size: 0;

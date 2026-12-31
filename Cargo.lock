@@ -1088,6 +1088,7 @@ name = "dss-runtime"
 version = "2.5.0"
 dependencies = [
  "dss-core",
+ "dss-testkit",
  "serde_json",
  "tempfile",
  "thiserror 2.0.24",

@@ -60,6 +60,7 @@ export const view: ReleaseView = {
   timeline: [],
   primary: { kind: "none", label: "" },
   failures: [],
+  waiting: [],
 };
 
 export const candidate = (overrides: Partial<CandidateDto> = {}): CandidateDto => ({
