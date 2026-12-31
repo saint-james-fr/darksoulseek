@@ -4,9 +4,9 @@ import { useRoute, useRouter } from "vue-router";
 
 import {
   commands,
+  confirmAction,
   errorMessage,
   type DuplicateCopyDto,
-  type DuplicateDto,
   type HealthDto,
   type MaintenanceApplyOptions,
   type MaintenanceDto,
@@ -25,6 +25,7 @@ import {
   resetMaintenanceOp,
 } from "./maintenance-op-store";
 import type { SummaryCell } from "@/shared/ui/summary-cell";
+import { useSelection } from "@/shared/ui/use-selection";
 import {
   maintenanceClassLabel,
   maintenanceClassTone,
@@ -66,7 +67,7 @@ import {
   startFileAllMissing,
   startRenameAllNames,
 } from "./maintenance-page-selected-actions";
-import { createSelectionState, dupeGroupKey } from "./maintenance-page-selection";
+import { selectableKeysForLane } from "./maintenance-page-selection";
 import { useMaintenanceRowCommands } from "./maintenance-row-commands";
 import { createMaintenanceRows } from "./maintenance-row-progress";
 import { adjustSummaryForSettled, buildMaintenanceSummaryCells } from "./maintenance-page-summary";
@@ -77,6 +78,7 @@ import {
   missingRowKey,
   orphanRowKey,
   untrackedRowKey,
+  type DupeGroup,
 } from "./maintenance-row-settle";
 import { bindMaintenanceSessionIdentity } from "./maintenance-session-identity";
 
@@ -225,10 +227,11 @@ export const useMaintenancePage = () => {
 
   const droppedDupes = ref<string[]>([]);
   const dupeKeepers = ref<Record<string, string>>({});
-  const duplicateGroups = computed(() =>
+  const duplicateGroups = computed((): DupeGroup[] =>
     (view.value?.duplicates ?? [])
       .map((group) => ({
         ...group,
+        key: dupeGroupRowKey(group),
         copyPaths: (group.copyPaths ?? []).filter((copy) => !droppedDupes.value.includes(copy.path)),
       }))
       .filter((group) => group.copyPaths.length > 1),
@@ -241,10 +244,11 @@ export const useMaintenancePage = () => {
     return map;
   });
   const missingForPath = (path: string) => missingByPath.value.get(path);
-  const dupeKey = dupeGroupKey;
-  const dupeKeeper = (group: DuplicateDto) => dupeKeepers.value[dupeKey(group)];
-  const pickDupeKeeper = (group: DuplicateDto, copy: DuplicateCopyDto) => {
-    dupeKeepers.value = { ...dupeKeepers.value, [dupeKey(group)]: copy.path };
+  /** Only a copy the group still holds can be the one that stays. */
+  const dupeKeeper = (group: DupeGroup) =>
+    group.copyPaths.find((copy) => copy.path === dupeKeepers.value[group.key])?.path;
+  const pickDupeKeeper = (group: DupeGroup, copy: DuplicateCopyDto) => {
+    dupeKeepers.value = { ...dupeKeepers.value, [group.key]: copy.path };
   };
 
   const summary = computed(() => {
@@ -346,24 +350,24 @@ export const useMaintenancePage = () => {
     completeUntrackedRow,
   });
   const droppingDupes = ref(false);
-  const dropOtherDuplicateCopies = async (group: DuplicateDto) => {
+  const dropOtherDuplicateCopies = async (group: DupeGroup) => {
     const keeper = dupeKeeper(group);
     if (keeper === undefined) {
       return;
     }
-    const drops = (group.copyPaths ?? []).filter((copy) => copy.path !== keeper);
+    const drops = group.copyPaths.filter((copy) => copy.path !== keeper);
     if (drops.length === 0) {
       return;
     }
     const preview = drops.map((copy) => displayPath(copy.path)).join("\n");
     if (
-      !window.confirm(
+      !(await confirmAction(
         `Drop ${maintenanceFilesLabel(drops.length)} and keep one?\n\nKeep: ${displayPath(keeper)}\n\n${preview}`,
-      )
+      ))
     ) {
       return;
     }
-    const key = `maintenance-dupes:${dupeKey(group)}`;
+    const key = `maintenance-dupes:${group.key}`;
     notify.dismiss(key);
     droppingDupes.value = true;
     try {
@@ -371,7 +375,6 @@ export const useMaintenancePage = () => {
         await commands.dropDuplicateCopy(group.release, keeper, copy.path);
         droppedDupes.value = [...droppedDupes.value, copy.path];
       }
-      closeDupeInspector();
       completeDupeGroup(group);
       notify.success(`Dropped ${String(drops.length)} ${drops.length === 1 ? "copy" : "copies"}`, {
         key,
@@ -394,7 +397,7 @@ export const useMaintenancePage = () => {
   const runState: MaintenanceRunState = { running, stopRequested, progress };
 
   const startRename = () => {
-    startRenameAllNames({
+    void startRenameAllNames({
       rows: rows.value,
       state: runState,
       completeAuditRow,
@@ -542,26 +545,22 @@ export const useMaintenancePage = () => {
     onMutate: () => {
       notify.dismiss(MAINTENANCE_APPLY_TOAST);
     },
-    mutationFn: (jsonPath: string) => {
+    mutationFn: ({ jsonPath, options }: { jsonPath: string; options: MaintenanceApplyOptions }) => {
       markMaintenanceOpRunning("apply");
-      return commands.applyLibraryMaintenance(jsonPath, {
-        retag: applyRetag.value,
-        deleteCopies: applyDelete.value,
-        clearStaleRefs: applyClearStale.value,
-      } satisfies MaintenanceApplyOptions);
+      return commands.applyLibraryMaintenance(jsonPath, options);
     },
-    onSuccess: (data) => {
-      const tagged = applyRetag.value ? data.tagged : 0;
-      const deleted = applyDelete.value ? data.deleted : 0;
-      const cleared = applyClearStale.value ? data.cleared : 0;
+    onSuccess: (data, { options }) => {
+      const tagged = options.retag ? data.tagged : 0;
+      const deleted = options.deleteCopies ? data.deleted : 0;
+      const cleared = options.clearStaleRefs ? data.cleared : 0;
       // Retag walks the saved plan. Writes can be 0 when paths are already correct or missing —
       // those items are still done once the pass finishes (same as clear-stale emptying the lane).
       const plannedTags = scanResult.value?.tagChanges ?? 0;
-      const tagPlanDone = applyRetag.value && !data.canceled ? plannedTags : applyRetag.value ? tagged : 0;
+      const tagPlanDone = options.retag && !data.canceled ? plannedTags : tagged;
       patchPlanRemaining(tagPlanDone, deleted, cleared);
       applySettled.value = true;
       const bits = [
-        applyRetag.value && tagPlanDone > 0
+        options.retag && tagPlanDone > 0
           ? tagged > 0
             ? `retagged ${String(tagged)}`
             : `finished retag plan (${String(tagPlanDone)}, nothing left to write)`
@@ -596,7 +595,7 @@ export const useMaintenancePage = () => {
     void requestStop(applyStopping, "apply");
   };
 
-  const applyBulk = () => {
+  const applyBulk = async () => {
     const jsonPath = scanResult.value?.jsonPath;
     const tagChanges = scanResult.value?.tagChanges ?? 0;
     const deletions = scanResult.value?.deletions ?? 0;
@@ -615,11 +614,17 @@ export const useMaintenancePage = () => {
       willDelete ? `delete ${String(deletions)} listed copies` : null,
       willClear ? `clear ${String(staleClears)} broken references` : null,
     ].filter((part) => part !== null);
-    const confirmed = window.confirm(
+    // Read before asking: the page stays live behind the dialog.
+    const options: MaintenanceApplyOptions = {
+      retag: applyRetag.value,
+      deleteCopies: applyDelete.value,
+      clearStaleRefs: applyClearStale.value,
+    };
+    const confirmed = await confirmAction(
       `Apply: ${parts.join(" and ")}?\n\nOnly paths from the saved report are touched.`,
     );
     if (confirmed) {
-      apply.mutate(jsonPath);
+      apply.mutate({ jsonPath, options });
     }
   };
 
@@ -689,22 +694,23 @@ export const useMaintenancePage = () => {
     },
   });
 
-  const dupeInspector = ref<DuplicateDto | null>(null);
+  const dupeInspectorKey = ref<string>();
+  /** Read from the list, so the pane shows the copies still there and closes with the group it is about. */
+  const dupeInspector = computed(
+    () => duplicateGroups.value.find((group) => group.key === dupeInspectorKey.value) ?? null,
+  );
   const extraInspector = ref<{ release: number; folder: string; paths: string[] } | null>(null);
   const extraSelection = ref<ReadonlySet<string>>(new Set());
 
-  const openDupeInspector = (group: DuplicateDto) => {
-    dupeInspector.value = group;
-    const copies = group.copyPaths ?? [];
-    if (dupeKeeper(group) === undefined && copies.length > 0) {
-      const first = copies[0];
-      if (first !== undefined) {
-        pickDupeKeeper(group, first);
-      }
+  const openDupeInspector = (group: DupeGroup) => {
+    dupeInspectorKey.value = group.key;
+    const [first] = group.copyPaths;
+    if (dupeKeeper(group) === undefined && first !== undefined) {
+      pickDupeKeeper(group, first);
     }
   };
   const closeDupeInspector = () => {
-    dupeInspector.value = null;
+    dupeInspectorKey.value = undefined;
   };
 
   const openExtraInspector = (release: number, folder: string, paths: string[]) => {
@@ -726,49 +732,45 @@ export const useMaintenancePage = () => {
     extraSelection.value = next;
   };
 
-  const deleteExtraSelection = () => {
+  const deleteExtraSelection = async () => {
+    const inspected = extraInspector.value;
     const paths = [...extraSelection.value];
     if (paths.length === 0) {
       return;
     }
     const preview = paths.map((path) => pathInLibrary(path, libraryRoot.value)).join("\n");
     if (
-      window.confirm(
+      await confirmAction(
         `Delete ${maintenanceFilesLabel(paths.length)} from the library?\n\n${preview}\n\nThis cannot be undone.`,
       )
     ) {
-      deleteUntrackedFiles({ paths, untick, state: runState, completeUntrackedRow });
-      closeExtraInspector();
+      deleteUntrackedFiles({ paths, state: runState, completeUntrackedRow });
+      if (extraInspector.value === inspected) {
+        closeExtraInspector();
+      }
     }
   };
 
   const displayPath = (path: string) => pathInLibrary(path, libraryRoot.value);
 
-  const confirmDelete = (path: string) => {
-    if (window.confirm(`Delete this file from the library?\n\n${displayPath(path)}`)) {
+  const confirmDelete = async (path: string) => {
+    if (await confirmAction(`Delete this file from the library?\n\n${displayPath(path)}`)) {
       remove.mutate(path);
     }
   };
 
-  const {
-    selected,
-    isSelected,
-    toggleSelected,
-    selectableKeys,
-    allSelected,
-    toggleAllSelected,
-    clearSelection,
-  } = createSelectionState({
-    lane: resolvedLane,
-    nameRows: rows,
-    brokenRows,
-    missingPaths: missingOnDisk,
-    untrackedPaths: untracked,
-  });
-
-  const untick = (key: string) => {
-    toggleSelected(key, false);
-  };
+  // A fixed row is on its way out: it leaves the selection as it settles, so what was refused is what stays ticked.
+  const selection = useSelection(
+    () =>
+      selectableKeysForLane({
+        lane: resolvedLane.value,
+        nameRows: rows.value,
+        brokenRows: brokenRows.value,
+        missingPaths: missingOnDisk.value,
+        untrackedPaths: untracked.value,
+      }).filter((key) => !isRowSettling(key)),
+    () => resolvedLane.value,
+  );
 
   const thumbUrlFor = (release: number): string | null => {
     const entry = view.value?.thumbs?.find((thumb) => thumb.release === release);
@@ -781,43 +783,39 @@ export const useMaintenancePage = () => {
   };
 
   const runSelectedNames = (kind: "rename" | "tag") => {
-    runSelectedNameActions({
+    void runSelectedNameActions({
       kind,
-      selected: selected.value,
+      isSelected: selection.has,
       rows: rows.value,
       state: runState,
       completeAuditRow,
-      untick,
     });
   };
 
   const runSelectedBroken = () => {
     runSelectedBrokenActions({
-      selected: selected.value,
+      isSelected: selection.has,
       rows: brokenRows.value,
       state: runState,
       completeAuditRow,
-      untick,
     });
   };
 
   const runSelectedMissing = () => {
     runSelectedMissingActions({
-      selected: selected.value,
+      isSelected: selection.has,
       rows: missingOnDisk.value,
       state: runState,
       completeMissingRow,
-      untick,
     });
   };
 
   const runSelectedUntracked = () => {
-    runSelectedUntrackedActions({
-      selected: selected.value,
+    void runSelectedUntrackedActions({
+      isSelected: selection.has,
       rows: untracked.value,
       state: runState,
       completeUntrackedRow,
-      untick,
     });
   };
 
@@ -837,7 +835,7 @@ export const useMaintenancePage = () => {
     applyClearStale.value = false;
     droppingDupes.value = false;
     orphanInspector.value = null;
-    dupeInspector.value = null;
+    dupeInspectorKey.value = undefined;
     extraInspector.value = null;
     extraSelection.value = new Set();
     rename.reset();
@@ -880,7 +878,6 @@ export const useMaintenancePage = () => {
     dupeKeeper,
     pickDupeKeeper,
     dropOtherDuplicateCopies,
-    dupeKey,
     missingForPath,
     fileIt,
     remove,
@@ -918,7 +915,6 @@ export const useMaintenancePage = () => {
     missingRowKey,
     untrackedRowKey,
     orphanRowKey,
-    dupeGroupRowKey,
     droppingDupes,
     openMaintenanceReport,
     displayPath,
@@ -941,13 +937,7 @@ export const useMaintenancePage = () => {
     selectOrphanDiscogs,
     adoptOrphan,
     confirmDelete,
-    selected,
-    isSelected,
-    toggleSelected,
-    allSelected,
-    toggleAllSelected,
-    clearSelection,
-    selectableKeys,
+    selection,
     thumbUrlFor,
     openPathLog,
     runSelectedNames,

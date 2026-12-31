@@ -6,14 +6,14 @@
 import { computed } from "vue";
 
 import QualityBadge from "@/shared/QualityBadge.vue";
-import { commands, type PreferencesDto } from "@/shared/ipc";
+import type { PreferencesDto } from "@/shared/ipc";
 import { TIERS, qualityBand, tierLabel } from "@/shared/quality-tier";
 import UiIconButton from "@/shared/ui/UiIconButton.vue";
 import UiSelect, { type SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
-import { useSettingsMutation } from "./settings-mutation";
+import { usePreferencesMutation } from "./settings-mutation";
 
 const { preferences } = defineProps<{ preferences: PreferencesDto }>();
 
@@ -21,14 +21,7 @@ const tiers = TIERS.map((value) => ({ value, label: tierLabel[value] }));
 
 const floorOptions: SelectOption<string>[] = [{ value: "", label: "No minimum" }, ...tiers];
 
-const save = useSettingsMutation(
-  (patch: Partial<PreferencesDto>, cached) =>
-    commands.savePreferences({ ...(cached?.preferences ?? preferences), ...patch }),
-  {
-    optimistic: (settings, patch) => ({ ...settings, preferences: { ...settings.preferences, ...patch } }),
-    toast: { failed: "Could not save the preference" },
-  },
-);
+const save = usePreferencesMutation();
 
 const floor = computed({
   get: () => preferences.qualityFloor ?? "",
@@ -82,7 +75,6 @@ const move = (index: number, step: -1 | 1) => {
     >
       <ol class="tiers" aria-labelledby="tier-order-title" aria-describedby="tier-order-help">
         <li v-for="(tier, index) in preferences.tierOrder" :key="tier" class="tier">
-          <span class="rank">{{ index + 1 }}</span>
           <span class="tier-name"
             ><QualityBadge
               :tier="tier"
@@ -148,6 +140,7 @@ const move = (index: number, step: -1 | 1) => {
   display: grid;
   margin: 0;
   padding: 0;
+  counter-reset: tier;
   list-style: none;
 }
 
@@ -157,17 +150,19 @@ const move = (index: number, step: -1 | 1) => {
   align-items: center;
   gap: var(--space-sm);
   padding: var(--space-md) var(--space-xl);
+  counter-increment: tier;
 }
 
 .tier + .tier {
   border-block-start: var(--border-hairline) solid var(--color-hairline);
 }
 
-.rank {
+.tier::before {
   color: var(--color-fg-3);
   font-size: var(--font-size-caption);
   font-weight: var(--font-weight-medium);
   font-variant-numeric: tabular-nums;
+  content: counter(tier);
 }
 
 .tier-name {

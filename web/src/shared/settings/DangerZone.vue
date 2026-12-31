@@ -7,27 +7,31 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { computed, ref } from "vue";
 
+import { runningQuery } from "@/app/queries";
 import { failureToast } from "@/shared/failure-toast";
 import { commands, type StoppedDto } from "@/shared/ipc";
 import { notify } from "@/shared/notify";
 import UiButton from "@/shared/ui/UiButton.vue";
 import UiCheckbox from "@/shared/ui/UiCheckbox.vue";
 import UiPill from "@/shared/ui/UiPill.vue";
+import UiLoadError from "@/shared/ui/UiLoadError.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
 
 const client = useQueryClient();
 
-const running = useQuery({
-  queryKey: ["running"] as const,
-  queryFn: () => commands.getRunning(),
-});
+const running = useQuery(runningQuery);
 
 const view = computed(() => running.data.value);
 
 /** Which button is asking "are you sure": only one at a time, so the page never has two confirmations open. */
 const confirming = ref<"hunts" | "downloads" | "automation" | null>(null);
 const alsoDownloads = ref(false);
+
+const clearQuestion = (hunts: number) =>
+  hunts === 0
+    ? "Clear the search queue now?"
+    : `Clear ${hunts.toLocaleString()} ${hunts === 1 ? "hunt" : "hunts"} now?`;
 
 const DANGER_TOAST = "danger-zone";
 
@@ -98,6 +102,12 @@ const busy = computed(
       </p>
     </header>
 
+    <UiLoadError
+      v-if="running.isError.value && !view"
+      title="Could not read what is running"
+      @retry="running.refetch()"
+    />
+    <!-- The counts are a read that may be behind, so they never decide whether a stop is offered. -->
     <UiSettingsGroup v-if="view">
       <UiSettingsRow
         label="Clear search queue"
@@ -108,17 +118,12 @@ const busy = computed(
           <UiPill :tone="view.hunts === 0 ? 'neutral' : 'accent'">{{ view.hunts }} hunting</UiPill>
         </template>
         <template v-if="confirming !== 'hunts'">
-          <UiButton
-            variant="danger"
-            size="sm"
-            :disabled="view.hunts === 0 || busy"
-            @click="confirming = 'hunts'"
-          >
+          <UiButton variant="danger" size="sm" :disabled="busy" @click="confirming = 'hunts'">
             Clear search queue
           </UiButton>
         </template>
         <div v-else class="confirm">
-          <p>Clear {{ view.hunts }} hunts now?</p>
+          <p>{{ clearQuestion(view.hunts) }}</p>
           <UiButton variant="danger" size="sm" :busy="busy" @click="clearHunts.mutate()">Yes, clear</UiButton>
           <UiButton
             variant="plain"
@@ -142,12 +147,7 @@ const busy = computed(
           </UiPill>
         </template>
         <template v-if="confirming !== 'downloads'">
-          <UiButton
-            variant="danger"
-            size="sm"
-            :disabled="view.transfers === 0 || busy"
-            @click="confirming = 'downloads'"
-          >
+          <UiButton variant="danger" size="sm" :disabled="busy" @click="confirming = 'downloads'">
             Cancel all downloads
           </UiButton>
         </template>
@@ -176,7 +176,7 @@ const busy = computed(
           <UiCheckbox
             :model-value="alsoDownloads"
             label="Also cancel active downloads"
-            :disabled="view.transfers === 0 || busy"
+            :disabled="busy"
             @update:model-value="(on) => (alsoDownloads = on === true)"
           />
           <UiButton variant="danger" size="sm" :disabled="busy" @click="confirming = 'automation'">
@@ -184,7 +184,13 @@ const busy = computed(
           </UiButton>
         </div>
         <div v-else class="confirm">
-          <p>Turn auto off, clear searches, and cancel downloads?</p>
+          <p>
+            {{
+              alsoDownloads
+                ? "Turn auto off, clear searches, and cancel downloads?"
+                : "Turn auto off and clear searches? Downloads keep running."
+            }}
+          </p>
           <UiButton variant="danger" size="sm" :busy="busy" @click="stopAutomation.mutate()">
             Yes, stop
           </UiButton>

@@ -64,6 +64,10 @@ export const runMaintenanceBatch = async <T extends { release: number; position:
   call: (rows: BatchRowDto[]) => Promise<BatchResultDto>,
 ) => {
   const { targets, settle, state } = run;
+  // One run at a time: a confirmation can be answered after another run began.
+  if (state.running.value) {
+    return;
+  }
   start(run);
   let changed = 0;
   const refused: string[] = [];
@@ -109,6 +113,10 @@ export const runMaintenanceEach = async <T extends { path: string }>(
   send: (row: T) => Promise<unknown>,
 ) => {
   const { targets, settle, state } = run;
+  // One run at a time: a confirmation can be answered after another run began.
+  if (state.running.value) {
+    return;
+  }
   start(run);
   let changed = 0;
   const refused: string[] = [];

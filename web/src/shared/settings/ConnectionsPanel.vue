@@ -19,6 +19,8 @@ const client = useQueryClient();
 const connections = useQuery({
   queryKey: ["connections"] as const,
   queryFn: () => commands.getConnections(),
+  // No notice says when this changes, so opening the page always asks again.
+  refetchOnMount: "always",
 });
 
 const view = computed(() => connections.data.value);

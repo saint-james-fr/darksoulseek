@@ -18,6 +18,8 @@ const GENRE_CHART_LIMIT = 12;
 const stats = useQuery({
   queryKey: ["statistics"] as const,
   queryFn: () => commands.getStatistics(),
+  // No notice says when this changes, so opening the page always asks again.
+  refetchOnMount: "always",
 });
 
 const view = computed(() => stats.data.value);

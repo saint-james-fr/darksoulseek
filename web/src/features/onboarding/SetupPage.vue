@@ -36,7 +36,6 @@ const byHand = ref(false);
 const imported = useMutation({
   mutationFn: () => commands.importLegacy(),
   onSuccess: async () => {
-    void client.invalidateQueries({ queryKey: ["library"] });
     // The import adopts the account and marks setup done, so the settings the shell gates on are stale now.
     await client.invalidateQueries({ queryKey: settingsQuery.queryKey });
     if (missing.value.length > 0) {
