@@ -108,7 +108,7 @@ compile error claims a field or an enum variant that plainly exists in source, t
 | A bug report about real data | a curated offer under `crates/core/tests/fixtures/corpus/offers/`, or a new axis in `crates/core/tests/corpus_download.rs`; run `scripts/check-corpus.sh` |
 | A new refusal reason or download state | one generated case that produces it, and its entry in the corpus manifest |
 | A new setting | the typed `Settings` struct |
-| A schema change | a new `crates/core/src/store/migrations/NNNN_*.sql` (never edit a shipped one), then accept the schema snapshot with `INSTA_UPDATE=always just test schema` and review `store/snapshots/` |
+| A schema change | a new `crates/core/src/store/migrations/NNNN_*.sql` (never edit a shipped one) and its hash in `SHIPPED`, then accept the schema snapshot with `INSTA_UPDATE=always just test schema` and review `store/snapshots/` |
 | A new enum column | a `text_column!` in `core::release::columns` + the matching `CHECK` list |
 
 ## Conventions
