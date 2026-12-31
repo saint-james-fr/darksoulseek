@@ -799,21 +799,17 @@ impl World {
     /// advances the clock one second per turn, so the waits resolve deterministically instead of hanging.
     pub(crate) fn block_on_lookup_with(
         &mut self,
-        words: &str,
+        query: domain::lookup::ManualQuery,
         mode: domain::lookup::LookupMode,
         catalog: Option<&domain::lookup::CatalogLink>,
-        fallbacks: &[String],
     ) -> Result<domain::lookup::Lookup, String> {
         let app = self.app.clone();
         let slskd = Arc::clone(&self.slskd);
         let clock = Arc::clone(&self.clock);
-        let words = words.to_owned();
         let catalog = catalog.cloned();
-        let fallbacks = fallbacks.to_vec();
-        let handle = self.runtime.spawn(async move {
-            app.lookup(&*slskd, &words, mode, catalog.as_ref(), &fallbacks)
-                .await
-        });
+        let handle = self
+            .runtime
+            .spawn(async move { app.lookup(&*slskd, &query, mode, catalog.as_ref()).await });
         self.runtime
             .block_on(async move {
                 while !handle.is_finished() {

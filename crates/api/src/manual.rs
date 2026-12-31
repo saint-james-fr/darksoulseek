@@ -7,7 +7,7 @@
 use crate::release::SourceCheckDto;
 use crate::settings::{QualityTierDto, quality_tier_dto};
 use crate::{Api, CommandError};
-use domain::lookup::CatalogLink;
+use domain::lookup::{CatalogLink, ManualQuery};
 use domain::{DiscogsId, Position};
 use dss_core::collection::Discogs;
 use dss_core::slskd::Slskd;
@@ -138,6 +138,9 @@ pub struct SuggestionDto {
     /// The folder's files as a tracklist, so the page can show them before anything is written (unlinked searches
     /// have no catalog tracklist to show instead).
     pub tracks: Vec<PickedTrackDto>,
+    /// Another recording than the linked release's tracks: it downloads as a release of its own, and `tracks` names
+    /// it, not the catalog.
+    pub stands_alone: bool,
     /// Two files read as the same track number, so the folder's tracks are numbered by file order. The page warns.
     pub renumbered: bool,
 }
@@ -156,8 +159,10 @@ pub struct PickedTrackDto {
 pub struct LookupDto {
     /// Names this lookup in `download_suggestion`. Zero when nothing was asked.
     pub search_id: u32,
-    /// The words actually sent, whitespace collapsed.
+    /// The words actually sent, without joining words ("feat.") and marks.
     pub query: String,
+    /// The first words sent offered nothing, and `query` is a later try.
+    pub retried: bool,
     /// The Discogs release the search was linked to, when it was.
     pub catalog: Option<CatalogDto>,
     pub suggestions: Vec<SuggestionDto>,
@@ -202,20 +207,14 @@ pub async fn lookup_soulseek<D: Discogs, S: Slskd, C>(
     discogs_release: Option<u32>,
     progress: impl Fn(LookupProgress) + Send + Sync,
 ) -> Result<LookupDto, CommandError> {
-    let words = [artist.trim(), title.trim(), track.trim()]
-        .into_iter()
-        .filter(|word| !word.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    if words.is_empty() {
+    let Some(query) = ManualQuery::from_fields(&artist, &title, &track) else {
         return Ok(empty_lookup());
-    }
+    };
     let mode = if track.trim().is_empty() {
         domain::lookup::LookupMode::Release
     } else {
         domain::lookup::LookupMode::Track
     };
-    let fallbacks = fallback_queries(&words);
     let link = match discogs_release {
         Some(id) => {
             let fetched = app
@@ -232,10 +231,9 @@ pub async fn lookup_soulseek<D: Discogs, S: Slskd, C>(
     let found = app
         .lookup_with(
             &*app.engine,
-            &words,
+            &query,
             mode,
             link.as_ref(),
-            &fallbacks,
             |partial, tally| {
                 progress(LookupProgress {
                     request_id: request_id.clone(),
@@ -309,33 +307,11 @@ pub async fn download_suggestion_unverified<D, S, C>(
     Ok(u32::try_from(id.0).unwrap_or(u32::MAX))
 }
 
-/// The queries to retry with when Soulseek ignores the full one. The network blocks some phrases outright
-/// ("Michael Jackson"), while the same words with the first letter wildcarded ("*ichael Jackson") or with that word
-/// dropped ("Jackson") answer immediately. The user's words still judge the folders; only the sent text changes.
-fn fallback_queries(words: &str) -> Vec<String> {
-    let words = words.trim();
-    let Some(first) = words.split_whitespace().next() else {
-        return Vec::new();
-    };
-    let mut queries = Vec::with_capacity(2);
-    let mut characters = first.chars();
-    characters.next();
-    let tail: String = characters.collect();
-    if !tail.is_empty() {
-        queries.push(format!("*{tail}{}", &words[first.len()..]));
-    }
-    let rest: Vec<&str> = words.split_whitespace().skip(1).collect();
-    if !rest.is_empty() {
-        queries.push(rest.join(" "));
-    }
-    queries.retain(|query| query.trim() != words);
-    queries
-}
-
 fn empty_lookup() -> LookupDto {
     LookupDto {
         search_id: 0,
         query: String::new(),
+        retried: false,
         catalog: None,
         suggestions: Vec::new(),
         hidden: 0,
@@ -348,6 +324,7 @@ fn lookup_dto(search_id: u32, found: &domain::lookup::Lookup) -> LookupDto {
     LookupDto {
         search_id,
         query: found.query.clone(),
+        retried: found.retried,
         catalog: found.catalog.as_ref().map(catalog_dto),
         suggestions: found
             .suggestions
@@ -387,6 +364,7 @@ fn catalog_dto(link: &CatalogLink) -> CatalogDto {
 
 fn suggestion_dto(suggestion: domain::lookup::Suggestion) -> SuggestionDto {
     let (tracks, renumbered) = domain::lookup::tracklist_with_repair(&suggestion.files);
+    let stands_alone = suggestion.stands_alone();
     SuggestionDto {
         rank: u32::try_from(suggestion.rank).unwrap_or(u32::MAX),
         peer: suggestion.peer.0,
@@ -404,6 +382,7 @@ fn suggestion_dto(suggestion: domain::lookup::Suggestion) -> SuggestionDto {
             .covered
             .map(|covered| u32::try_from(covered).unwrap_or(u32::MAX)),
         coverage: suggestion.coverage.unwrap_or_default(),
+        stands_alone,
         renumbered,
         tracks: tracks
             .into_iter()
@@ -413,21 +392,5 @@ fn suggestion_dto(suggestion: domain::lookup::Suggestion) -> SuggestionDto {
                 duration_seconds: track.duration_secs,
             })
             .collect(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::fallback_queries;
-
-    #[test]
-    fn a_blocked_phrase_is_retried_with_a_wildcard_then_without_its_first_word() {
-        assert_eq!(
-            fallback_queries("Michael Jackson Thriller"),
-            vec!["*ichael Jackson Thriller", "Jackson Thriller"],
-            "the documented workaround keeps the whole query, then drops the blocked word"
-        );
-        assert_eq!(fallback_queries("Thriller"), vec!["*hriller"]);
-        assert_eq!(fallback_queries(""), Vec::<String>::new());
     }
 }

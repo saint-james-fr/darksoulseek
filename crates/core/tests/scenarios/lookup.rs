@@ -603,3 +603,78 @@ fn a_folder_filed_under_the_credited_name_downloads() {
 
     assert_eq!(w.view(id).summary.rollup.filed, 2);
 }
+
+/// Discogs release 7126484: the pressing does not list the remix, and peers share it on compilations only.
+fn into_your_story() -> dss_testkit::DiscogsRelease {
+    release_tracks(
+        3003,
+        "Sandman & Riverside Featuring Jeremy Ellis - Into Your Story",
+        &[
+            ("A", "Into Your Story (Original DISTINCTIVE Vocal Remix)"),
+            ("B", "Into Your Story (KZREKchampa Club Dub)"),
+        ],
+    )
+}
+
+#[test]
+fn a_release_shared_only_on_a_compilation_is_found_and_downloads() {
+    let mut w = World::new();
+    w.slskd().add_peer(FakePeer::new("compilation").sharing(
+        "Music\\Defected In The House Croatia 2016\\17 Sandman & Riverside Feat. Jeremy Ellis - Into Your Story (Kai Alce Distinctive Remix).flac",
+    ));
+    let discogs = into_your_story();
+    w.discogs().add(&discogs);
+    let link = domain::lookup::CatalogLink::release(discogs.fetched);
+
+    let found = w.lookup_fields(
+        [
+            "Sandman & Riverside Featuring Jeremy Ellis",
+            "Into Your Story",
+            "",
+        ],
+        Some(&link),
+    );
+    assert_eq!(found.suggestions.len(), 1);
+    assert!(!found.retried, "the first words sent already found it");
+
+    let id = w.download_suggestion(&found.suggestions[0], None);
+    w.run_until_idle();
+
+    let view = w.view(id);
+    assert_eq!(view.summary.rollup.filed, 1);
+    assert_eq!(
+        view.tracks.len(),
+        1,
+        "a release of its own, not a track the pressing never had"
+    );
+}
+
+#[test]
+fn answers_nobody_can_use_broaden_the_search() {
+    let mut w = World::new();
+    // Every word is in this path, but it is another artist's record; the right one leaves the guest out.
+    w.slskd().add_peer(
+        FakePeer::new("wrong")
+            .sharing("Music\\Jeremy Ellis\\Riverside Tales\\Sandman Story Into Your.flac"),
+    );
+    w.slskd().add_peer(
+        FakePeer::new("right").sharing("Music\\Sandman\\Into Your Story\\01 Into Your Story.flac"),
+    );
+    let discogs = into_your_story();
+    w.discogs().add(&discogs);
+    let link = domain::lookup::CatalogLink::release(discogs.fetched);
+
+    let found = w.lookup_fields(
+        [
+            "Sandman & Riverside Featuring Jeremy Ellis",
+            "Into Your Story",
+            "",
+        ],
+        Some(&link),
+    );
+
+    assert!(found.retried);
+    assert_eq!(found.query, "sandman into your story");
+    assert_eq!(found.suggestions.len(), 1);
+    assert_eq!(found.suggestions[0].peer.0, "right");
+}

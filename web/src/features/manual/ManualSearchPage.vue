@@ -114,13 +114,10 @@ const noResults = computed(
   () => state.result !== null && !state.searching && state.result.suggestions.length === 0,
 );
 
-/** The words actually sent, when they had to be narrowed to get an answer. */
+/** The words behind the answer, when the full search offered nothing and another one was tried. */
 const retriedQuery = computed(() => {
   const found = state.result;
-  if (found === null || state.searching || found.query === "") {
-    return null;
-  }
-  return found.query === wordsOf(fields) ? null : found.query;
+  return found === null || state.searching || !found.retried ? null : found.query;
 });
 
 const emptyBody = computed(() => {
@@ -131,7 +128,7 @@ const emptyBody = computed(() => {
   if (found.peers === 0) {
     return "Soulseek didn't answer. Check the engine on the Soulseek page, then try again.";
   }
-  return `${String(found.peers)} ${found.peers === 1 ? "peer answered" : "peers answered"}, but none held a folder for these words. Try fewer words, or just the artist.`;
+  return `${String(found.peers)} ${found.peers === 1 ? "peer answered" : "peers answered"}, but none held a folder or a file for these words. Try fewer words, or just the artist.`;
 });
 
 /** Anything worth clearing: typed words, a linked release, or answers on screen. */
@@ -300,6 +297,7 @@ onMounted(async () => {
     state.result = {
       searchId: state.result?.searchId ?? 0,
       query: state.result?.query ?? wordsOf(state.fields),
+      retried: false,
       catalog: payload.catalog,
       suggestions: payload.suggestions,
       hidden: payload.hidden,
@@ -428,8 +426,8 @@ onBeforeUnmount(() => {
     />
 
     <template v-if="state.result !== null">
-      <p v-if="retriedQuery" class="note" role="status">
-        Soulseek blocks some search phrases, so it retried as “{{ retriedQuery }}”.
+      <p v-if="retriedQuery && !noResults" class="note" role="status">
+        Nothing usable for the full search, so these results are for “{{ retriedQuery }}”.
       </p>
       <UiSortControl v-if="suggestions.length > 1" v-model="order" label="Sort by" :options="ORDER_OPTIONS" />
       <UiEmptyState v-if="noResults" icon="search" title="Nothing found" :body="emptyBody" />

@@ -16,7 +16,7 @@
 
 use std::time::Duration;
 
-use domain::lookup::{CatalogLink, Lookup, LookupMode, lookup};
+use domain::lookup::{CatalogLink, Lookup, LookupMode, ManualQuery, lookup};
 use domain::search::{MatchRules, PeerAnswer, RankRules};
 use tracing::warn;
 
@@ -26,8 +26,7 @@ use crate::slskd::{SearchId, SearchProgress, SearchRequest, Slskd, SlskdError};
 
 /// The same settings a hunt's search uses, so a manual search feels like the rest of the app.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15);
-/// A retry gets a shorter window: it exists for a phrase the network blocked, and the user already waited a full
-/// search window for the first attempt.
+/// A retry gets a shorter window: the user already waited a full search window for the first attempt.
 const RETRY_TIMEOUT: Duration = Duration::from_secs(8);
 const RESPONSE_LIMIT: u32 = 250;
 const FILE_LIMIT: u32 = 10_000;
@@ -79,15 +78,23 @@ type PartialAnswers<'a> = &'a mut (dyn FnMut(&[PeerAnswer], LookupTally) + Send)
 
 /// The answers judged by the user's words, with the query actually sent kept for the page.
 fn judged(
-    words: &str,
+    query: &ManualQuery,
     mode: LookupMode,
     answers: &[PeerAnswer],
     rules: RankRules,
     catalog: Option<&CatalogLink>,
     sent: &str,
 ) -> Lookup {
-    let mut found = lookup(words, mode, answers, rules, MatchRules::default(), catalog);
+    let mut found = lookup(
+        &query.typed,
+        mode,
+        answers,
+        rules,
+        MatchRules::default(),
+        catalog,
+    );
     found.query = domain::lookup::lookup_query(sent).unwrap_or_default();
+    found.retried = sent != query.words;
     found
 }
 
@@ -107,17 +114,12 @@ impl App {
     pub async fn lookup(
         &self,
         slskd: &impl Slskd,
-        words: &str,
+        query: &ManualQuery,
         mode: LookupMode,
         catalog: Option<&CatalogLink>,
-        fallbacks: &[String],
     ) -> Result<Lookup, LookupError> {
-        let rules: RankRules = self.read(read_ranking).await?;
-        if !self.engine_state().is_ready() {
-            return Err(LookupError::Engine(self.engine_state().line().detail));
-        }
-        let (answers, sent) = self.ask_preferring(slskd, words, fallbacks, None).await?;
-        Ok(judged(words, mode, &answers, rules, catalog, &sent))
+        self.lookup_with(slskd, query, mode, catalog, |_, _| {})
+            .await
     }
 
     /// The same, reporting on every poll: the peer count always, and the judged answers when slskd exposes them
@@ -125,10 +127,9 @@ impl App {
     pub async fn lookup_with<F>(
         &self,
         slskd: &impl Slskd,
-        words: &str,
+        query: &ManualQuery,
         mode: LookupMode,
         catalog: Option<&CatalogLink>,
-        fallbacks: &[String],
         mut on_partial: F,
     ) -> Result<Lookup, LookupError>
     where
@@ -140,43 +141,32 @@ impl App {
         }
         let mut report = |answers: &[PeerAnswer], tally: LookupTally| {
             on_partial(
-                &lookup(words, mode, answers, rules, MatchRules::default(), catalog),
+                &judged(query, mode, answers, rules, catalog, &query.words),
                 tally,
             );
         };
-        let (answers, sent) = self
-            .ask_preferring(slskd, words, fallbacks, Some(&mut report))
+        let first = self
+            .ask(slskd, &query.words, IDLE_TIMEOUT, Some(&mut report))
             .await?;
-        Ok(judged(words, mode, &answers, rules, catalog, &sent))
-    }
-
-    /// One search, and each variant when the network ignored the first. Soulseek blocks some search phrases
-    /// outright: a famous artist's name answers nothing while the same words with the first letter wildcarded, or
-    /// with that word dropped, answer at once. The user's words still judge the folders; only the sent text changes.
-    async fn ask_preferring(
-        &self,
-        slskd: &impl Slskd,
-        words: &str,
-        fallbacks: &[String],
-        partial: Option<PartialAnswers<'_>>,
-    ) -> Result<(Vec<PeerAnswer>, String), LookupError> {
-        let mut answers = self.ask(slskd, words, IDLE_TIMEOUT, partial).await?;
-        if !answers.is_empty() {
-            return Ok((answers, words.to_owned()));
-        }
-        let mut sent = words.to_owned();
-        for fallback in fallbacks {
-            let query = fallback.trim();
-            if query.is_empty() || query == words.trim() {
-                continue;
-            }
-            sent = query.to_owned();
-            answers = self.ask(slskd, query, RETRY_TIMEOUT, None).await?;
-            if !answers.is_empty() {
+        let mut answered = !first.is_empty();
+        let mut found = judged(query, mode, &first, rules, catalog, &query.words);
+        // Answers nobody can use are no better than silence: the words were too narrow either way. The blocked-phrase
+        // variants are only for silence.
+        let broader = query.broader.iter().map(|words| (words, false));
+        let blocked = query.blocked.iter().map(|words| (words, true));
+        for (words, only_if_silent) in broader.chain(blocked) {
+            if !found.suggestions.is_empty() || (only_if_silent && answered) {
                 break;
             }
+            let answers = self.ask(slskd, words, RETRY_TIMEOUT, None).await?;
+            let next = judged(query, mode, &answers, rules, catalog, words);
+            // With nothing to offer, the page reports the first search that was answered at all.
+            if !next.suggestions.is_empty() || !answered {
+                found = next;
+            }
+            answered |= !answers.is_empty();
         }
-        Ok((answers, sent))
+        Ok(found)
     }
 
     /// One search, start to settled answers, then deleted whatever happened: slskd keeps every finished search until

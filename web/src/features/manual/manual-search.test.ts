@@ -42,6 +42,7 @@ const suggestion = (overrides: Partial<SuggestionDto> = {}): SuggestionDto => ({
   covered: null,
   coverage: [],
   renumbered: false,
+  standsAlone: false,
   tracks: [],
   ...overrides,
 });

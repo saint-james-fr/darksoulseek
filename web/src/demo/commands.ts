@@ -222,7 +222,7 @@ const lookup: NonNullable<Handlers["lookupSoulseek"]> = async ({
     });
   }
   await pause(300);
-  const answer = { query, hidden: 0, peers: 31, files: 188 };
+  const answer = { query, retried: false, hidden: 0, peers: 31, files: 188 };
   if (!release) {
     return { ...answer, searchId: 0, catalog: null, suggestions: [] };
   }
@@ -239,6 +239,7 @@ const lookup: NonNullable<Handlers["lookupSoulseek"]> = async ({
     coverage: discogsRelease === null ? [] : folder.covers,
     tracks: catalogOf(release).tracks.filter((_, index) => folder.covers[index]),
     renumbered: false,
+    standsAlone: false,
   }));
   const searchId = lookups.size + 1;
   lookups.set(searchId, { release, suggestions });

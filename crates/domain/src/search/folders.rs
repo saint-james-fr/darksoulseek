@@ -138,6 +138,31 @@ pub fn track_folders_of(answers: &[PeerAnswer]) -> Vec<Folder> {
         .collect()
 }
 
+/// The files of a folder that match by their own name, as a folder of just those. `None` when none does. This is how
+/// a record is found inside a compilation: the folder is named after the compilation, the file after the record.
+pub fn only_matching_files(
+    mut folder: Folder,
+    matches: impl Fn(&str, &str) -> bool,
+) -> Option<Folder> {
+    let directory = fold(&folder.directory);
+    folder.files.retain(|file| {
+        let name = fold(base_name(&file.file.path));
+        matches(&format!("{directory} {name}"), &name)
+    });
+    if folder.files.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = folder
+        .files
+        .iter()
+        .map(|file| base_name(&file.file.path))
+        .collect();
+    folder.file_names_text = fold(&names.join(" "));
+    folder.folder_text = format!("{directory} {}", folder.file_names_text);
+    folder.tier = dominant_tier(&folder.files);
+    Some(folder)
+}
+
 fn audio_files(answer: &PeerAnswer) -> impl Iterator<Item = FolderFile> + '_ {
     answer
         .files

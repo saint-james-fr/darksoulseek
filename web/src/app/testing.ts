@@ -334,6 +334,7 @@ export const mockApp = (handlers: Parameters<typeof mockCommands>[0] = {}) => {
     lookupSoulseek: () => ({
       searchId: 0,
       query: "",
+      retried: false,
       catalog: null,
       suggestions: [],
       hidden: 0,

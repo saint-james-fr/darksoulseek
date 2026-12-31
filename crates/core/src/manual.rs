@@ -200,6 +200,7 @@ impl App {
             .into_iter()
             .find(|suggestion| suggestion.rank == rank)
             .ok_or(ManualError::UnknownSuggestion)?;
+        let stands_alone = suggestion.stands_alone();
         let source = domain::Source {
             peer: suggestion.peer.clone(),
             directory: suggestion.directory.clone(),
@@ -215,7 +216,7 @@ impl App {
         // Linked to a Discogs release: the catalog names the tracks, and the picked folder is the answer to the
         // search for them. The release is created exactly as a collection pick would be, so the rest of the
         // pipeline — filing, tags, retries — is the same one.
-        let id = if let Some(link) = lookup.catalog {
+        let id = if let Some(link) = lookup.catalog.filter(|_| !stands_alone) {
             let release = link.release;
             let id = self.keep_fetched_release(release.clone()).await?;
             let picked = domain::PickedFolder {

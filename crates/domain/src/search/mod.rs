@@ -14,14 +14,14 @@ pub use check::{FileCheck, SourceCheck, SourceVerdict, check_file, check_source}
 pub use credited::is_credited_variant;
 pub use folders::{
     Folder, FolderFile, MP3_GOOD_KBPS, PeerAnswer, SharedFile, base_name, classify, directory_of,
-    extension_of, folders_of, track_folders_of,
+    extension_of, folders_of, only_matching_files, track_folders_of,
 };
 pub use matching::{
     CATALOG_BONUS, FULL_MATCH, FolderMatch, MatchMode, MatchRules, best_match, match_folder,
 };
 pub use query::{
-    Basis, artist_variants, release_queries, search_text, search_text_variants, split_artist_title,
-    title_variants, track_queries,
+    Basis, artist_variants, release_queries, search_text, search_text_variants, searchable,
+    split_artist_title, title_variants, track_queries,
 };
 pub use rank::{
     AssessedFile, RankRules, RankedSource, TierOrder, expected_file_count, is_contested,
