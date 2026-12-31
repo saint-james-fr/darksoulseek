@@ -88,6 +88,10 @@ impl Library {
             engine: Arc::new(()),
             connect: (),
             port: Arc::new(NoPort),
+            build: dss_api::Build {
+                version: "2.1.0".to_owned(),
+                channel: dss_api::update::UpdateChannel::ServerGhcr,
+            },
         };
         let album = world.library_root().join("Broadcast - Tender Buttons");
         let log = data.path().join("library-deletes.tsv");

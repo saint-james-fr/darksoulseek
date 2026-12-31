@@ -15,7 +15,7 @@ use crate::slskd::{
 pub trait Connect: Send + Sync + 'static {
     type Client: Slskd;
 
-    fn connect(&self, base: &Url, api_key: &SlskdApiKey) -> Result<Self::Client, SlskdError>;
+    fn connect(&self, base: &Url, api_key: &SlskdApiKey) -> Result<Arc<Self::Client>, SlskdError>;
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -24,8 +24,8 @@ pub struct HttpConnect;
 impl Connect for HttpConnect {
     type Client = HttpSlskd;
 
-    fn connect(&self, base: &Url, api_key: &SlskdApiKey) -> Result<HttpSlskd, SlskdError> {
-        HttpSlskd::new(base.clone(), api_key)
+    fn connect(&self, base: &Url, api_key: &SlskdApiKey) -> Result<Arc<HttpSlskd>, SlskdError> {
+        HttpSlskd::new(base.clone(), api_key).map(Arc::new)
     }
 }
 
@@ -43,8 +43,8 @@ impl<S> Default for EngineSlskd<S> {
 }
 
 impl<S: Slskd> EngineSlskd<S> {
-    pub(crate) fn set(&self, slskd: S) {
-        *self.current.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(slskd));
+    pub(crate) fn set(&self, slskd: Arc<S>) {
+        *self.current.write().unwrap_or_else(PoisonError::into_inner) = Some(slskd);
     }
 
     pub(crate) fn clear(&self) {

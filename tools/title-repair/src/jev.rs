@@ -24,13 +24,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use dss_core::clock::SystemClock;
 use dss_core::collection::{DiscogsToken, HttpDiscogs};
 use dss_core::library::read_audio;
-use dss_core::library::track_title::{fold_text, title_looks_like_a_filename};
+use dss_core::library::track_title::fold_text;
 use dss_core::store::open_read_only;
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::fetch;
+use super::names::title_looks_like_a_filename;
 use super::plan::{Plan, TrackLine};
 use super::say;
 

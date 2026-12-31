@@ -130,7 +130,7 @@ export const find = (id: number) => world.releases.find((release) => release.id 
 /* ---- What the state says ---- */
 
 /** The folders as the user's floor and format order rank them. */
-export const ranked = (release: DemoRelease): CandidateDto[] => {
+const ranked = (release: DemoRelease): CandidateDto[] => {
   const { qualityFloor, tierOrder } = world.settings.preferences;
   const place = (candidate: CandidateDto) => tierOrder.indexOf(candidate.tier);
   const covered = (candidate: CandidateDto) =>

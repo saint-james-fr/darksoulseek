@@ -1,17 +1,22 @@
-//! Version check against a published `dist-manifest.json` (Help → About). Pure parse + compare; shells fetch bytes.
+//! Version check against the published `dist-manifest.json` (Help → About).
 
+use std::collections::HashMap;
+use std::time::Duration;
+
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-/// Where the latest manifest lives. Shells fetch this; the UI never talks to GitHub.
-pub const MANIFEST_URL: &str =
+use crate::{Api, CommandError};
+
+/// Where the latest manifest lives. The app fetches this; the UI never talks to GitHub.
+const MANIFEST_URL: &str =
     "https://github.com/saint-james-fr/darksoulseek/releases/latest/download/dist-manifest.json";
 
 const COMPOSE_HINT: &str = "docker compose pull && docker compose up -d";
 
 /// Which artifact this process should offer. The shell picks it; the UI does not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateChannel {
     DesktopMacosAarch64,
     DesktopMacosX64,
@@ -21,6 +26,22 @@ pub enum UpdateChannel {
     DaemonMacosX64,
     DaemonWindowsX64,
     ServerGhcr,
+}
+
+impl UpdateChannel {
+    /// The channel's name in the manifest.
+    const fn key(self) -> &'static str {
+        match self {
+            Self::DesktopMacosAarch64 => "desktop-macos-aarch64",
+            Self::DesktopMacosX64 => "desktop-macos-x64",
+            Self::DesktopWindowsNsis => "desktop-windows-nsis",
+            Self::DaemonLinuxX64 => "daemon-linux-x64",
+            Self::DaemonMacosArm64 => "daemon-macos-arm64",
+            Self::DaemonMacosX64 => "daemon-macos-x64",
+            Self::DaemonWindowsX64 => "daemon-windows-x64",
+            Self::ServerGhcr => "server-ghcr",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
@@ -54,55 +75,73 @@ pub struct UpdateCheckDto {
 struct Manifest {
     version: String,
     notes_url: String,
-    channels: Channels,
+    channels: HashMap<String, Offer>,
 }
 
+/// What a channel offers: a file to download, or an image to pull.
 #[derive(Debug, Deserialize)]
-struct Channels {
-    #[serde(rename = "desktop-macos-aarch64")]
-    desktop_macos_aarch64: Option<Artifact>,
-    #[serde(rename = "desktop-macos-x64")]
-    desktop_macos_x64: Option<Artifact>,
-    #[serde(rename = "desktop-windows-nsis")]
-    desktop_windows_nsis: Option<Artifact>,
-    #[serde(rename = "daemon-linux-x64")]
-    daemon_linux_x64: Option<Artifact>,
-    #[serde(rename = "daemon-macos-arm64")]
-    daemon_macos_arm64: Option<Artifact>,
-    #[serde(rename = "daemon-macos-x64")]
-    daemon_macos_x64: Option<Artifact>,
-    #[serde(rename = "daemon-windows-x64")]
-    daemon_windows_x64: Option<Artifact>,
-    #[serde(rename = "server-ghcr")]
-    server_ghcr: Option<ImageChannel>,
+#[serde(untagged)]
+enum Offer {
+    File {
+        url: String,
+    },
+    Image {
+        image: String,
+    },
+    /// A later version may publish something this one does not know; the rest of the manifest still counts.
+    Other(IgnoredAny),
 }
 
-#[derive(Debug, Deserialize)]
-struct Artifact {
-    url: String,
+/// Soft check against the published manifest. Offline or a bad body → `unknown`, never an error.
+pub async fn check_for_update<D, S, C>(api: &Api<D, S, C>) -> Result<UpdateCheckDto, CommandError> {
+    Ok(check_at(MANIFEST_URL, &api.build.version, api.build.channel).await)
 }
 
-#[derive(Debug, Deserialize)]
-struct ImageChannel {
-    image: String,
+async fn check_at(url: &str, current: &str, channel: UpdateChannel) -> UpdateCheckDto {
+    match fetch_manifest(url).await {
+        Ok(body) => evaluate(current, channel, &body),
+        Err(detail) => unknown(current, detail),
+    }
+}
+
+fn unknown(current: &str, detail: String) -> UpdateCheckDto {
+    UpdateCheckDto {
+        status: UpdateStatusDto::Unknown,
+        current: current.to_owned(),
+        latest: None,
+        notes_url: None,
+        action: None,
+        detail: Some(detail),
+    }
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "update check is shell ops against GitHub Releases, not a domain adapter"
+)]
+async fn fetch_manifest(url: &str) -> Result<String, String> {
+    dss_core::crypto::install_crypto_provider();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("manifest HTTP {}", response.status()));
+    }
+    response.text().await.map_err(|error| error.to_string())
 }
 
 /// Compare the running version to a manifest body. No I/O.
-#[must_use]
-pub fn evaluate(current: &str, channel: UpdateChannel, body: &str) -> UpdateCheckDto {
+fn evaluate(current: &str, channel: UpdateChannel, body: &str) -> UpdateCheckDto {
     let current = current.trim().trim_start_matches('v');
     let parsed = match serde_json::from_str::<Manifest>(body) {
         Ok(manifest) => manifest,
-        Err(error) => {
-            return UpdateCheckDto {
-                status: UpdateStatusDto::Unknown,
-                current: current.to_owned(),
-                latest: None,
-                notes_url: None,
-                action: None,
-                detail: Some(format!("manifest: {error}")),
-            };
-        }
+        Err(error) => return unknown(current, format!("manifest: {error}")),
     };
 
     let latest = parsed.version.trim().trim_start_matches('v').to_owned();
@@ -152,49 +191,18 @@ pub fn evaluate(current: &str, channel: UpdateChannel, body: &str) -> UpdateChec
     }
 }
 
-fn channel_action(channel: UpdateChannel, channels: &Channels) -> Result<UpdateActionDto, String> {
-    match channel {
-        UpdateChannel::ServerGhcr => {
-            let image = channels
-                .server_ghcr
-                .as_ref()
-                .ok_or_else(|| "manifest missing channel server-ghcr".to_owned())?;
-            Ok(UpdateActionDto::ShowPull {
-                image: image.image.clone(),
-                compose_hint: COMPOSE_HINT.to_owned(),
-            })
-        }
-        UpdateChannel::DesktopMacosAarch64 => open_url(
-            channels.desktop_macos_aarch64.as_ref(),
-            "desktop-macos-aarch64",
-        ),
-        UpdateChannel::DesktopMacosX64 => {
-            open_url(channels.desktop_macos_x64.as_ref(), "desktop-macos-x64")
-        }
-        UpdateChannel::DesktopWindowsNsis => open_url(
-            channels.desktop_windows_nsis.as_ref(),
-            "desktop-windows-nsis",
-        ),
-        UpdateChannel::DaemonLinuxX64 => {
-            open_url(channels.daemon_linux_x64.as_ref(), "daemon-linux-x64")
-        }
-        UpdateChannel::DaemonMacosArm64 => {
-            open_url(channels.daemon_macos_arm64.as_ref(), "daemon-macos-arm64")
-        }
-        UpdateChannel::DaemonMacosX64 => {
-            open_url(channels.daemon_macos_x64.as_ref(), "daemon-macos-x64")
-        }
-        UpdateChannel::DaemonWindowsX64 => {
-            open_url(channels.daemon_windows_x64.as_ref(), "daemon-windows-x64")
-        }
+fn channel_action(
+    channel: UpdateChannel,
+    channels: &HashMap<String, Offer>,
+) -> Result<UpdateActionDto, String> {
+    match channels.get(channel.key()) {
+        Some(Offer::File { url }) => Ok(UpdateActionDto::OpenUrl { url: url.clone() }),
+        Some(Offer::Image { image }) => Ok(UpdateActionDto::ShowPull {
+            image: image.clone(),
+            compose_hint: COMPOSE_HINT.to_owned(),
+        }),
+        Some(Offer::Other(_)) | None => Err(format!("manifest missing channel {}", channel.key())),
     }
-}
-
-fn open_url(artifact: Option<&Artifact>, key: &str) -> Result<UpdateActionDto, String> {
-    let artifact = artifact.ok_or_else(|| format!("manifest missing channel {key}"))?;
-    Ok(UpdateActionDto::OpenUrl {
-        url: artifact.url.clone(),
-    })
 }
 
 fn cmp_semver(left: &str, right: &str) -> Option<std::cmp::Ordering> {
@@ -273,8 +281,25 @@ mod tests {
     }
 
     #[test]
+    fn a_channel_of_a_later_version_does_not_spoil_the_manifest() {
+        let manifest = FIXTURE.replace(r#""server-ghcr""#, r#""brew": ["later"], "server-ghcr""#);
+        let result = evaluate("2.1.0", UpdateChannel::ServerGhcr, &manifest);
+        assert_eq!(result.status, UpdateStatusDto::Available);
+    }
+
+    #[test]
     fn bad_json_is_unknown() {
         let result = evaluate("2.1.0", UpdateChannel::DesktopMacosAarch64, "{");
         assert_eq!(result.status, UpdateStatusDto::Unknown);
+    }
+
+    #[tokio::test]
+    async fn a_manifest_nobody_serves_is_unknown() {
+        // Port 1 on loopback: nothing listens there.
+        let url = "http://127.0.0.1:1/dist-manifest.json";
+        let result = check_at(url, "2.1.0", UpdateChannel::ServerGhcr).await;
+        assert_eq!(result.status, UpdateStatusDto::Unknown);
+        assert_eq!(result.current, "2.1.0");
+        assert!(result.detail.is_some());
     }
 }

@@ -1,10 +1,11 @@
 //! Needs you: what asks for a person, and nothing that the app is still handling (stories 11.1, 11.2, 12.2).
 
+use dss_core::App;
 use dss_core::release::NeedsYouEntry;
 use serde::Serialize;
 use specta::Type;
 
-use crate::{Api, CommandError};
+use crate::CommandError;
 
 /// One lane entry: the release, why it is here, and the track when the reason is about one.
 #[derive(Debug, Clone, Serialize, Type)]
@@ -78,8 +79,8 @@ const fn lane_name(lane: domain::Lane) -> &'static str {
 }
 
 /// Everything that asks for a person.
-pub async fn get_needs_you<D, S, C>(api: &Api<D, S, C>) -> Result<NeedsYouView, CommandError> {
-    let snapshot = api.app.needs_you().await?;
+pub async fn get_needs_you(app: &App) -> Result<NeedsYouView, CommandError> {
+    let snapshot = app.needs_you().await?;
     Ok(NeedsYouView {
         rows: snapshot.entries.iter().map(NeedsYouRow::of).collect(),
         badge: snapshot.badge,

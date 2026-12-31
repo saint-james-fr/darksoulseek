@@ -20,7 +20,7 @@ Inputs: **uncommitted** paths (`git diff HEAD` + untracked). On a PR, the whole 
 
 | Area | Steps |
 |------|--------|
-| Rust (any file under `crates/` or `src-tauri/`) | **rustfmt** and **`cargo check --all-targets`** on the workspace, **clippy/nextest** on the **touched crates**, **route parity** |
+| Rust (any file under `crates/` or `src-tauri/`) | **rustfmt** and **`cargo check --all-targets`** on the workspace, **clippy/nextest** on the **touched crates** |
 | Web under `web/` or `site/` | **`vue-tsc`** (types), **`yarn lint`** (ESLint `--max-warnings 0`, Stylelint on `src`, Prettier `--check`, Knip), **`vitest --changed`**, the site's rules |
 | IPC surface | If `api`, `src-tauri`, or `web/src/shared/ipc` changed too: **bindings fresh** |
 | `deploy/server/` | the update script against a stub `docker` |

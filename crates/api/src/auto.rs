@@ -9,7 +9,7 @@ use dss_core::settings::current_settings as read_settings;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{Api, CommandError};
+use crate::CommandError;
 
 /// Why automation is not starting anything, as the page names it.
 #[derive(Debug, Clone, Copy, Serialize, Type)]
@@ -80,14 +80,6 @@ pub struct AutoView {
     pub downloads: u32,
 }
 
-/// A pass the user asked for, and what it did.
-#[derive(Debug, Clone, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct AutoPassDto {
-    pub started: u32,
-    pub paused: Option<PausedDto>,
-}
-
 async fn view(app: &App) -> Result<AutoView, CommandError> {
     let settings = app.read(read_settings).await?;
     let schedule = app.read(dss_core::settings::stored_schedule).await?;
@@ -104,30 +96,16 @@ async fn view(app: &App) -> Result<AutoView, CommandError> {
 }
 
 /// The stages, the window, what blocks them, and what a pass would do.
-pub async fn get_auto<D, S, C>(api: &Api<D, S, C>) -> Result<AutoView, CommandError> {
-    view(&api.app).await
+pub async fn get_auto(app: &App) -> Result<AutoView, CommandError> {
+    view(app).await
 }
 
 /// Saves the automation window (S11). Applies at the next claim, without a restart.
-pub async fn save_schedule<D, S, C>(
-    api: &Api<D, S, C>,
-    schedule: ScheduleDto,
-) -> Result<AutoView, CommandError> {
-    api.app
-        .save_schedule(schedule.into_schedule()?)
+pub async fn save_schedule(app: &App, schedule: ScheduleDto) -> Result<AutoView, CommandError> {
+    app.save_schedule(schedule.into_schedule()?)
         .await
         .map_err(|error| CommandError::Internal {
             message: error.to_string(),
         })?;
-    view(&api.app).await
-}
-
-/// One pass now, as if the app's own loop had reached its turn.
-pub async fn run_auto_pass<D, S, C>(api: &Api<D, S, C>) -> Result<AutoPassDto, CommandError> {
-    let settings = api.app.read(read_settings).await?;
-    let pass = api.app.auto_pass(&LiveAuto::new(settings)).await?;
-    Ok(AutoPassDto {
-        started: pass.started,
-        paused: PausedDto::of(pass.paused),
-    })
+    view(app).await
 }

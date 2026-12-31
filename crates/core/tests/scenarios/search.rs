@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use domain::search::{SharedFile, TierOrder};
-use domain::{History, JobPayload, PeerName, QualityTier, ReleaseId, ReleaseStatus, Scope};
-use dss_core::release::{ListQuery, SearchActivity};
+use domain::{History, JobPayload, PeerName, QualityTier, ReleaseId, ReleaseStatus};
+use dss_core::release::SearchActivity;
 use dss_core::settings::Preferences;
 use dss_testkit::{FakePeer, World, release};
 
@@ -445,34 +445,18 @@ fn cancelling_a_queued_search() {
 }
 
 #[test]
-fn bulk_hunt_by_filter() {
+fn hunting_a_selection_goes_past_a_release_that_cannot_be_hunted() {
     let mut w = World::new();
-    let first = w.sync(&release(1, "Broadcast - Haha Sound", &["1"]));
-    let hunted = w.sync(&release(2, "Broadcast - Tender Buttons", &["1"]));
-    let wanted = w.sync(&release(3, "Stereolab - Emperor Tomato Ketchup", &["1"]).wanted());
-    w.user().hunt(hunted).unwrap();
-    w.engine_down();
+    let removed = ReleaseId(999);
+    let ticked = w.sync(&release(1, "Broadcast - Haha Sound", &["1"]));
+    let other = w.sync(&release(2, "Broadcast - Tender Buttons", &["1"]));
 
-    let started = w
-        .user()
-        .hunt_matching(ListQuery {
-            scope: Some(Scope::Collection),
-            ..ListQuery::default()
-        })
-        .unwrap();
+    let started = w.user().hunt_selected(&[removed, ticked]).unwrap();
 
-    assert_eq!(
-        started, 1,
-        "the other collection release was already hunted"
-    );
-    assert_eq!(
-        w.view(first).summary.rollup.status(),
-        ReleaseStatus::Hunting
-    );
-    assert_eq!(
-        w.view(wanted).summary.rollup.status(),
-        ReleaseStatus::NotHunted
-    );
+    assert_eq!(started, 1);
+    let status = |id| w.view(id).summary.rollup.status();
+    assert_eq!(status(ticked), ReleaseStatus::Hunting);
+    assert_eq!(status(other), ReleaseStatus::NotHunted, "it was not ticked");
 }
 
 #[test]

@@ -1,10 +1,11 @@
 //! The command surface without a transport: the functions the Tauri IPC and the daemon's HTTP routes both call. A
-//! wrapper and a route stay a few lines over the same function.
+//! wrapper and a route stay a few lines over the same function, so the two transports cannot drift.
 //!
-//! Every body is written against [`Api`] and returns the DTOs the webview receives, so the two transports cannot
-//! drift: a Tauri wrapper and an axum route are both a few lines over the same function.
+//! A command takes [`App`] when the store is all it needs, and [`Api`] when it reaches outside: Discogs, slskd, the
+//! inbound port or the data folder.
 
 pub mod auto;
+mod commands;
 pub mod diagnostics;
 pub mod engine;
 mod errors;
@@ -14,6 +15,7 @@ pub mod library_maintenance;
 pub mod maintenance;
 pub mod manual;
 pub mod needs_you;
+pub mod notice;
 pub mod palette;
 pub mod release;
 pub mod report;
@@ -32,6 +34,8 @@ use dss_runtime::Paths;
 use serde::Serialize;
 use specta::Type;
 
+use crate::update::UpdateChannel;
+
 /// What a command needs: the app, its paths, and the clients the shell built.
 #[derive(Debug, Clone)]
 pub struct Api<D, S, C> {
@@ -41,6 +45,14 @@ pub struct Api<D, S, C> {
     pub engine: Arc<S>,
     pub connect: C,
     pub port: Arc<dyn Ports>,
+    pub build: Build,
+}
+
+/// Which app this is: the version the Help page shows, and the download the update check offers.
+#[derive(Debug, Clone)]
+pub struct Build {
+    pub version: String,
+    pub channel: UpdateChannel,
 }
 
 impl<D, S, C> std::ops::Deref for Api<D, S, C> {
@@ -86,7 +98,7 @@ impl From<StoreError> for CommandError {
 }
 
 /// A release id as the wire carries it. Fails only past 2^32 releases, which is a store too large to be real.
-pub fn ipc_id(id: domain::ReleaseId) -> Result<u32, CommandError> {
+pub(crate) fn ipc_id(id: domain::ReleaseId) -> Result<u32, CommandError> {
     u32::try_from(id.0).map_err(|_| CommandError::Internal {
         message: format!("release id {} does not fit the IPC id type", id.0),
     })
