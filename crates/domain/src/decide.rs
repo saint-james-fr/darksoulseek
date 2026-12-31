@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use crate::acquire::{
     cancel_transfer, cancel_transfers, clear_stale_file, download_best, download_best_anyway,
     download_best_automatic, download_best_unverified, download_picks, download_tracks,
-    local_file_filed, track_filed, track_repathed, transfer_observed,
+    local_file_filed, stop_active, track_filed, track_repathed, transfer_observed,
 };
 use crate::decision::{Context, Decision, History, JobPayload, Rejected};
 use crate::hunting::{search_due, search_finished, search_jobs, search_track_now, stop_hunt};
@@ -450,23 +450,15 @@ fn set_track_wanted(
         next.hunt_paused_at = None;
     }
 
-    let mut jobs = Vec::new();
-    if !wanted {
-        let active: Vec<_> = release
-            .active_transfers_for(position)
-            .map(|transfer| transfer.id.clone())
-            .collect();
-        if !active.is_empty() {
-            jobs.push(JobPayload::CancelTransfers {
-                release: release.id,
-                transfers: active,
-            });
-        }
-    }
+    let cancel = if wanted {
+        None
+    } else {
+        stop_active(&mut next, |transfer| &transfer.track == position)
+    };
 
     Ok(Decision {
         release: next,
-        jobs,
+        jobs: cancel.into_iter().collect(),
         withdraw: Vec::new(),
         peer_signals: Vec::new(),
         history: vec![History::TrackWantedChanged {
@@ -702,23 +694,10 @@ fn skip_release(release: &Release, ctx: &Context) -> Decision {
         track.hunt = None;
         track.retry = None;
     }
-    let transfers: Vec<_> = release
-        .transfers
-        .iter()
-        .filter(|transfer| transfer.state.is_active())
-        .map(|transfer| transfer.id.clone())
-        .collect();
-    let jobs = if transfers.is_empty() {
-        Vec::new()
-    } else {
-        vec![JobPayload::CancelTransfers {
-            release: release.id,
-            transfers,
-        }]
-    };
+    let cancel = stop_active(&mut next, |_| true);
     Decision {
         release: next,
-        jobs,
+        jobs: cancel.into_iter().collect(),
         withdraw: search_jobs(release),
         peer_signals: Vec::new(),
         history: vec![History::Skipped],

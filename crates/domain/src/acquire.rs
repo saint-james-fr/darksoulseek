@@ -551,6 +551,15 @@ pub(crate) fn transfer_observed(
     if let TransferState::Failed(reason) = &state
         && reason.should_failover()
     {
+        if release.track(&position).is_none_or(|track| !track.wanted) {
+            // The user said no meanwhile: nobody else is asked, and the peer is not to blame.
+            next.transfers.remove(index);
+            history.push(History::TransferFailed { position, peer });
+            return Ok(Decision {
+                history,
+                ..Decision::unchanged(&next)
+            });
+        }
         if marks_source_rejected(*reason) {
             reject_peer(&mut next, &peer, ctx.now);
         }
@@ -673,6 +682,26 @@ pub(crate) fn transfer_observed(
         withdraw,
         peer_signals,
         history,
+    })
+}
+
+/// Takes the active transfers `which` picks off the release, and returns the job that stops them at slskd. The rows go
+/// in the same decision: one left behind would be reported lost and handed to the next peer.
+pub(crate) fn stop_active(
+    next: &mut Release,
+    which: impl Fn(&Transfer) -> bool,
+) -> Option<JobPayload> {
+    let mut stopped = Vec::new();
+    next.transfers.retain(|transfer| {
+        let stop = transfer.state.is_active() && which(transfer);
+        if stop {
+            stopped.push(transfer.id.clone());
+        }
+        !stop
+    });
+    (!stopped.is_empty()).then_some(JobPayload::CancelTransfers {
+        release: next.id,
+        transfers: stopped,
     })
 }
 
@@ -879,10 +908,9 @@ pub(crate) fn track_filed(
     else {
         return Err(Rejected::UnknownTransfer(transfer_id.clone()));
     };
-    let Some(track) = release.track(position) else {
-        return Err(Rejected::UnknownTrack(position.clone()));
-    };
-    if !track.wanted {
+    // Not refused for a track unticked since its download completed: the file is in the library already, and a refusal
+    // would leave it there without an owner.
+    if release.track(position).is_none() {
         return Err(Rejected::UnknownTrack(position.clone()));
     }
 

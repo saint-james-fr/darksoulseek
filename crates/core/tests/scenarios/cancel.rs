@@ -107,3 +107,41 @@ fn cancelling_with_nothing_running_is_refused() {
         "there is nothing to cancel on an untouched release"
     );
 }
+
+/// Skip and untick mean no: the next peer is not asked, and nothing lands in the library.
+#[test]
+fn a_download_the_user_no_longer_wants_does_not_move_to_the_next_peer() {
+    for skip in [true, false] {
+        let mut w = World::new();
+        for peer in ["alice", "bob"] {
+            w.slskd()
+                .add_peer(FakePeer::new(peer).sharing_album(TENDER_BUTTONS, &TRACKS, "flac"));
+        }
+        let id = w.sync(&tender_buttons());
+        w.user().hunt(id).unwrap();
+        w.run_until_idle();
+        w.slskd().set_deferred_transfers(true);
+        w.slskd().set_transfer_polls_to_complete(1000);
+        w.user().download_tracks(id, &["1"]).unwrap();
+        w.run_jobs_only();
+
+        if skip {
+            w.user().skip(id).unwrap();
+        } else {
+            w.user().untick(id, "1").unwrap();
+        }
+        w.slskd().set_deferred_transfers(false);
+        for _ in 0..4 {
+            w.run_jobs_only();
+            w.advance(std::time::Duration::from_secs(16));
+            w.tick_transfers();
+        }
+
+        let requests = w.slskd().requests();
+        let downloads = requests
+            .iter()
+            .filter(|request| request.starts_with("download "));
+        assert_eq!(downloads.count(), 1, "{requests:?}");
+        assert!(w.library_files().is_empty());
+    }
+}
