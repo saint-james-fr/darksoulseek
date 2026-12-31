@@ -5,9 +5,9 @@ use domain::{
     Context, Decision, Download, History, Input, JobPayload, ListedRelease, Rejected, Release,
     ReleaseId, Timestamp, TrackOutcome, Transfer, TransferId, TransferState, decide,
 };
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{Connection, TransactionBehavior};
 
-use super::store::{insert_empty_release, load_release, save_release};
+use super::store::{insert_empty_release, load_release, release_id_for_discogs, save_release};
 use crate::app::{Announcer, App};
 use crate::clock::Clock;
 use crate::jobs::queue::{origin_from_sql, origin_to_sql};
@@ -114,7 +114,7 @@ impl App {
         origin: Origin,
     ) -> Result<Committed, HandleError> {
         self.decide_and_write(origin, move |conn| {
-            let before = match release_for_discogs(conn, &listed)? {
+            let before = match release_id_for_discogs(conn, listed.discogs)? {
                 Some(id) => load_release(conn, id)?.ok_or(HandleError::UnknownRelease(id))?,
                 None => insert_empty_release(conn)?,
             };
@@ -265,7 +265,7 @@ fn write(
         };
         enqueued |= enqueue(conn, job, origin, now)?.is_some();
     }
-    apply_signals(conn, now, &decision.peer_signals)?;
+    apply_signals(conn, &decision.peer_signals)?;
     append_history(conn, release, now, &decision.history)?;
     Ok(Committed {
         release,
@@ -367,20 +367,6 @@ fn append_history(
         statement.execute((release.0, at.0, serde_json::to_string(entry)?))?;
     }
     Ok(())
-}
-
-fn release_for_discogs(
-    conn: &Connection,
-    listed: &ListedRelease,
-) -> Result<Option<ReleaseId>, StoreError> {
-    let id = conn
-        .query_row(
-            "SELECT id FROM releases WHERE discogs_id = ?1",
-            [listed.discogs.0],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(id.map(ReleaseId))
 }
 
 #[cfg(test)]
