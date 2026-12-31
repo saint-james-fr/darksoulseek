@@ -47,6 +47,10 @@ jobs:
       sha: ${{ steps.meta.outputs.sha }}
       publish: ${{ steps.meta.outputs.publish }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
+      # Set the repository variable to the label of a self-hosted Apple silicon runner to build natively. Read once,
+      # here: `release-mac-runner` deletes it after its job, and a matrix value that changes makes "re-run failed jobs"
+      # build the arm64 app again although it passed.
+      macos_arm64_runner: ${{ vars.MACOS_ARM64_RUNNER || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -154,8 +158,7 @@ jobs:
           # Cross-compiled: GitHub often has no arm64 Mac to give, and drops the job after 15 minutes. Intel Macs run
           # short too, so these two jobs also build the Mac daemons rather than ask for two more.
           - label: macOS arm64
-            # Set the repository variable to the label of a self-hosted Apple silicon runner to build natively.
-            os: ${{ vars.MACOS_ARM64_RUNNER || 'macos-15-intel' }}
+            os: ${{ needs.prepare.outputs.macos_arm64_runner }}
             target: aarch64-apple-darwin
             bundles: app dmg
             daemon: darksoulseekd-macos-arm64.tar.gz
@@ -175,6 +178,9 @@ jobs:
     env:
       # The sidecar target names are slskd's; stage-sidecar.sh maps the Rust triple.
       SIDECAR_TARGET: ${{ matrix.target }}
+      # No compiler cache from a self-hosted runner's ~/.cargo/config.toml: its sccache server outlives the job that
+      # started it, and one started inside a sandbox cannot write here (2.4.0 failed twice).
+      RUSTC_WRAPPER: ""
     steps:
       - uses: actions/checkout@v4
         with:
@@ -214,7 +220,7 @@ jobs:
       # The exact binary the app will run: version, thumbnail, remux and attached-cover embedding.
       # This is the check the old yupload bundling missed on Windows. An Intel Mac cannot run the arm64 one: see smoke-arm64.
       - name: verify bundled ffmpeg
-        if: matrix.target != 'aarch64-apple-darwin'
+        if: matrix.target != 'aarch64-apple-darwin' || runner.arch == 'ARM64'
         run: bash scripts/check-bundled-ffmpeg.sh
 
       # The one Windows-only code path that cannot be proved on macOS: the job-object sidecar.
@@ -242,7 +248,7 @@ jobs:
           exit 1
 
       - name: packaged boot smoke
-        if: matrix.target == 'x86_64-apple-darwin'
+        if: matrix.target == 'x86_64-apple-darwin' || runner.arch == 'ARM64'
         run: node scripts/verify-packaged-boot.ts "target/$SIDECAR_TARGET/release/bundle/macos/darksoulseek.app"
 
       - name: build the daemon
@@ -269,13 +275,15 @@ jobs:
           if-no-files-found: error
 
   # Runs what the Intel runner built on a real Apple silicon Mac. A failure stops the release; no Mac to run it on does not.
+  # An app built on Apple silicon was already started there, by the desktop job.
   smoke-arm64:
     name: smoke (macOS arm64)
     needs: [prepare, desktop]
+    if: needs.prepare.outputs.macos_arm64_runner == 'macos-15-intel'
     runs-on: macos-15
     permissions:
       contents: read
-    # Timeouts are per step: a job that times out ends as `cancelled`, which publish reads as "no runner".
+    # Timeouts are per step, so a hang ends as `failure`.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -393,17 +401,11 @@ jobs:
   # A rehearsal does everything here but the last step.
   publish:
     name: publish GitHub Release
-    needs: [prepare, verify, desktop, smoke-arm64, daemon, container]
-    # `cancelled` is what a job gets when GitHub finds no runner for it.
-    if: >-
-      !cancelled()
-      && needs.verify.result == 'success'
-      && needs.desktop.result == 'success'
-      && needs.daemon.result == 'success'
-      && needs.container.result == 'success'
-      && (needs.smoke-arm64.result == 'success' || needs.smoke-arm64.result == 'cancelled')
+    # smoke-arm64 is not in `needs`: without a machine for it this job would be skipped. The first step waits for it.
+    needs: [prepare, verify, desktop, daemon, container]
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
@@ -411,14 +413,15 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
 
+      - name: wait for the arm64 smoke
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/await-arm64-smoke.sh "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+
       - uses: actions/download-artifact@v4
         with:
           path: release
           merge-multiple: true
-
-      - name: report a skipped arm64 smoke
-        if: needs.smoke-arm64.result == 'cancelled'
-        run: echo "::warning::no Apple silicon runner was available, so the arm64 app was built but not started"
 
       - name: assemble release assets
         run: |
