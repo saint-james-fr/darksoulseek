@@ -357,7 +357,8 @@ impl App {
             self.queue_fetches(Fetches::Missing, Origin::Background)
                 .await?;
         }
-        // S6: old timelines shrink once per launch. It is idempotent and bounded, so a crash mid-pass costs nothing.
+        // S6: old timelines shrink once per launch. Each release is its own transaction, so a crash mid-pass costs
+        // nothing and the next launch goes on from there.
         self.compact_timelines().await?;
         Ok(())
     }
@@ -366,7 +367,7 @@ impl App {
     pub async fn compact_timelines(&self) -> Result<u32, SettingsError> {
         let now = self.clock().now();
         let ids = self
-            .read(move |conn| crate::release::releases_with_old_entries(conn, now, 200))
+            .read(move |conn| crate::release::compactable_releases(conn, now))
             .await?;
         let mut removed = 0_u32;
         for id in ids {

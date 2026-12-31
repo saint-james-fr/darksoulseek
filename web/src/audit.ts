@@ -351,11 +351,10 @@ const releaseView = (id: number): ReleaseView => {
     ],
     primary: { kind: "download", label: `Download ${String(picks.length)}` },
     timeline: [
-      { kind: "entry", at: 1_700_000_000_000, what: "hunt_started", line: "hunting" },
+      { kind: "entry", at: 1_700_000_000_000, line: "hunting" },
       {
         kind: "entry",
         at: 1_699_999_000_000,
-        what: "searched",
         line: 'searched "broadcast tender buttons", 12 found',
       },
       { kind: "compacted", at: 1_699_000_000_000, attempts: 4, line: "4 earlier searches" },

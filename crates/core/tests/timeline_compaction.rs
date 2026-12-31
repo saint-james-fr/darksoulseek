@@ -2,9 +2,14 @@
 //! changes nothing.
 #![cfg(test)]
 
+use std::sync::Arc;
+
 use domain::{History, ReleaseId, Timestamp};
-use dss_core::release::{Compacted, compact_release, releases_with_old_entries};
-use dss_core::store::open_in_memory;
+use dss_core::App;
+use dss_core::clock::ManualClock;
+use dss_core::release::{Compacted, compact_release, compactable_releases};
+use dss_core::store::{Writer, open_in_memory};
+use dss_testkit::MemorySecrets;
 use rusqlite::Connection;
 
 const DAY: i64 = 24 * 60 * 60 * 1_000;
@@ -38,6 +43,17 @@ fn searched(query: &str) -> History {
     }
 }
 
+fn queued(peer: &str) -> History {
+    History::DownloadQueued { peer: peer.into() }
+}
+
+fn summary(attempts: u32, line: &str) -> History {
+    History::Compacted {
+        attempts,
+        line: line.to_owned(),
+    }
+}
+
 fn entries(conn: &Connection) -> Vec<History> {
     let mut statement = conn
         .prepare("SELECT entry FROM release_history ORDER BY at, id")
@@ -53,7 +69,7 @@ fn entries(conn: &Connection) -> Vec<History> {
 fn timeline_compaction() {
     let now = Timestamp(200 * DAY);
     let old = now.0 - 150 * DAY;
-    let conn = store(&[
+    let mut conn = store(&[
         (old, searched("one")),
         (old + DAY, searched("two")),
         (old + 2 * DAY, searched("three")),
@@ -61,7 +77,7 @@ fn timeline_compaction() {
         (now.0 - DAY, searched("recent")),
     ]);
 
-    let done = compact_release(&conn, ReleaseId(1), now).unwrap();
+    let done = compact_release(&mut conn, ReleaseId(1), now).unwrap();
 
     assert_eq!(done.summaries, 1, "one run of old searches");
     assert_eq!(done.removed, 3);
@@ -85,11 +101,11 @@ fn timeline_compaction() {
 fn a_second_pass_changes_nothing() {
     let now = Timestamp(200 * DAY);
     let old = now.0 - 150 * DAY;
-    let conn = store(&[(old, searched("one")), (old + DAY, searched("two"))]);
+    let mut conn = store(&[(old, searched("one")), (old + DAY, searched("two"))]);
 
-    compact_release(&conn, ReleaseId(1), now).unwrap();
+    compact_release(&mut conn, ReleaseId(1), now).unwrap();
     let after_first = entries(&conn).len();
-    let again = compact_release(&conn, ReleaseId(1), now).unwrap();
+    let again = compact_release(&mut conn, ReleaseId(1), now).unwrap();
 
     assert_eq!(again.summaries, 0, "nothing left to compact");
     assert_eq!(again.removed, 0);
@@ -99,32 +115,171 @@ fn a_second_pass_changes_nothing() {
 #[test]
 fn recent_history_is_left_alone() {
     let now = Timestamp(200 * DAY);
-    let conn = store(&[
+    let mut conn = store(&[
         (now.0 - DAY, searched("one")),
         (now.0, History::HuntStarted),
     ]);
 
-    let done = compact_release(&conn, ReleaseId(1), now).unwrap();
+    let done = compact_release(&mut conn, ReleaseId(1), now).unwrap();
 
     assert_eq!(done, Compacted::default(), "nothing is old enough");
     assert_eq!(entries(&conn).len(), 2);
 }
 
 #[test]
-fn only_releases_with_old_rows_are_offered() {
+fn only_releases_with_a_run_left_to_compact_are_offered() {
     let now = Timestamp(200 * DAY);
-    let conn = store(&[
-        (now.0 - 150 * DAY, searched("old")),
-        (now.0, History::HuntStarted),
+    let old = now.0 - 150 * DAY;
+    let mut conn = store(&[(old, searched("one")), (old + DAY, searched("two"))]);
+    assert_eq!(compactable_releases(&conn, now).unwrap(), [ReleaseId(1)]);
+
+    compact_release(&mut conn, ReleaseId(1), now).unwrap();
+    assert_eq!(compactable_releases(&conn, now).unwrap(), []);
+
+    let settled = store(&[(old, History::HuntStarted), (old, searched("alone"))]);
+    assert_eq!(compactable_releases(&settled, now).unwrap(), []);
+}
+
+/// A library where hundreds of releases have old rows and nothing to compact, and one of them cannot be read.
+#[tokio::test]
+async fn every_release_gets_its_turn() {
+    let now = Timestamp(200 * DAY);
+    let old = now.0 - 150 * DAY;
+    let conn = store(&[(old, searched("one")), (old, History::HuntStarted)]);
+    let last = 300;
+    for id in 2..=last {
+        conn.execute(
+            "INSERT INTO releases (discogs_id, artist, title, genres, styles, scope, tracklist_fetched, hunt,
+                track_count, wanted_count, filed_count, wanted_missing_count, active_transfer_count, source_count,
+                status)
+             SELECT ?1, artist, title, genres, styles, scope, tracklist_fetched, hunt, track_count, wanted_count,
+                filed_count, wanted_missing_count, active_transfer_count, source_count, status
+             FROM releases WHERE id = 1",
+            [id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO release_history (release_id, at, entry)
+             SELECT ?1, at, CASE ?1 WHEN 2 THEN '{\"kind\":\"from_the_future\"}' ELSE entry END
+             FROM release_history WHERE release_id = 1",
+            [id],
+        )
+        .unwrap();
+    }
+    conn.execute(
+        "UPDATE release_history SET entry = ?2 WHERE release_id = ?1",
+        (last, serde_json::to_string(&searched("last")).unwrap()),
+    )
+    .unwrap();
+    let (writer, _thread) = Writer::spawn(conn).unwrap();
+    let app = App::new(
+        writer,
+        Arc::new(ManualClock::new(now)),
+        Arc::new(MemorySecrets::default()),
+    );
+
+    assert_eq!(app.compact_timelines().await.unwrap(), 2);
+}
+
+/// A search, a hunt change, another search: the usual order of a release's life.
+#[test]
+fn a_lone_old_attempt_between_state_changes_is_kept() {
+    let now = Timestamp(200 * DAY);
+    let old = now.0 - 150 * DAY;
+    let rows = [
+        (old, searched("one")),
+        (old + DAY, History::HuntStarted),
+        (old + 2 * DAY, searched("two")),
+    ];
+    let mut conn = store(&rows);
+
+    let done = compact_release(&mut conn, ReleaseId(1), now).unwrap();
+
+    assert_eq!(
+        done,
+        Compacted::default(),
+        "one row for one row saves nothing"
+    );
+    assert_eq!(entries(&conn), rows.map(|(_, entry)| entry));
+}
+
+#[test]
+fn each_run_is_replaced_by_its_own_summary_in_its_own_place() {
+    let now = Timestamp(200 * DAY);
+    let old = now.0 - 150 * DAY;
+    let mut conn = store(&[
+        (old, searched("one")),
+        (old + DAY, searched("two")),
+        // The same decision wrote both rows, so they share their instant.
+        (old + DAY, queued("alice")),
+        (old + 2 * DAY, queued("bob")),
+        (old + 3 * DAY, searched("three")),
+        (old + 4 * DAY, searched("four")),
+        (old + 5 * DAY, searched("five")),
+        (now.0 - DAY, searched("recent")),
     ]);
 
-    let ids = releases_with_old_entries(&conn, now, 10).unwrap();
-    assert_eq!(ids, [ReleaseId(1)]);
+    let done = compact_release(&mut conn, ReleaseId(1), now).unwrap();
 
-    // Once compacted the summary is at the old instant, so the release is still offered; the pass is idempotent.
-    compact_release(&conn, ReleaseId(1), now).unwrap();
     assert_eq!(
-        releases_with_old_entries(&conn, now, 10).unwrap(),
-        [ReleaseId(1)]
+        done,
+        Compacted {
+            removed: 7,
+            summaries: 3
+        }
     );
+    assert_eq!(
+        entries(&conn),
+        [
+            summary(2, "searched \"two\", 1 found"),
+            summary(2, "queued from bob"),
+            summary(3, "searched \"five\", 1 found"),
+            searched("recent"),
+        ]
+    );
+}
+
+/// A summary an earlier pass (or version) wrote stands for rows that are gone: it is kept as it is, and the attempts
+/// after it get a summary of their own.
+#[test]
+fn a_stored_summary_is_kept_and_never_counted_again() {
+    let now = Timestamp(200 * DAY);
+    let old = now.0 - 150 * DAY;
+    let earlier = summary(3, "searched \"zero\", 1 found");
+    let mut conn = store(&[
+        (old, earlier.clone()),
+        (old + DAY, searched("one")),
+        (old + 2 * DAY, searched("two")),
+    ]);
+
+    let done = compact_release(&mut conn, ReleaseId(1), now).unwrap();
+
+    assert_eq!(done.removed, 2, "the summary is not one of the attempts");
+    assert_eq!(
+        entries(&conn),
+        [earlier, summary(2, "searched \"two\", 1 found")]
+    );
+}
+
+#[test]
+fn a_pass_that_fails_halfway_leaves_the_timeline_as_it_was() {
+    let now = Timestamp(200 * DAY);
+    let old = now.0 - 150 * DAY;
+    let rows = [
+        (old, searched("one")),
+        (old + DAY, searched("two")),
+        (old + 2 * DAY, queued("alice")),
+        (old + 3 * DAY, queued("bob")),
+    ];
+    let mut conn = store(&rows);
+    // The newest run goes first, so the pass has already rewritten the downloads when it meets this one.
+    conn.execute_batch(
+        "CREATE TEMP TRIGGER refuse BEFORE DELETE ON release_history WHEN OLD.entry LIKE '%\"one\"%'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    )
+    .unwrap();
+
+    assert!(compact_release(&mut conn, ReleaseId(1), now).is_err());
+
+    assert_eq!(entries(&conn), rows.map(|(_, entry)| entry));
 }
