@@ -89,6 +89,7 @@ async fn run_cover_pass(
         };
         return apply_image_bytes(app, release, image).await;
     }
+    let _files = app.file_locks().hold(release).await;
     let outcome = tokio::task::spawn_blocking(move || {
         ensure_in_folder(Path::new(&folder), image.as_deref(), false)
     })
@@ -117,6 +118,7 @@ async fn apply_image_bytes(
             ..CoverOutcome::default()
         });
     };
+    let _files = app.file_locks().hold(release).await;
     let outcome = tokio::task::spawn_blocking(move || {
         ensure_in_folder(Path::new(&folder), Some(&image), true)
     })

@@ -13,6 +13,7 @@ pub mod health_scan;
 pub mod identity;
 mod intact;
 mod local_file;
+mod locks;
 mod orphan_adopt;
 mod path;
 mod probe;
@@ -26,6 +27,7 @@ mod target;
 pub mod tools;
 pub mod track_title;
 pub mod tracklist_check;
+mod unlink;
 
 pub use disk_guard::{
     DiskSpaceReport, DiskSpaceShort, format_gb, read_disk_space, require_free_space,
@@ -38,6 +40,7 @@ pub use fs::{
 };
 pub use intact::is_damaged;
 pub use local_file::LocalFileError;
+pub use locks::FileLocks;
 pub use orphan_adopt::{OrphanAdoptError, OrphanAdoptOutcome};
 pub use path::{
     clean_file_name, library_track_file_name, pick_album_folder, safe_path_segment,

@@ -539,6 +539,7 @@ fn local_error(error: &LocalFileError) -> CommandError {
         LocalFileError::UnknownRelease(_)
         | LocalFileError::UnknownTrack(_)
         | LocalFileError::AlreadyFiled(_)
+        | LocalFileError::FileInUse(_)
         | LocalFileError::NotFiled(_)
         | LocalFileError::Referenced
         | LocalFileError::OutsideLibrary

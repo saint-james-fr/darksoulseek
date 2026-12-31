@@ -16,6 +16,7 @@ specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 tokio = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
+dss-testkit.workspace = true
 tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt"] }
 

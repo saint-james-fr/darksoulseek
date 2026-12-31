@@ -1023,6 +1023,7 @@ dependencies = [
  "domain",
  "dss-core",
  "dss-runtime",
+ "dss-testkit",
  "serde",
  "serde_json",
  "specta",

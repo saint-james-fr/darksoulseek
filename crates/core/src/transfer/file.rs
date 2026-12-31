@@ -47,6 +47,8 @@ pub async fn run_file_track(
     let remote_path = remote_path.clone();
     let position = position.clone();
 
+    // The user's own actions on this release's files wait their turn, and so does this one.
+    let _files = app.file_locks().hold(release_id).await;
     let (release_row, folders, disk_space, claimed) = app
         .read(move |conn| {
             let release_row = load_release(conn, release_id)?;

@@ -1,0 +1,232 @@
+//! The maintenance hub's bulk commands over real files: a saved report is a request, and the library may have changed
+//! since it was written.
+#![cfg(test)]
+#![expect(
+    clippy::disallowed_methods,
+    reason = "the library files are real: what happens to them is the behavior under test"
+)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::process::Command;
+use std::sync::Arc;
+
+use domain::{FileId, Input, Position, ReleaseId, TrackOutcome};
+use dss_api::library_maintenance::{
+    MaintenanceApplyOptions, apply_library_maintenance, library_maintenance,
+    load_library_maintenance,
+};
+use dss_api::tools::EnrichReportDto;
+use dss_api::{Api, Ports};
+use dss_core::engine::PortCheck;
+use dss_core::jobs::Origin;
+use dss_testkit::{World, release_tracks};
+
+#[derive(Debug)]
+struct NoPort;
+
+impl Ports for NoPort {
+    fn check<'a>(&'a self, _port: u16) -> Pin<Box<dyn Future<Output = PortCheck> + Send + 'a>> {
+        unreachable!("maintenance never checks a port")
+    }
+}
+
+struct Library {
+    world: World,
+    api: Api<(), (), ()>,
+    release: ReleaseId,
+    album: PathBuf,
+    log: PathBuf,
+    _data: tempfile::TempDir,
+}
+
+fn song(path: &Path) {
+    fs::create_dir_all(path.parent().expect("a folder")).expect("the folder");
+    let status = Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("sine=frequency=440:duration=5")
+        .arg(path)
+        .status()
+        .expect("ffmpeg runs");
+    assert!(status.success(), "generated {}", path.display());
+}
+
+impl Library {
+    fn new(tracks: &[(&str, &str)]) -> Self {
+        let mut world = World::new();
+        let release = world.sync(&release_tracks(2001, "Broadcast - Tender Buttons", tracks));
+        let data = tempfile::tempdir().expect("a data folder");
+        let api = Api {
+            app: world.app().clone(),
+            paths: dss_runtime::Paths::daemon(data.path()),
+            discogs: Arc::new(()),
+            engine: Arc::new(()),
+            connect: (),
+            port: Arc::new(NoPort),
+        };
+        let album = world.library_root().join("Broadcast - Tender Buttons");
+        let log = data.path().join("library-deletes.tsv");
+        Self {
+            world,
+            api,
+            release,
+            album,
+            log,
+            _data: data,
+        }
+    }
+
+    fn filed(&mut self, position: &str, name: &str) -> PathBuf {
+        let path = self.album.join(name);
+        song(&path);
+        self.world
+            .handle(
+                self.release,
+                Input::LocalFileFiled {
+                    position: Position(position.to_owned()),
+                    file: FileId(i64::try_from(name.len()).expect("short")),
+                    album_folder: self.album.to_string_lossy().into_owned(),
+                    path: path.to_string_lossy().into_owned(),
+                },
+                Origin::User,
+            )
+            .expect("filed");
+        path
+    }
+
+    fn filed_at(&self, position: &str) -> Option<PathBuf> {
+        let view = self.world.view(self.release);
+        let track = view
+            .tracks
+            .iter()
+            .find(|track| track.position.0 == position)
+            .expect("the track");
+        match &track.outcome {
+            TrackOutcome::Filed { path, .. } => Some(PathBuf::from(path)),
+            TrackOutcome::Missing => None,
+        }
+    }
+
+    /// Scans, and returns the saved report and how many deletions it proposes.
+    fn scan(&self) -> (String, u32) {
+        let scan = self
+            .world
+            .block_on(library_maintenance(&self.api, None, |_| {}))
+            .expect("the scan runs");
+        (scan.json_path, scan.deletions)
+    }
+
+    fn apply(&self, report: String) -> EnrichReportDto {
+        self.world
+            .block_on(apply_library_maintenance(
+                &self.api,
+                report,
+                MaintenanceApplyOptions {
+                    retag: true,
+                    delete_copies: true,
+                    clear_stale_refs: true,
+                },
+                |_| {},
+            ))
+            .expect("the pass runs")
+    }
+
+    fn delete_track(&self, position: &str) {
+        self.world
+            .block_on(self.world.app().delete_filed_track(
+                self.release,
+                Position(position.to_owned()),
+                &self.log,
+            ))
+            .expect("deleted");
+    }
+}
+
+#[test]
+fn a_pass_tags_the_files_and_deletes_the_worse_copy() {
+    let mut library = Library::new(&[("A1", "Paper Girl")]);
+    let kept = library.filed("A1", "Paper Girl.flac");
+    let copy = library.album.join("01 Paper Girl.mp3");
+    song(&copy);
+    let (report, deletions) = library.scan();
+    assert_eq!(deletions, 1);
+
+    let applied = library.apply(report);
+
+    assert_eq!(
+        (applied.tagged, applied.deleted, applied.cleared),
+        (1, 1, 0)
+    );
+    assert_eq!(applied.failed, Vec::<String>::new());
+    assert!(kept.exists() && !copy.exists());
+    assert_eq!(library.filed_at("A1"), Some(kept));
+    // The files the pass wrote are not read again by the next scan.
+    let (report, deletions) = library.scan();
+    assert_eq!(deletions, 0);
+    assert_eq!(library.apply(report).tagged, 0);
+}
+
+#[test]
+fn an_old_report_never_deletes_the_last_copy() {
+    let mut library = Library::new(&[("A1", "Paper Girl")]);
+    let kept = library.filed("A1", "Paper Girl.flac");
+    let copy = library.album.join("01 Paper Girl.mp3");
+    song(&copy);
+    library.scan();
+    library.delete_track("A1");
+    // The page opened again shows the report from before.
+    let again = library
+        .world
+        .block_on(load_library_maintenance(&library.api, None))
+        .expect("the saved report");
+    assert_eq!(again.deletions, 1);
+
+    let applied = library.apply(again.json_path);
+
+    assert_eq!(applied.deleted, 0);
+    assert_eq!(applied.failed.len(), 1, "{:?}", applied.failed);
+    assert!(!kept.exists() && copy.exists());
+}
+
+#[test]
+fn an_old_report_never_deletes_a_file_filed_since() {
+    let mut library = Library::new(&[("A1", "Paper Girl")]);
+    library.filed("A1", "Paper Girl.flac");
+    let copy = library.album.join("01 Paper Girl.mp3");
+    song(&copy);
+    let (report, _) = library.scan();
+    library.delete_track("A1");
+    library
+        .world
+        .block_on(library.world.app().file_local_file(
+            library.release,
+            Position("A1".into()),
+            copy.clone(),
+        ))
+        .expect("the copy is the track now");
+
+    let applied = library.apply(report);
+
+    assert_eq!(applied.deleted, 0);
+    assert!(copy.exists());
+    assert_eq!(library.filed_at("A1"), Some(copy));
+}
+
+#[test]
+fn a_scan_made_while_the_drive_was_away_clears_nothing_once_it_is_back() {
+    let mut library = Library::new(&[("A1", "Paper Girl"), ("A2", "Microscopic Blue")]);
+    let first = library.filed("A1", "Paper Girl.flac");
+    let second = library.filed("A2", "Microscopic Blue.flac");
+    let root = library.world.library_root();
+    let away = root.with_file_name("away");
+    fs::rename(&root, &away).expect("unmounted");
+    let (report, _) = library.scan();
+    fs::rename(&away, &root).expect("mounted again");
+
+    let applied = library.apply(report);
+
+    assert_eq!(applied.cleared, 0);
+    assert_eq!(library.filed_at("A1"), Some(first));
+    assert_eq!(library.filed_at("A2"), Some(second));
+}

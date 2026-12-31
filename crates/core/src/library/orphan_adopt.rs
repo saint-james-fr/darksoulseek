@@ -129,7 +129,7 @@ impl App {
             }
             match self.file_local_file(release_id, position, path).await {
                 Ok(()) => filed += 1,
-                Err(LocalFileError::AlreadyFiled(_)) => skipped += 1,
+                Err(LocalFileError::AlreadyFiled(_) | LocalFileError::FileInUse(_)) => skipped += 1,
                 Err(error) => return Err(error.into()),
             }
         }

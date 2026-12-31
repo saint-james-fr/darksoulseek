@@ -2,7 +2,7 @@
 //!
 //! Used by maintenance scan; DTO mapping stays in `dss-api`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 
@@ -10,12 +10,11 @@ use domain::ReleaseId;
 
 use super::audit::AuditReport;
 use super::audit::audit_from_disk;
-use super::fs::StdLibraryFs;
 use super::report::MissingButPresent;
 use super::report::missing_but_present;
 use super::tools::{
-    Duplicates, ExtraCopyFolder, FiledTrack, OrphanFolder, album_folder, duplicates,
-    orphan_folders, scan_folder,
+    Duplicates, ExtraCopyFolder, FiledTrack, OrphanFolder, by_folder, duplicates, orphan_folders,
+    scan_folder,
 };
 
 pub type HealthScanParts = (
@@ -35,22 +34,14 @@ pub fn health_scan_parts<S: BuildHasher>(
 ) -> HealthScanParts {
     let report = audit_from_disk(tracks);
     let duplicate_groups = duplicates(tracks);
-    let mut by_folder: BTreeMap<PathBuf, Vec<&FiledTrack>> = BTreeMap::new();
-    for track in tracks {
-        by_folder
-            .entry(album_folder(track))
-            .or_default()
-            .push(track);
-    }
-    let known_folders: HashSet<PathBuf> = by_folder.keys().cloned().collect();
     let mut missing_on_disk = Vec::new();
     let mut untracked = Vec::new();
     let mut extra_copies = Vec::new();
-    for (folder, known) in by_folder {
+    for (folder, known) in by_folder(tracks) {
         let Some(release) = known.first().map(|track| track.release) else {
             continue;
         };
-        let scan = scan_folder(&StdLibraryFs, &folder, &known);
+        let scan = scan_folder(&folder, &known);
         let declared = missing.get(&release).cloned().unwrap_or_default();
         let names: Vec<String> = scan
             .untracked
@@ -72,7 +63,7 @@ pub fn health_scan_parts<S: BuildHasher>(
         }
     }
     let orphans = library_root
-        .map(|root| orphan_folders(&StdLibraryFs, root, &known_folders))
+        .map(|root| orphan_folders(root, tracks))
         .unwrap_or_default();
     (
         report,

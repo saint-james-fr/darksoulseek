@@ -4,7 +4,7 @@
 //! share it, so the file lists every deletion candidate with the reason and the track it would keep. Nothing here
 //! decides; it records what the pass would do so a wrong call is caught by reading rather than by losing a file.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -13,9 +13,7 @@ use serde::{Serialize, Serializer};
 use domain::ReleaseId;
 
 use super::tags::{TagPatch, patch_for_track};
-use super::tools::{
-    CopyCandidate, ExtraCopyFolder, FiledTrack, FolderScan, album_folder, catalog_of,
-};
+use super::tools::{CopyCandidate, ExtraCopyFolder, FiledTrack, FolderScan, by_folder, catalog_of};
 
 /// One file's tag change, as the report shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -351,7 +349,6 @@ pub const READ_CONCURRENCY: usize = FILE_CONCURRENCY;
 /// `canceled` is checked between file reads and between folders, so a Stop lands within one file; a pass that was
 /// stopped returns `None` rather than a half-read report nobody should act on.
 pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
-    fs: &dyn super::LibraryFs,
     tracks: &[FiledTrack],
     missing_by_release: &HashMap<ReleaseId, Vec<(String, String)>, S>,
     canceled: impl Fn() -> bool + Sync + Send,
@@ -426,14 +423,14 @@ pub fn build_report_from_disk<S: std::hash::BuildHasher + Sync>(
             if canceled() {
                 FolderScan::default()
             } else {
-                super::tools::scan_folder(fs, folder, known)
+                super::tools::scan_folder(folder, known)
             }
         },
         |folder| {
             if canceled() {
                 Vec::new()
             } else {
-                fs.file_names_in(folder).unwrap_or_default()
+                super::LibraryFs::file_names_in(&super::StdLibraryFs, folder).unwrap_or_default()
             }
         },
         missing_by_release,
@@ -453,21 +450,14 @@ pub fn build_run_report<S: std::hash::BuildHasher>(
     list_folder: impl Fn(&Path) -> Vec<String>,
     missing_by_release: &HashMap<ReleaseId, Vec<(String, String)>, S>,
 ) -> RunReport {
-    let mut by_folder: BTreeMap<PathBuf, Vec<&FiledTrack>> = BTreeMap::new();
-    for track in tracks {
-        by_folder
-            .entry(album_folder(track))
-            .or_default()
-            .push(track);
-    }
-
+    let folders = by_folder(tracks);
     let mut report = RunReport {
-        folders_scanned: by_folder.len(),
+        folders_scanned: folders.len(),
         files_scanned: tracks.len(),
         ..RunReport::default()
     };
 
-    for (folder, known) in by_folder {
+    for (folder, known) in folders {
         let scan = scan(&folder, &known);
         let mut changes = Vec::new();
         for track in &known {
@@ -559,8 +549,7 @@ mod tests {
     #[test]
     fn a_canceled_pass_returns_no_report() {
         let missing = HashMap::new();
-        let report =
-            build_report_from_disk(&crate::library::StdLibraryFs, &[], &missing, || true, None);
+        let report = build_report_from_disk(&[], &missing, || true, None);
         assert!(
             report.is_none(),
             "a canceled pass must not hand back a report"
