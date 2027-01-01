@@ -271,3 +271,16 @@ fn a_file_that_is_only_being_copied_is_not_shown_as_waiting() {
     assert_eq!(w.job_count("queued"), 1, "arranged");
     assert_eq!(waiting(&w, id), []);
 }
+
+/// On a busy disk, filing on the async threads stopped the whole daemon for seconds, health check included.
+#[test]
+fn a_file_is_not_put_in_the_library_by_the_thread_that_runs_the_app() {
+    let (mut w, id) = hunted();
+
+    w.user().download_best(id).unwrap();
+    w.run_until_idle();
+
+    let threads = w.tagger().threads();
+    assert_eq!(threads.len(), TRACKS.len(), "arranged: both tracks filed");
+    assert!(!threads.contains(&std::thread::current().id()));
+}
