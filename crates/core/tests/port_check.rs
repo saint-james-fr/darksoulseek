@@ -41,12 +41,12 @@ async fn port_check_reports_reachability() {
 #[tokio::test]
 async fn a_closed_port_names_the_public_address_it_tried() {
     let (_server, probe) = probe_answering(body(
-        r#"{"ip":"82.67.221.252","port":50300,"reachable":false}"#,
+        r#"{"ip":"198.51.100.7","port":50300,"reachable":false}"#,
     ))
     .await;
     let check = probe.check(50300).await;
     assert!(!check.reachable);
-    assert!(check.detail.contains("82.67.221.252"), "{}", check.detail);
+    assert!(check.detail.contains("198.51.100.7"), "{}", check.detail);
     assert!(check.detail.contains("TCP 50300"), "{}", check.detail);
 }
 
