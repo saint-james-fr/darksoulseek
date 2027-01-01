@@ -22,6 +22,7 @@ use super::fs::{LibraryFs, StdLibraryFs};
 use super::identity::{holds, path_key, same_file, strip_root};
 use super::intact::is_damaged;
 use super::local_file::{LocalFileError, blocked_by_transfer, handle_refusal, path_inside_library};
+use super::marker::{LIBRARY_MARKER, mark_library, marker_path};
 use super::path_log;
 use super::tools::{CopyCandidate, FiledTrack, duplicates, still_a_copy};
 
@@ -161,17 +162,38 @@ impl App {
         library: &dyn LibraryFs,
         root: &Path,
     ) -> Result<bool, StoreError> {
-        if library_is_there(root) {
+        if library_is_there(root) || library.exists(&marker_path(root)) {
             return Ok(false);
         }
-        let mut filed = self
-            .read(filed_rows)
-            .await?
+        let mut filed = self.filed_under(root).await?.into_iter().peekable();
+        Ok(filed.peek().is_some() && !filed.any(|path| library.exists(&path)))
+    }
+
+    /// Marks a library that was filled before the marker existed. A filed file in it proves that its drive is there.
+    pub(crate) async fn mark_known_library(
+        &self,
+        library: &dyn LibraryFs,
+        root: &Path,
+    ) -> Result<(), StoreError> {
+        if !library.exists(&marker_path(root))
+            && self
+                .filed_under(root)
+                .await?
+                .iter()
+                .any(|path| library.exists(path))
+        {
+            mark_library(library, root);
+        }
+        Ok(())
+    }
+
+    async fn filed_under(&self, root: &Path) -> Result<Vec<PathBuf>, StoreError> {
+        let rows = self.read(filed_rows).await?;
+        Ok(rows
             .into_iter()
             .map(|(_, _, path)| path)
             .filter(|path| strip_root(path, root).is_some())
-            .peekable();
-        Ok(filed.peek().is_some() && !filed.any(|path| library.exists(&path)))
+            .collect())
     }
 
     async fn release_row(&self, release: ReleaseId) -> Result<Release, LocalFileError> {
@@ -513,11 +535,12 @@ pub(super) fn used_by_another(
 }
 
 /// Whether the library folder is really there. The folder a drive is mounted on stays when the drive goes, empty, and
-/// then every filed file looks deleted.
+/// then every filed file looks deleted. A folder the user emptied still has the marker.
 pub(super) fn library_is_there(root: &Path) -> bool {
     std::fs::read_dir(root).is_ok_and(|entries| {
         entries
             .flatten()
-            .any(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+            .map(|entry| entry.file_name())
+            .any(|name| name == LIBRARY_MARKER || !name.to_string_lossy().starts_with('.'))
     })
 }

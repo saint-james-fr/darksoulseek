@@ -238,3 +238,10 @@ _Avoid_: Grade without definition, star rating.
 ---
 
 **How to extend this file:** add a term when grill-with-docs or a brainstorm locks vocabulary; one definition, optional `_Avoid_`. Skip Rust types, IPC names, and route strings unless the user-facing label differs (example: **Health findings** vs **Maintenance**).
+**Library marker**:
+The hidden file `.darksoulseek-library` at the root of the Library. While it is there, an empty Library was emptied on purpose; without it, an empty Library counts as an unplugged drive.
+_Avoid_: Lock file (it locks nothing).
+
+**Handoff**:
+The setting "Another app manages my albums". A filed track whose file left the Library stays a **filed track**: it is not hunted again and is not a broken file.
+_Avoid_: Export, sync (darksoulseek moves nothing and does not talk to the other app).

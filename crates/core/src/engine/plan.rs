@@ -98,6 +98,7 @@ mod tests {
             engine: EngineMode::Bundled,
             onboarding_done: true,
             preferences: Preferences::default(),
+            library_handoff: false,
             auto_scope: None,
         }
     }

@@ -15,6 +15,7 @@ const DOWNLOADS: &str = "folders.downloads";
 const INCOMPLETE: &str = "folders.incomplete";
 const LIBRARY: &str = "folders.library";
 const SHARED: &str = "folders.shared";
+const LIBRARY_HANDOFF: &str = "library.handoff";
 const DISCOGS_USERNAME: &str = "discogs.username";
 pub(crate) const ONBOARDING_DONE: &str = "onboarding.done";
 const QUALITY_FLOOR: &str = "preferences.quality_floor";
@@ -149,6 +150,7 @@ pub(crate) fn read_settings(conn: &Connection) -> Result<Settings, StoreError> {
         .unwrap_or(50);
     Ok(Settings {
         folders,
+        library_handoff: flag(LIBRARY_HANDOFF)?,
         disk_space: DiskSpace {
             enabled: disk_guard_enabled,
             min_free_gb,
@@ -318,6 +320,10 @@ pub(super) fn engine_changes(mode: &EngineMode) -> Vec<Change> {
             (EXTERNAL_URL, Some(url.clone())),
         ],
     }
+}
+
+pub(super) fn library_handoff_change(on: bool) -> Change {
+    (LIBRARY_HANDOFF, Some(flag(on)))
 }
 
 pub(super) fn onboarding_done_change() -> Change {

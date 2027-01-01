@@ -11,8 +11,8 @@ use domain::search::TierOrder;
 use domain::{JobPayload, QualityTier, Schedule};
 
 use self::store::{
-    Change, FollowUp, discogs_change, folder_changes, onboarding_done_change, preference_changes,
-    schedule_change,
+    Change, FollowUp, discogs_change, folder_changes, library_handoff_change,
+    onboarding_done_change, preference_changes, schedule_change,
 };
 pub(crate) use self::store::{
     ONBOARDING_DONE, SOULSEEK_USERNAME, read_ranking, read_schedule, read_settings,
@@ -49,6 +49,8 @@ pub fn current_settings(conn: &rusqlite::Connection) -> Result<Settings, StoreEr
 use crate::app::App;
 use crate::collection::{Discogs, DiscogsError, DiscogsToken, Fetches};
 use crate::jobs::Origin;
+use crate::library::LibraryFs;
+use crate::library::marker::mark_library;
 use crate::secrets::{SecretError, SecretKey};
 use crate::slskd::SlskdError;
 use crate::store::StoreError;
@@ -72,6 +74,8 @@ impl Default for DiskSpace {
 pub struct Settings {
     /// Saved together, so either all three are known or none is.
     pub folders: Option<Folders>,
+    /// Another app takes the albums over once they are filed, so a filed file that is gone is not a fault.
+    pub library_handoff: bool,
     pub disk_space: DiskSpace,
     pub discogs_username: Option<String>,
     /// The account the bundled slskd signs in with; its password is in the keychain.
@@ -279,6 +283,26 @@ impl App {
         self.write_settings(folder_changes(&folders).into()).await?;
         self.engine_settings_changed();
         self.settings().await
+    }
+
+    /// Says whether another app takes the filed albums over. Turning it on is the user's word that an empty library is
+    /// meant to be empty, so the folder is marked and the downloads that wait for it can be filed.
+    pub async fn save_library_handoff(
+        &self,
+        library: &dyn LibraryFs,
+        on: bool,
+    ) -> Result<SettingsView, SettingsError> {
+        self.write_settings(vec![library_handoff_change(on)])
+            .await?;
+        let view = self.settings().await?;
+        if on
+            && let Some(folders) = &view.settings.folders
+            // A folder that is not there at all is a drive that is away: writing would create it.
+            && folders.library.is_dir()
+        {
+            mark_library(library, &folders.library);
+        }
+        Ok(view)
     }
 
     /// Checks the token against Discogs before keeping it, so a typo fails here rather than at the first sync.

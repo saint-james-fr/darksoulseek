@@ -12,6 +12,7 @@ pub mod identity;
 mod intact;
 mod local_file;
 mod locks;
+pub(crate) mod marker;
 mod orphan_adopt;
 mod path;
 pub mod path_log;
@@ -42,6 +43,7 @@ pub use fs::{
 pub use intact::is_damaged;
 pub use local_file::{LocalFileError, Renamed};
 pub use locks::FileLocks;
+pub use marker::LIBRARY_MARKER;
 pub use orphan_adopt::{OrphanAdoptError, OrphanAdoptOutcome};
 pub use path::{
     clean_file_name, library_track_file_name, pick_album_folder, safe_path_segment,

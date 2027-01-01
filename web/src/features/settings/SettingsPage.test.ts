@@ -325,3 +325,48 @@ it("points at the user's own slskd for shares, and keeps the stored folder", asy
     expect(saveFolders).toHaveBeenCalledWith({ folders });
   });
 });
+
+it("saves at once that another app manages the albums, and drops the scan that reported them", async () => {
+  let current = onboarded;
+  const saveLibraryHandoff = vi.fn(({ on }: { on: boolean }) => {
+    current = { ...current, libraryHandoff: on };
+    return current;
+  });
+  mockApp({ getSettings: () => current, saveLibraryHandoff });
+  const { queryClient } = await renderApp("/settings?section=folders");
+  queryClient.setQueryData(["library-maintenance", null], { jsonPath: "/old.json" });
+
+  const handoff = await screen.findByRole<HTMLInputElement>("switch", {
+    name: "Another app manages my albums",
+  });
+  expect(handoff.checked).toBe(false);
+  await userEvent.click(handoff);
+
+  await waitFor(() => {
+    expect(saveLibraryHandoff).toHaveBeenCalledWith({ on: true });
+  });
+  await waitFor(() => {
+    expect(queryClient.getQueryData(["library-maintenance", null])).toBeUndefined();
+  });
+  expect(handoff.checked).toBe(true);
+});
+
+it("puts the switch back and says why when it could not be saved", async () => {
+  mockApp({
+    getSettings: () => onboarded,
+    saveLibraryHandoff: () => {
+      throw new Error("the store is busy");
+    },
+  });
+  await renderApp("/settings?section=folders");
+
+  const handoff = await screen.findByRole<HTMLInputElement>("switch", {
+    name: "Another app manages my albums",
+  });
+  await userEvent.click(handoff);
+
+  expect((await toastRegion().findByRole("alert")).textContent).toContain("the store is busy");
+  await waitFor(() => {
+    expect(handoff.checked).toBe(false);
+  });
+});

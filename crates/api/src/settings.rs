@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use domain::QualityTier;
 use domain::search::TierOrder;
 use dss_core::collection::Discogs;
+use dss_core::library::StdLibraryFs;
 use dss_core::settings::{EngineMode, Folders, Preferences, SettingsView};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -21,6 +22,8 @@ use crate::{Api, CommandError};
 )]
 pub struct SettingsDto {
     pub folders: Option<FoldersDto>,
+    /// Another app takes the filed albums over: a filed file that is gone is expected.
+    pub library_handoff: bool,
     pub discogs_username: Option<String>,
     pub discogs_connected: bool,
     pub soulseek_username: Option<String>,
@@ -125,6 +128,12 @@ pub async fn save_folders(app: &App, folders: FoldersDto) -> Result<SettingsDto,
             })?;
     }
     Ok(settings_dto(app.save_folders(folders).await?))
+}
+
+pub async fn save_library_handoff(app: &App, on: bool) -> Result<SettingsDto, CommandError> {
+    Ok(settings_dto(
+        app.save_library_handoff(&StdLibraryFs, on).await?,
+    ))
 }
 
 pub async fn connect_discogs<D: Discogs, S, C>(
@@ -239,6 +248,7 @@ pub fn settings_dto(view: SettingsView) -> SettingsDto {
             library: folders.library.display().to_string(),
             shared: folders.shared.map(|path| path.display().to_string()),
         }),
+        library_handoff: settings.library_handoff,
         discogs_username: settings.discogs_username,
         discogs_connected,
         soulseek_username: settings.soulseek_username,
@@ -301,6 +311,7 @@ mod tests {
         let view = SettingsView {
             settings: Settings {
                 folders: None,
+                library_handoff: false,
                 disk_space: dss_core::settings::DiskSpace::default(),
                 discogs_username: Some("collector".into()),
                 soulseek_username: Some("digger".into()),
@@ -329,6 +340,7 @@ mod tests {
                 "engine",
                 "externalKeySet",
                 "folders",
+                "libraryHandoff",
                 "onboardingDone",
                 "preferences",
                 "soulseekPasswordSet",

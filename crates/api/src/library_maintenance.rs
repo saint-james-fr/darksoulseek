@@ -8,10 +8,13 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use domain::ReleaseId;
+use dss_core::App;
+use dss_core::library::audit::AuditClass;
 use dss_core::library::report::RunReport;
 use dss_core::library::scan::ScanPhase;
 use dss_core::library::tools::{CopyCandidate, FiledTrack, retag};
 use dss_core::library::{FileTagWriter, LocalFileError};
+use dss_core::settings::current_settings;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -30,6 +33,19 @@ pub struct MaintenanceDto {
     pub report_path: String,
     pub json_path: String,
     pub canceled: bool,
+    /// Filed files that left the library for another app, when the settings say one takes over. They are in no list.
+    pub handed_over: u32,
+}
+
+/// Takes the files another app took over out of the findings, and returns how many. The saved report keeps them: with
+/// the setting off again, they are missing files again.
+async fn take_handed_over(app: &App, health: &mut HealthDto) -> Result<u32, CommandError> {
+    if !app.read(current_settings).await?.library_handoff {
+        return Ok(0);
+    }
+    let missing = AuditClass::MissingFile.key();
+    health.rows.retain(|row| row.class != missing);
+    Ok(std::mem::take(&mut health.summary.missing_file))
 }
 
 /// The JSON half of a report. This one type writes and reads it: the file is what allows a later apply to touch the
@@ -130,8 +146,10 @@ pub async fn load_library_maintenance<D, S, C>(
         }
         None => latest_full_report(app).await?,
     };
+    let mut health = report.health;
+    let handed_over = take_handed_over(app, &mut health).await?;
     Ok(MaintenanceDto {
-        health: attach_logs_and_thumbs(app, report.health).await?,
+        health: attach_logs_and_thumbs(app, health).await?,
         tag_changes: count(report.plan.tag_changes()),
         deletions: count(report.plan.deletions()),
         report_path: maintenance_markdown_path(&json)
@@ -139,6 +157,7 @@ pub async fn load_library_maintenance<D, S, C>(
             .into_owned(),
         json_path: json.to_string_lossy().into_owned(),
         canceled: false,
+        handed_over,
     })
 }
 
@@ -219,6 +238,7 @@ pub async fn library_maintenance<D, S, C>(
             report_path: String::new(),
             json_path: String::new(),
             canceled: true,
+            handed_over: 0,
         });
     };
     let (health, planned) = scan_dtos(scan);
@@ -241,13 +261,16 @@ pub async fn library_maintenance<D, S, C>(
     .await?;
     let files = report.health.summary.filed;
     tick("done", files, files, "done");
+    let mut health = report.health;
+    let handed_over = take_handed_over(app, &mut health).await?;
     Ok(MaintenanceDto {
         tag_changes: count(report.plan.tag_changes()),
         deletions: count(report.plan.deletions()),
-        health: report.health,
+        health,
         report_path: written.markdown,
         json_path: written.json,
         canceled: false,
+        handed_over,
     })
 }
 
@@ -333,7 +356,10 @@ pub async fn apply_library_maintenance<D, S, C>(
 ) -> Result<MaintenanceAppliedDto, CommandError> {
     let json_path = crate::report::resolve_maintenance_json_path(app, &json_path).await?;
     let tracks = app.filed_tracks().await?;
-    let SavedReport { health, plan, .. } = SavedReport::read(&json_path).await?;
+    let SavedReport {
+        mut health, plan, ..
+    } = SavedReport::read(&json_path).await?;
+    take_handed_over(app, &mut health).await?;
     let candidates: Vec<&CopyCandidate> = if options.delete_copies {
         plan.releases
             .iter()

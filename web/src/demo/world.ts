@@ -112,6 +112,7 @@ export const world = {
     soulseekReady: true,
     engine: { kind: "bundled" },
     externalKeySet: false,
+    libraryHandoff: false,
     onboardingDone: true,
     autoScope: null,
     preferences: {

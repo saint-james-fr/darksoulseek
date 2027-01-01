@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use domain::{DiscogsId, JobPayload, Lane, ReleaseId, ReleaseStatus};
+use dss_core::auto_hunt::AutoFacts as _;
 use dss_core::library::GB_BYTES;
 use dss_core::settings::Preferences;
 use dss_testkit::{FakePeer, HealthyAuto, World, release_tracks};
@@ -283,4 +284,90 @@ fn a_file_is_not_put_in_the_library_by_the_thread_that_runs_the_app() {
     let threads = w.tagger().threads();
     assert_eq!(threads.len(), TRACKS.len(), "arranged: both tracks filed");
     assert!(!threads.contains(&std::thread::current().id()));
+}
+
+/// Albums imported into another app, then deleted here. The hidden marker stays, so the folder is no unplugged drive.
+#[test]
+fn a_library_the_user_emptied_still_takes_files() {
+    for handoff in [false, true] {
+        let (mut w, id) = hunted();
+        w.user().save_library_handoff(handoff).unwrap();
+        w.user().download_tracks(id, &["1"]).unwrap();
+        w.run_until_idle();
+        w.empty_library();
+        assert!(w.library_files().is_empty(), "arranged");
+
+        assert!(w.live_auto().volumes_readable(), "handoff {handoff}");
+        w.user().download_tracks(id, &["2"]).unwrap();
+        w.run_until_idle();
+
+        assert_eq!(waiting(&w, id), [], "handoff {handoff}");
+        assert_eq!(w.library_files().len(), 1, "handoff {handoff}");
+        assert_eq!(w.view(id).summary.rollup.filed, 2, "handoff {handoff}");
+    }
+}
+
+/// The marker goes with its drive, and nothing the app does by itself puts one in the folder that is left.
+#[test]
+fn an_unplugged_drive_holds_files_back_when_another_app_takes_over_too() {
+    let (mut w, id) = hunted();
+    w.user().save_library_handoff(true).unwrap();
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+    w.set_library_plugged(false);
+
+    w.user().download_tracks(id, &["2"]).unwrap();
+    for _ in 0..3 {
+        assert!(!w.live_auto().volumes_readable());
+        w.run_until_idle();
+        w.advance(Duration::from_mins(1));
+    }
+
+    assert!(w.library_files().is_empty());
+    assert_eq!(waiting(&w, id).len(), 1);
+}
+
+/// A library emptied before the marker existed looks like an unplugged drive until the user says otherwise.
+#[test]
+fn saying_that_another_app_takes_over_files_what_waited() {
+    let (mut w, id) = hunted();
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+    w.set_library_plugged(false);
+    w.user().download_tracks(id, &["2"]).unwrap();
+    w.run_until_idle();
+    assert_eq!(waiting(&w, id).len(), 1, "arranged");
+
+    w.user().save_library_handoff(true).unwrap();
+    w.advance(Duration::from_mins(1));
+    w.run_until_idle();
+
+    assert_eq!(waiting(&w, id), []);
+    assert_eq!(w.view(id).summary.rollup.filed, 2);
+}
+
+/// The albums are in the other app now: a file that left is still owned, so nothing looks for it again.
+#[test]
+fn automation_leaves_an_album_alone_once_another_app_has_it() {
+    let (mut w, id) = hunted();
+    w.user().save_library_handoff(true).unwrap();
+    w.user().download_best(id).unwrap();
+    w.run_until_idle();
+    w.user()
+        .save_preferences(Preferences {
+            auto_search: true,
+            auto_transfer: true,
+            ..Preferences::default()
+        })
+        .unwrap();
+    let asked = w.slskd().requests().len();
+    w.empty_library();
+
+    let facts = w.live_auto();
+    let pass = w.auto_pass(&facts);
+    w.run_until_idle();
+
+    assert_eq!((pass.started, pass.paused), (0, None));
+    assert_eq!(w.slskd().requests().len(), asked);
+    assert_eq!(w.view(id).summary.rollup.status(), ReleaseStatus::Complete);
 }

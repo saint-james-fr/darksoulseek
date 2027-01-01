@@ -189,6 +189,11 @@ impl LiveAuto {
             Some(folders) => app.library_is_away(library, &folders.library).await?,
             None => false,
         };
+        if let Some(folders) = &settings.folders
+            && !library_away
+        {
+            app.mark_known_library(library, &folders.library).await?;
+        }
         Ok(Self {
             settings,
             space: crate::library::default_volume_space(),

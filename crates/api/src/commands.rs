@@ -211,6 +211,8 @@ macro_rules! commands {
             call settings::get_settings() -> $crate::settings::SettingsDto;
             /// Creates the folders that don't exist yet, then stores them.
             call settings::save_folders(folders: $crate::settings::FoldersDto) -> $crate::settings::SettingsDto;
+            /// Another app takes the filed albums over: their missing files are no longer reported.
+            call settings::save_library_handoff(on: bool) -> $crate::settings::SettingsDto;
             call settings::connect_discogs(token: String) -> $crate::settings::SettingsDto;
             call settings::disconnect_discogs() -> $crate::settings::SettingsDto;
             /// Queues a Discogs sync; `full` also refetches every tracklist. Releases arrive as notices.

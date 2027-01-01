@@ -577,3 +577,14 @@ it("toggles the shared row density on Maintenance and keeps the row's audit line
     expect(screen.queryByRole("radiogroup", { name: "Row density" })).toBeNull();
   });
 });
+
+it("says once how many files another app took over, and lists none of them as broken", async () => {
+  await scanned({
+    getSettings: () => ({ ...onboarded, libraryHandoff: true }),
+    libraryMaintenance: () => ({ ...maintenance(), handedOver: 312 }),
+  });
+
+  expect(screen.getByText(/312 files are no longer here, as expected/)).toBeTruthy();
+  await openLane(/Broken files/);
+  expect(await screen.findByText("Every file still in your library can be read.")).toBeTruthy();
+});

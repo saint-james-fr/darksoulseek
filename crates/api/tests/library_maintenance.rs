@@ -18,6 +18,7 @@ use dss_api::library_maintenance::{
     MaintenanceApplyOptions, apply_library_maintenance, library_maintenance,
     load_library_maintenance,
 };
+use dss_api::settings::save_library_handoff;
 use dss_api::tools::{
     AppliedTrackDto, BatchRowDto, MaintenanceAppliedDto, read_library_path_log, rename_tracks,
 };
@@ -533,4 +534,70 @@ fn a_copy_deleted_since_the_scan_is_not_work_left() {
     fs::rename(&root, root.with_file_name("away")).expect("unmounted");
     let refused = library.apply(report);
     assert_eq!((refused.deletions_left, refused.deleted.len()), (2, 0));
+}
+
+#[test]
+fn files_another_app_took_over_are_counted_not_reported() {
+    let mut library = Library::new(&[("A1", "Paper Girl"), ("A2", "Microscopic")]);
+    let taken = library.filed("A1", "Paper Girl.flac");
+    let damaged = library.filed("A2", "Microscopic.flac");
+    fs::remove_file(&taken).expect("moved to the other app");
+    fs::write(&damaged, b"not audio").expect("damaged");
+    let (report, _) = library.scan();
+    let set = |on| {
+        library
+            .world
+            .block_on(save_library_handoff(library.world.app(), on))
+            .expect("saved");
+    };
+    let open = || {
+        library
+            .world
+            .block_on(load_library_maintenance(&library.api, None))
+            .expect("the saved report")
+    };
+
+    set(true);
+
+    // The report from before the switch, then a new one.
+    for scan in [open(), {
+        library.scan();
+        open()
+    }] {
+        assert_eq!(scan.handed_over, 1);
+        assert_eq!(scan.health.summary.missing_file, 0);
+        let classes: Vec<_> = scan.health.rows.iter().map(|row| &row.class).collect();
+        assert_eq!(classes, ["unreadable"]);
+    }
+    // The damaged file goes too before the old report runs: it must not be hunted again either.
+    fs::remove_file(&damaged).expect("moved to the other app");
+    let applied = library.apply(report);
+    assert_eq!(applied.cleared, []);
+    assert_eq!(library.filed_at("A1"), Some(taken));
+    assert_eq!(library.filed_at("A2"), Some(damaged));
+
+    set(false);
+    let again = open();
+    assert_eq!(
+        (again.handed_over, again.health.summary.missing_file),
+        (0, 1)
+    );
+}
+
+#[test]
+fn a_library_emptied_by_hand_can_be_scanned() {
+    let mut library = Library::new(&[("A1", "Paper Girl")]);
+    library.filed("A1", "Paper Girl.flac");
+    library
+        .world
+        .block_on(save_library_handoff(library.world.app(), true))
+        .expect("saved, and the folder is marked");
+    fs::remove_dir_all(&library.album).expect("emptied");
+
+    let scan = library
+        .world
+        .block_on(library_maintenance(&library.api, None, |_| {}))
+        .expect("the scan runs");
+
+    assert_eq!((scan.handed_over, scan.health.rows.len()), (1, 0));
 }

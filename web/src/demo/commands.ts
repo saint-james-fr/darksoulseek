@@ -592,6 +592,10 @@ export const demoCommands = (version: string): Handlers => ({
     world.settings.folders = folders;
     return settingsChanged();
   },
+  saveLibraryHandoff: ({ on }) => {
+    world.settings.libraryHandoff = on;
+    return settingsChanged();
+  },
   syncDiscogs: () => settingsChanged(),
   getEngineStatus: () => ({
     ready: true,

@@ -50,6 +50,7 @@ export const onboarded: SettingsDto = {
   soulseekReady: true,
   engine: { kind: "bundled" },
   externalKeySet: false,
+  libraryHandoff: false,
   onboardingDone: true,
   autoScope: null,
   preferences: {
@@ -71,6 +72,7 @@ export const freshInstall: SettingsDto = {
   soulseekReady: false,
   engine: { kind: "bundled" },
   externalKeySet: false,
+  libraryHandoff: false,
   onboardingDone: false,
   autoScope: null,
   preferences: {
@@ -201,6 +203,7 @@ const cleanScan: MaintenanceDto = {
   reportPath: "/tmp/maintenance.md",
   jsonPath: "/tmp/maintenance.json",
   canceled: false,
+  handedOver: 0,
 };
 
 /** Command mocks for a page inside the shell: onboarded settings and a ready engine unless the test says otherwise. */

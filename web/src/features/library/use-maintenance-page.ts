@@ -94,6 +94,9 @@ export const useMaintenancePage = () => {
     return data.health;
   });
 
+  /** Files another app took over: expected to be gone, so they are in no list. */
+  const handedOver = computed(() => scanResult.value?.handedOver ?? 0);
+
   const reports = useQuery(libraryReportsQuery);
 
   const settings = useQuery(settingsQuery);
@@ -533,6 +536,7 @@ export const useMaintenancePage = () => {
     stopScan,
     summaryCells,
     fixedSinceScan,
+    handedOver,
     resolvedLane,
     tabItems,
     rows,

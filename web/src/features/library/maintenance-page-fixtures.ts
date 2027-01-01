@@ -81,6 +81,7 @@ export const maintenance = () => ({
   reportPath: "/data/maintenance.md",
   jsonPath: "/data/maintenance.json",
   canceled: false,
+  handedOver: 0,
 });
 
 /** Answers a rename or a link of every row it is sent. */
