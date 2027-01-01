@@ -113,7 +113,13 @@ watch(
   <MaintenanceList
     v-else-if="lane === 'broken'"
     title="Broken files"
-    :empty="{ title: 'No broken files', body: 'Every filed track in this scan has a file that can be read.' }"
+    :empty="{
+      title: 'No broken files',
+      body:
+        page.handedOver.value > 0
+          ? 'Every file still in your library can be read.'
+          : 'Every filed track in this scan has a file that can be read.',
+    }"
     :rows="page.brokenRows.value"
     :row-key="auditRowKey"
     :describe="describeAudit"

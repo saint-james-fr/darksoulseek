@@ -157,7 +157,11 @@ const done = () => {
       </UiSection>
       <!-- Nothing to import, or not everything came over: ask for the folders and accounts by hand. -->
       <template v-if="!legacy.data.value?.found || byHand">
-        <FoldersSection :saved="settings.data.value.folders" :engine="settings.data.value.engine.kind" />
+        <FoldersSection
+          :saved="settings.data.value.folders"
+          :engine="settings.data.value.engine.kind"
+          :handoff="settings.data.value.libraryHandoff"
+        />
         <DiscogsSection
           :connected="settings.data.value.discogsConnected"
           :username="settings.data.value.discogsUsername"

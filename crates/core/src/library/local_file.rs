@@ -49,7 +49,7 @@ pub enum LocalFileError {
         "a track uses this file; if two tracks share it, scan again, then choose the one that keeps it in Library > Maintenance > Duplicates"
     )]
     Referenced,
-    #[error("the library folder at {} is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it first", .0.display())]
+    #[error("the library folder at {} is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it, or turn on \"Another app manages my albums\" in Settings > Folders", .0.display())]
     LibraryUnavailable(PathBuf),
     #[error("deleting {path}: {error}")]
     Delete { path: String, error: String },
@@ -219,10 +219,10 @@ impl App {
         kept_by_another: Option<&Path>,
     ) -> Result<(), LocalFileError> {
         let _files = self.file_locks().hold(release).await;
-        let (row, folders) = self
+        let (row, settings) = self
             .read(move |conn| {
                 let row = load_release(conn, release)?;
-                Ok::<_, StoreError>((row, read_settings(conn)?.folders))
+                Ok::<_, StoreError>((row, read_settings(conn)?))
             })
             .await?;
         let Some(TrackOutcome::Filed { path, .. }) = row
@@ -236,6 +236,10 @@ impl App {
         let refused = match kept_by_another {
             Some(kept) if !same_file(kept, &path) => Some("the tracks no longer share this file"),
             None if read_audio(&path).is_some() => Some("the file is there and can be read"),
+            // Missing again means hunted again: Auto would download what the other app already has.
+            None if settings.library_handoff && !path.exists() => {
+                Some("another app manages your albums, so a file that left the library is expected")
+            }
             _ => None,
         };
         if let Some(why) = refused {
@@ -244,7 +248,7 @@ impl App {
                 path.display()
             )));
         }
-        if let Some(folders) = folders
+        if let Some(folders) = settings.folders
             && !library_is_there(&folders.library)
         {
             return Err(LocalFileError::LibraryUnavailable(folders.library));

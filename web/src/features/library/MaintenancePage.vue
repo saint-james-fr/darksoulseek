@@ -11,6 +11,7 @@ import UiTabRow, { type TabItem } from "@/shared/ui/UiTabRow.vue";
 import { densityVars, useDensity } from "@/shared/ui/density";
 
 import MaintenanceLanePanels from "./MaintenanceLanePanels.vue";
+import { maintenanceFilesLabel } from "./maintenance-page-batch";
 import { useMaintenancePage } from "./use-maintenance-page";
 
 const page = useMaintenancePage();
@@ -93,6 +94,13 @@ const density = useDensity();
           <button type="button" @click="void page.openPathLog('deletes')">Deletions</button>
           ·
           <button type="button" @click="void page.openPathLog('renames')">Renames</button>
+        </p>
+
+        <p v-if="page.handedOver.value > 0" class="note">
+          {{ maintenanceFilesLabel(page.handedOver.value) }}
+          {{ page.handedOver.value === 1 ? "is" : "are" }} no longer here, as expected: another app manages
+          your albums.
+          <RouterLink :to="{ name: 'settings', query: { section: 'folders' } }">Folder settings</RouterLink>
         </p>
 
         <p v-if="page.fixedSinceScan.value > 0" class="note" role="status">

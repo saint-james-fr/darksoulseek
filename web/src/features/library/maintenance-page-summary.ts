@@ -30,7 +30,8 @@ export const adjustSummaryForSettled = <T extends SummaryCounts>(
     nameWrong: base.nameWrong - gone("name_wrong"),
     tagWrong: base.tagWrong - gone("tag_wrong"),
     noTitleTag: base.noTitleTag - gone("no_title_tag"),
-    missingFile: base.missingFile - gone("missing_file"),
+    // A file cleared before another app took over is settled, but the scan no longer counts it.
+    missingFile: Math.max(0, base.missingFile - gone("missing_file")),
     unreadable: base.unreadable - gone("unreadable"),
   };
 };

@@ -160,7 +160,12 @@ watch(
         <SoulseekSection v-else-if="open === 'soulseek'" :settings="view" />
         <HuntingSection v-else-if="open === 'hunting'" :preferences="view.preferences" />
         <QualitySection v-else-if="open === 'quality'" :preferences="view.preferences" />
-        <FoldersSection v-else-if="open === 'folders'" :saved="view.folders" :engine="view.engine.kind" />
+        <FoldersSection
+          v-else-if="open === 'folders'"
+          :saved="view.folders"
+          :engine="view.engine.kind"
+          :handoff="view.libraryHandoff"
+        />
 
         <LibraryToolsSection v-else-if="open === 'tools'" />
         <ProfileSection v-else-if="open === 'profile' && !inShell()" />

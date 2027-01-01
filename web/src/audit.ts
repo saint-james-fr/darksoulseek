@@ -206,7 +206,7 @@ const waitingFiles = [
     track: "A2",
     file: "02 Microscopic.flac",
     reason:
-      "the library folder at /Volumes/Music is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it first",
+      'the library folder at /Volumes/Music is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it, or turn on "Another app manages my albums" in Settings > Folders',
   },
 ];
 
@@ -542,6 +542,23 @@ const maintenanceView: MaintenanceDto = {
   reportPath: "/tmp/maintenance.md",
   jsonPath: "/tmp/maintenance.json",
   canceled: false,
+  handedOver: 0,
+};
+
+/** The same scan once another app manages the albums. */
+const currentMaintenance = (): MaintenanceDto => {
+  const { health } = maintenanceView;
+  return auditSettings.libraryHandoff
+    ? {
+        ...maintenanceView,
+        handedOver: 312,
+        health: {
+          ...health,
+          summary: { ...health.summary, missingFile: 0 },
+          rows: health.rows.filter((row) => row.class !== "missing_file"),
+        },
+      }
+    : maintenanceView;
 };
 
 // `mockApp` answers every command the shell and the pages call; what follows is only what the audit shows differently.
@@ -622,8 +639,8 @@ mockApp({
   getRunning: () => ({ hunts: 2, transfers: 1, autoSearch: true, autoTransfer: false }),
   getAppInfo: () => ({ version: "0.1.0", dataDir: "/tmp/store", dev: null }),
   stopAllAutomation: () => stopped({ automationOff: true }),
-  loadLibraryMaintenance: () => maintenanceView,
-  libraryMaintenance: () => maintenanceView,
+  loadLibraryMaintenance: () => currentMaintenance(),
+  libraryMaintenance: () => currentMaintenance(),
   deleteFiledTrack: () => true,
   removeTrack: () => null,
   deleteReleaseFiles: () => 1,
@@ -962,6 +979,10 @@ mockApp({
   },
   saveAutoScope: ({ scope }) => {
     auditSettings = { ...auditSettings, autoScope: scope };
+    return auditSettings;
+  },
+  saveLibraryHandoff: ({ on }) => {
+    auditSettings = { ...auditSettings, libraryHandoff: on };
     return auditSettings;
   },
   savePreferences: ({ preferences }) => {

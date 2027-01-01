@@ -539,3 +539,21 @@ fn automation_pauses_while_the_library_drive_is_unplugged() {
     w.run_until_idle();
     assert_eq!(w.view(id).summary.rollup.filed, 2);
 }
+
+/// A library filled by an older version has no marker. The first look that finds a filed file leaves one.
+#[test]
+fn a_library_from_before_the_marker_is_marked_while_its_files_are_there() {
+    let mut w = World::new();
+    sharing_tender_buttons(&mut w);
+    let id = w.sync(&tender_buttons());
+    w.user().hunt(id).unwrap();
+    w.run_until_idle();
+    w.user().download_tracks(id, &["1"]).unwrap();
+    w.run_until_idle();
+    w.forget_library_marker();
+
+    assert!(w.live_auto().volumes_readable());
+    w.empty_library();
+
+    assert!(w.live_auto().volumes_readable());
+}

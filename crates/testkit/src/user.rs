@@ -62,6 +62,15 @@ impl User<'_> {
         )
     }
 
+    pub fn save_library_handoff(self, on: bool) -> Result<SettingsView, SettingsError> {
+        let app = self.world.app.clone();
+        let library = Arc::clone(&self.world.library);
+        self.world
+            .settings_command("save library handoff", async move {
+                app.save_library_handoff(&*library, on).await
+            })
+    }
+
     /// A changed floor or tier order must announce itself once, since every release ranks differently.
     pub fn save_preferences(self, preferences: Preferences) -> Result<SettingsView, SettingsError> {
         let world = self.world;

@@ -9,6 +9,7 @@ use tracing::warn;
 use crate::App;
 use crate::jobs::{ClaimedJob, JobError, Origin};
 use crate::library::guard::guard_disk;
+use crate::library::marker::mark_library;
 use crate::library::{
     LibraryError, LocalFileError, SharedLibraryFs, SharedTagWriter, VolumeSpace,
     file_into_library_for_transfer, pick_album_folder,
@@ -161,6 +162,9 @@ async fn file(
             false,
             &claimed,
         );
+        if filed.is_ok() {
+            mark_library(library.as_ref(), &folders.library);
+        }
         (filed, (files, folder))
     })
     .await

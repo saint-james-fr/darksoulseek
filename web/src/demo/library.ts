@@ -61,7 +61,8 @@ const rowOf = (finding: Finding): HealthRowDto => {
 };
 
 export const scanResult = (only: number | null = null): MaintenanceDto => {
-  const rows = findings.map(rowOf).filter((row) => only === null || row.release === only);
+  const found = findings.map(rowOf).filter((row) => only === null || row.release === only);
+  const rows = world.settings.libraryHandoff ? found.filter((row) => row.class !== "missing_file") : found;
   const filed = world.releases
     .filter((release) => only === null || release.id === only)
     .flatMap((release) => release.tracks.filter((track) => track.filed !== null)).length;
@@ -70,7 +71,7 @@ export const scanResult = (only: number | null = null): MaintenanceDto => {
     health: {
       summary: {
         filed,
-        agree: filed - rows.length,
+        agree: filed - found.length,
         nameWrong: count("name_wrong"),
         titleWrong: 0,
         tagWrong: count("tag_wrong"),
@@ -127,6 +128,7 @@ export const scanResult = (only: number | null = null): MaintenanceDto => {
     reportPath: "/Music/maintenance.md",
     jsonPath: "/Music/maintenance.json",
     canceled: false,
+    handedOver: found.length - rows.length,
   };
 };
 

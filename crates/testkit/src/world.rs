@@ -8,7 +8,7 @@ use domain::{History, Input, JobPayload, ReleaseId, Timestamp, TrackOutcome};
 use dss_core::clock::{Clock, ManualClock};
 use dss_core::engine::{EnginePlan, EngineState, Host};
 use dss_core::jobs::{Origin, Runner, RunnerConfig};
-use dss_core::library::LibraryFs as _;
+use dss_core::library::{LIBRARY_MARKER, LibraryFs as _};
 use dss_core::release::{
     HandleError, ReleaseDetail, ReleaseSummary, get_release, history, list_summaries, needs_you,
     needs_you_counts, repair::Repaired,
@@ -203,7 +203,9 @@ impl World {
 
     /// Paths written under the configured library root (on-disk filing in scenarios).
     pub fn library_files(&self) -> Vec<PathBuf> {
-        self.library.paths_under(self.folders().library.as_path())
+        let mut files = self.library.paths_under(self.folders().library.as_path());
+        files.retain(|path| !path.ends_with(LIBRARY_MARKER));
+        files
     }
 
     /// The size of a file the app wrote to the fake library, for asserting on what was filed.
@@ -233,6 +235,20 @@ impl World {
             reason = "test fake: a volume going away, not a file write"
         )]
         std::fs::rename(from, to).expect("the downloads folder moves");
+    }
+
+    /// Empties the library by hand, as a file manager does: hidden files stay.
+    pub fn empty_library(&self) {
+        for file in self.library_files() {
+            self.library.remove_file(&file).expect("it is there");
+        }
+    }
+
+    /// The library as a version without the marker left it.
+    pub fn forget_library_marker(&self) {
+        self.library
+            .remove_file(&self.library_root().join(LIBRARY_MARKER))
+            .expect("the library was marked");
     }
 
     /// Unplugs the library's drive: the folder it was mounted on stays, empty. Or plugs it back in.

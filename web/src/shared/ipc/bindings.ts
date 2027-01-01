@@ -224,6 +224,8 @@ export const commands = {
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("get_settings", undefined, options),
 	/**  Creates the folders that don't exist yet, then stores them. */
 	saveFolders: (folders: FoldersDto, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_folders", { folders }, options),
+	/**  Another app takes the filed albums over: their missing files are no longer reported. */
+	saveLibraryHandoff: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("save_library_handoff", { on }, options),
 	connectDiscogs: (token: string, options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("connect_discogs", { token }, options),
 	disconnectDiscogs: (options?: InvokeOptions) => __TAURI_INVOKE<SettingsDto>("disconnect_discogs", undefined, options),
 	/**  Queues a Discogs sync; `full` also refetches every tracklist. Releases arrive as notices. */
@@ -841,6 +843,8 @@ export type MaintenanceDto = {
 	reportPath: string,
 	jsonPath: string,
 	canceled: boolean,
+	/**  Filed files that left the library for another app, when the settings say one takes over. They are in no list. */
+	handedOver: number,
 };
 
 /**  Live Maintenance progress (scan or bulk apply) for a determinate bar that survives leaving the page. */
@@ -1100,6 +1104,8 @@ export type SearchSlotDto = {
 
 export type SettingsDto = {
 	folders: FoldersDto | null,
+	/**  Another app takes the filed albums over: a filed file that is gone is expected. */
+	libraryHandoff: boolean,
 	discogsUsername: string | null,
 	discogsConnected: boolean,
 	soulseekUsername: string | null,
@@ -1405,6 +1411,7 @@ export type MockCommandHandlers = {
     retryRelease: (args: { releaseId: number }) => null | Promise<null>,
     getSettings: () => SettingsDto | Promise<SettingsDto>,
     saveFolders: (args: { folders: FoldersDto }) => SettingsDto | Promise<SettingsDto>,
+    saveLibraryHandoff: (args: { on: boolean }) => SettingsDto | Promise<SettingsDto>,
     connectDiscogs: (args: { token: string }) => SettingsDto | Promise<SettingsDto>,
     disconnectDiscogs: () => SettingsDto | Promise<SettingsDto>,
     syncDiscogs: (args: { full: boolean }) => SettingsDto | Promise<SettingsDto>,
@@ -1516,6 +1523,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "retry_release": return mockCommandHandler(mockHandlers.retryRelease, "retry_release", args);
             case "get_settings": return mockCommandHandler(mockHandlers.getSettings, "get_settings", args);
             case "save_folders": return mockCommandHandler(mockHandlers.saveFolders, "save_folders", args);
+            case "save_library_handoff": return mockCommandHandler(mockHandlers.saveLibraryHandoff, "save_library_handoff", args);
             case "connect_discogs": return mockCommandHandler(mockHandlers.connectDiscogs, "connect_discogs", args);
             case "disconnect_discogs": return mockCommandHandler(mockHandlers.disconnectDiscogs, "disconnect_discogs", args);
             case "sync_discogs": return mockCommandHandler(mockHandlers.syncDiscogs, "sync_discogs", args);

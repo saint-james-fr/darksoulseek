@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQueryClient } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 
 import { commands, type EngineModeDto, type FoldersDto, inShell, pickFolder } from "@/shared/ipc";
@@ -7,13 +8,18 @@ import UiButton from "@/shared/ui/UiButton.vue";
 import UiSection from "@/shared/ui/UiSection.vue";
 import UiSettingsGroup from "@/shared/ui/UiSettingsGroup.vue";
 import UiSettingsRow from "@/shared/ui/UiSettingsRow.vue";
+import UiSwitch from "@/shared/ui/UiSwitch.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 import UiVisuallyHidden from "@/shared/ui/UiVisuallyHidden.vue";
 
 import { rewriteFiledPaths, rewriting, unfinishedMoves } from "./library-rewrite";
 import { useSettingsMutation } from "./settings-mutation";
 
-const { saved, engine } = defineProps<{ saved: FoldersDto | null; engine: EngineModeDto["kind"] }>();
+const { saved, engine, handoff } = defineProps<{
+  saved: FoldersDto | null;
+  engine: EngineModeDto["kind"];
+  handoff: boolean;
+}>();
 
 /** Folder pickers are desktop-only; the browser form is path fields. */
 const canPickFolder = inShell();
@@ -71,6 +77,22 @@ const save = useSettingsMutation(({ folders: input }: Save) => commands.saveFold
     } else {
       rewriteFiledPaths(moved);
     }
+  },
+});
+
+const client = useQueryClient();
+const saveHandoff = useSettingsMutation((on: boolean) => commands.saveLibraryHandoff(on), {
+  optimistic: (settings, on) => ({ ...settings, libraryHandoff: on }),
+  toast: { failed: "Could not save who manages your albums" },
+  // The scan on screen lists the missing files the other way.
+  saved: () => {
+    client.removeQueries({ queryKey: ["library-maintenance"] });
+  },
+});
+const handedOff = computed({
+  get: () => handoff,
+  set: (on: boolean) => {
+    saveHandoff.mutate(on);
   },
 });
 
@@ -182,6 +204,16 @@ const leftBehind = computed(() => (rewriting.value ? undefined : unfinishedMoves
 
       <p v-if="save.message()" role="alert">{{ save.message() }}</p>
     </form>
+
+    <UiSettingsGroup title="After an album is filed" title-id="library-handoff-title">
+      <UiSettingsRow
+        label="Another app manages my albums"
+        description="For example, you import albums into Apple Music, then delete them from the Library folder. They still count as in your library, and their missing files are no longer reported."
+        hint="Applies at once. If the library is on an external drive, connect it before you turn this on."
+      >
+        <UiSwitch v-model="handedOff" label="Another app manages my albums" hide-label />
+      </UiSettingsRow>
+    </UiSettingsGroup>
   </UiSection>
 </template>
 

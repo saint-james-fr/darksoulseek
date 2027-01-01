@@ -210,7 +210,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: "Where do finished downloads go?",
     paragraphs: [
       "While a transfer is running, Soulseek writes to your Incomplete downloads folder, then moves finished transfers to your Downloads folder. Once darksoulseek verifies the file, it files the album into your Library folder under Artist - Album.",
-      "If any configured folder is unreachable (such as an unmounted external drive or network share), automation pauses rather than marking your downloads as lost, and resumes once the folder is reachable again. A library folder that is suddenly empty counts as an unplugged drive. Finished downloads wait meanwhile, in Needs you → Waiting to be filed.",
+      "If any configured folder is unreachable (such as an unmounted external drive or network share), automation pauses rather than marking your downloads as lost, and resumes once the folder is reachable again. The library has a small hidden file, .darksoulseek-library: as long as it is there, you can empty the folder and new albums are still filed. An empty library without it counts as an unplugged drive. Finished downloads wait meanwhile, in Needs you → Waiting to be filed.",
     ],
     links: [
       { label: "Folder settings", to: { name: "settings", query: { section: "folders" } } },
@@ -240,7 +240,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     ],
     bullets: [
       "Errored: a download or library write failed in a way retrying cannot fix (for example, a folder permission or path error).",
-      "Waiting to be filed: a download is finished, but the library folder is missing, empty or its disk is full. Nothing is lost: the file is filed by itself once the folder is back or there is space. If you emptied the library on purpose, put any file in it.",
+      "Waiting to be filed: a download is finished, but the library folder is missing, empty or its disk is full. Nothing is lost: the file is filed by itself once the folder is back or there is space. If you emptied the library on purpose, put any file in it, or turn on “Another app manages my albums” in Settings → Folders.",
       "Sources disagree: the highest-quality folder and the most complete folder are different uploads. Open Compare to choose a full folder or cherry-pick tracks.",
       "Incomplete tracklist: part of the album is already filed in your library while other wanted tracks are still missing and not downloading.",
       "Out of retries: all 5 automatic download retries were spent and a final release search did not resolve it.",
@@ -303,6 +303,17 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     ],
     links: [{ label: "Folder settings", to: { name: "settings", query: { section: "folders" } } }],
     keywords: "move nas drive library root paths folders rewrite",
+  },
+  {
+    id: "library-handoff",
+    topic: "library",
+    question: "Can I import my albums into Apple Music and delete them here?",
+    paragraphs: [
+      "Yes. Turn on “Another app manages my albums” in Settings → Folders. Once an album is filed, import it into the other app with a copy of its own, then delete the album folder from your Library folder. Keep the Library folder itself.",
+      "The album still counts as in your library: it is not hunted or downloaded again, and Maintenance no longer lists its missing files. To get a track again, choose the delete action in its … menu on the release page: the track is missing again and can be downloaded.",
+    ],
+    links: [{ label: "Folder settings", to: { name: "settings", query: { section: "folders" } } }],
+    keywords: "itunes apple music import copy empty library delete albums another app missing files",
   },
   {
     id: "library-maintenance",
