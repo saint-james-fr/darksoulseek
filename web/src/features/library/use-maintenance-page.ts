@@ -101,6 +101,8 @@ export const useMaintenancePage = () => {
 
   const settings = useQuery(settingsQuery);
 
+  const libraryHandoff = computed(() => settings.data.value?.libraryHandoff ?? false);
+
   const libraryRoot = computed(() => settings.data.value?.folders?.library);
 
   const maintenanceReports = computed((): ReportFileDto[] =>
@@ -537,6 +539,7 @@ export const useMaintenancePage = () => {
     summaryCells,
     fixedSinceScan,
     handedOver,
+    libraryHandoff,
     resolvedLane,
     tabItems,
     rows,

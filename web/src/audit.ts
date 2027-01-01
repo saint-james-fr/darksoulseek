@@ -206,7 +206,7 @@ const waitingFiles = [
     track: "A2",
     file: "02 Microscopic.flac",
     reason:
-      'the library folder at /Volumes/Music is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it, or turn on "Another app manages my albums" in Settings > Folders',
+      'the library folder at /Volumes/Music is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it, or turn on "Another app manages my albums" in Settings > Folders (if it is already on, turn it off and on again)',
   },
 ];
 

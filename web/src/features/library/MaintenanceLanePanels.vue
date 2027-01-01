@@ -115,10 +115,9 @@ watch(
     title="Broken files"
     :empty="{
       title: 'No broken files',
-      body:
-        page.handedOver.value > 0
-          ? 'Every file still in your library can be read.'
-          : 'Every filed track in this scan has a file that can be read.',
+      body: page.libraryHandoff.value
+        ? 'Every file still in your library can be read.'
+        : 'Every filed track in this scan has a file that can be read.',
     }"
     :rows="page.brokenRows.value"
     :row-key="auditRowKey"
@@ -128,7 +127,8 @@ watch(
     :density="density"
     :page="page"
   >
-    These tracks are marked as in your library, but their file is missing or cannot be read.
+    These tracks are marked as in your library, but their file
+    {{ page.libraryHandoff.value ? "cannot be read" : "is missing or cannot be read" }}.
     <template #action="{ row }">
       <UiButton size="sm" :busy="page.isRowBusy(row)" @click="page.clearStale.mutate(row)">
         Clear reference

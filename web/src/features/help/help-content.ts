@@ -240,7 +240,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     ],
     bullets: [
       "Errored: a download or library write failed in a way retrying cannot fix (for example, a folder permission or path error).",
-      "Waiting to be filed: a download is finished, but the library folder is missing, empty or its disk is full. Nothing is lost: the file is filed by itself once the folder is back or there is space. If you emptied the library on purpose, put any file in it, or turn on “Another app manages my albums” in Settings → Folders.",
+      "Waiting to be filed: a download is finished, but the library folder is missing, empty or its disk is full. Nothing is lost: the file is filed by itself once the folder is back or there is space. If you emptied the library on purpose, put any file in it, or turn on “Another app manages my albums” in Settings → Folders (if it is already on, turn it off and on again).",
       "Sources disagree: the highest-quality folder and the most complete folder are different uploads. Open Compare to choose a full folder or cherry-pick tracks.",
       "Incomplete tracklist: part of the album is already filed in your library while other wanted tracks are still missing and not downloading.",
       "Out of retries: all 5 automatic download retries were spent and a final release search did not resolve it.",
@@ -310,7 +310,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: "Can I import my albums into Apple Music and delete them here?",
     paragraphs: [
       "Yes. Turn on “Another app manages my albums” in Settings → Folders. Once an album is filed, import it into the other app with a copy of its own, then delete the album folder from your Library folder. Keep the Library folder itself.",
-      "The album still counts as in your library: it is not hunted or downloaded again, and Maintenance no longer lists its missing files. To get a track again, choose the delete action in its … menu on the release page: the track is missing again and can be downloaded.",
+      "The album still counts as in your library: it is not hunted or downloaded again, and Maintenance no longer lists its missing files. To get a track again, open its … menu on the release page and choose “Delete file from library”. Nothing is deleted if the file already left: the track is missing again and can be downloaded.",
     ],
     links: [{ label: "Folder settings", to: { name: "settings", query: { section: "folders" } } }],
     keywords: "itunes apple music import copy empty library delete albums another app missing files",
@@ -320,7 +320,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "library",
     question: "What is Library Maintenance?",
     paragraphs: [
-      "Maintenance is one library scan, then tabs to work through findings: Names & tags, Broken files (tracks whose file is missing), Rescue missing, Untracked, Orphan folders (map a whole folder to Discogs), Extra in folder, Duplicates (pick a keeper and drop copies, or choose the track a shared file belongs to), and Bulk plan (optional retags, duplicate deletes, and clearing broken references, all from the saved report). Row and tab actions update the library right away; the page reloads your last completed scan when you return.",
+      "Maintenance is one library scan, then tabs to work through findings: Names & tags, Broken files (tracks whose file is missing or cannot be read; missing ones are left out when another app manages your albums), Rescue missing, Untracked, Orphan folders (map a whole folder to Discogs), Extra in folder, Duplicates (pick a keeper and drop copies, or choose the track a shared file belongs to), and Bulk plan (optional retags, duplicate deletes, and clearing broken references, all from the saved report). Row and tab actions update the library right away; the page reloads your last completed scan when you return.",
       "Each finished scan saves maintenance-*.md and .json under the data folder. Bulk apply never rescans — it only runs what that report lists, and it looks at each copy again before deleting it: the better file must still be there, filed and playable. Clearing a broken reference checks the disk again too, so a drive that was away during the scan costs nothing. After apply, scan again when you want a fresh report. The hub Report cell opens .md / .json for the latest run; click the count for Settings → Scan reports.",
       "Deletes and renames are noted in the deletion log and the rename log (library-deletes.tsv and library-renames.tsv in the data folder). Open them from the Maintenance page or reveal them on desktop. Bulk apply also notes deleted duplicates in the deletion log, and renaming one row is noted like renaming many. Release → Check files opens Maintenance for one album only.",
       "On a release page, each track row's … menu can permanently delete that copy from the library (file plus a delete-log row) or remove the row from the release; the release's own … menu can delete every filed file. A file that another track uses stays, and only the track you chose is missing again. There is no undo. Manual search starts from either menu with the artist and track (or release) already in the fields.",

@@ -49,7 +49,7 @@ pub enum LocalFileError {
         "a track uses this file; if two tracks share it, scan again, then choose the one that keeps it in Library > Maintenance > Duplicates"
     )]
     Referenced,
-    #[error("the library folder at {} is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it, or turn on \"Another app manages my albums\" in Settings > Folders", .0.display())]
+    #[error("the library folder at {} is empty or not available; check that its drive is connected. If you emptied it yourself, put any file in it, or turn on \"Another app manages my albums\" in Settings > Folders (if it is already on, turn it off and on again)", .0.display())]
     LibraryUnavailable(PathBuf),
     #[error("deleting {path}: {error}")]
     Delete { path: String, error: String },
@@ -236,10 +236,6 @@ impl App {
         let refused = match kept_by_another {
             Some(kept) if !same_file(kept, &path) => Some("the tracks no longer share this file"),
             None if read_audio(&path).is_some() => Some("the file is there and can be read"),
-            // Missing again means hunted again: Auto would download what the other app already has.
-            None if settings.library_handoff && !path.exists() => {
-                Some("another app manages your albums, so a file that left the library is expected")
-            }
             _ => None,
         };
         if let Some(why) = refused {
@@ -252,6 +248,14 @@ impl App {
             && !library_is_there(&folders.library)
         {
             return Err(LocalFileError::LibraryUnavailable(folders.library));
+        }
+        // Missing again means hunted again: Auto would download what the other app already has.
+        if kept_by_another.is_none() && settings.library_handoff && !path.exists() {
+            return Err(LocalFileError::NotAllowed(format!(
+                "this file left the library, which is expected while another app manages your albums. To get the track \
+                 again, choose \"Delete file from library\" in its menu on the release page: {}",
+                path.display()
+            )));
         }
         self.handle(release, Input::ClearStaleFile { position }, Origin::User)
             .await

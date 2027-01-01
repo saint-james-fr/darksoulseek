@@ -12,8 +12,9 @@ use crate::library::shared_library_fs;
 impl World {
     /// The facts the app itself reads before a pass, against this scenario's library.
     pub fn live_auto(&self) -> LiveAuto {
+        let library = Arc::clone(&self.library);
         let mut facts = self
-            .block_on(LiveAuto::read(&self.app, &*self.library))
+            .block_on(LiveAuto::read(&self.app, library))
             .expect("auto facts");
         facts.space = shared_library_fs(Arc::clone(&self.library)).1;
         facts

@@ -127,7 +127,16 @@ pub async fn save_folders(app: &App, folders: FoldersDto) -> Result<SettingsDto,
                 message: format!("could not create {}: {error}", shared.display()),
             })?;
     }
-    Ok(settings_dto(app.save_folders(folders).await?))
+    let library = folders.library.clone();
+    let before = app.settings().await?.settings;
+    let saved = app.save_folders(folders).await?;
+    // The user just chose this folder, and its albums may all be in the other app. An unchanged folder is not marked:
+    // its drive may be away.
+    let moved = before.folders.is_some_and(|old| old.library != library);
+    if moved && before.library_handoff {
+        return save_library_handoff(app, true).await;
+    }
+    Ok(settings_dto(saved))
 }
 
 pub async fn save_library_handoff(app: &App, on: bool) -> Result<SettingsDto, CommandError> {
