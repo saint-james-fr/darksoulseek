@@ -114,6 +114,10 @@ impl HttpSlskd {
                     Ok(_) if !self.rows_of(download).await?.is_empty() => {
                         Err(SlskdError::TakenByAnother)
                     }
+                    // A short "busy" says nothing about the peer.
+                    Err(error @ (SlskdError::RateLimited | SlskdError::Unreachable(_))) => {
+                        Err(error)
+                    }
                     // slskd said it already has the file, but we cannot see it — fail over rather than
                     // invent a QueuedAtPeer the monitor would declare lost.
                     Ok(_) | Err(_) => Ok(TransferState::Failed(FailureReason::TransferLost)),

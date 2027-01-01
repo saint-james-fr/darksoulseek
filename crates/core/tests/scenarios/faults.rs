@@ -324,11 +324,7 @@ fn a_request_that_never_reached_the_queue_is_no_queue_timeout() {
 /// slskd answers "busy" or refuses the key for a moment (it restarts, or reads its configuration again), then is fine.
 #[test]
 fn a_short_refusal_by_the_engine_costs_a_download_a_minute_not_hours() {
-    for (refusal, times) in [
-        (SlskdError::Unauthorized, 1),
-        (SlskdError::RateLimited, 8),
-        (SlskdError::TakenByAnother, 2),
-    ] {
+    for (refusal, times) in [(SlskdError::Unauthorized, 1), (SlskdError::RateLimited, 8)] {
         let (mut w, id) = hunted(&["alice"]);
         w.user().download_tracks(id, &["1"]).unwrap();
         for _ in 0..times {
@@ -340,6 +336,29 @@ fn a_short_refusal_by_the_engine_costs_a_download_a_minute_not_hours() {
 
         assert_eq!(w.view(id).summary.rollup.filed, 1, "{refusal}");
         assert_eq!(w.job_count("failed"), 0, "{refusal}");
+    }
+}
+
+/// Another release is downloading the same file from the same peer. The track waits for its turn, but not for ever: that
+/// download may have lost its owner, and never end.
+#[test]
+fn a_file_taken_by_another_release_is_waited_for_then_looked_for_elsewhere() {
+    for (times, moves_on) in [(1, false), (5, true)] {
+        let (mut w, id) = hunted(&["alice", "bob"]);
+        w.user().download_tracks(id, &["1"]).unwrap();
+        let first = release(&w, id).transfers[0].peer.clone();
+        for _ in 0..times {
+            w.slskd().fail_next(SlskdError::TakenByAnother);
+            w.run_jobs_only();
+            w.advance(Duration::from_mins(3));
+        }
+        w.run_jobs_only();
+
+        let now = release(&w, id).transfers[0].peer.clone();
+        assert_eq!(now != first, moves_on, "after {times} refusals");
+        w.run_until_idle();
+        assert_eq!(w.view(id).summary.rollup.filed, 1);
+        assert_eq!(w.peer_burns(&first.0), 0, "the peer had no part in it");
     }
 }
 
