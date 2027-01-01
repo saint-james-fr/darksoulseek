@@ -93,11 +93,26 @@ say "the session died with the process, the password did not"
 
 say "one music folder: a finished song is renamed into the library, not copied"
 docker run --rm --user 0 --entrypoint sh "$image" -ec \
-    'cd /music && mkdir library downloads incomplete && touch /downloads/song
+    'cd /music && mkdir -p library slskd/downloads slskd/incomplete && touch /downloads/song
      ln /downloads/song /incomplete/song && ln /incomplete/song /library/song'
 
 say "three music folders, as in compose files from before 2.6: each link leads to its own mount"
 docker run --rm --user 0 --entrypoint sh -v /library -v /downloads -v /incomplete "$image" -ec \
-    'for folder in library downloads incomplete; do grep -q " /music/$folder " /proc/mounts && touch "/$folder/song"; done'
+    'for folder in library slskd/downloads slskd/incomplete; do grep -q " /music/$folder " /proc/mounts; done
+     touch /library/song /downloads/song /incomplete/song'
+
+say "slskd cannot reach the library"
+for files in compose.yml "server/compose.yaml server/compose.one-folder.yaml"; do
+    args=()
+    for file in $files; do args+=(-f "$here/deploy/$file"); done
+    SLSKD_USER=x SLSKD_PASS=x SLSKD_API_KEY=x SOULSEEK_IMAGE=x DSS_MUSIC_DIR=/m DSS_LIBRARY_DIR=/m/library \
+        DSS_DATA_DIR=/x DSS_SLSKD_STATE_DIR=/x DSS_DOWNLOADS_DIR=/x DSS_INCOMPLETE_DIR=/x \
+        docker compose --env-file /dev/null "${args[@]}" config --format json |
+        python3 -c '
+import json, sys
+mounts = [v for v in json.load(sys.stdin)["services"]["slskd"]["volumes"] if v["target"].startswith("/music")]
+assert [v["target"] for v in mounts] == ["/music/slskd"], mounts
+assert mounts[0]["source"].endswith("/slskd"), mounts'
+done
 
 say "ok: login, SSE, restart survival and the music folders on $image"
