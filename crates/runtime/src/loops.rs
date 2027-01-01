@@ -99,7 +99,7 @@ pub async fn run_auto(app: App, cancel: CancellationToken) {
         tokio::select! {
             () = cancel.cancelled() => return,
             _ = interval.tick() => {
-                let facts = match LiveAuto::read(&app, &StdLibraryFs).await {
+                let facts = match LiveAuto::read(&app, Arc::new(StdLibraryFs)).await {
                     Ok(facts) => facts,
                     Err(failure) => {
                         warn!(%failure, "reading settings for the auto stages failed");

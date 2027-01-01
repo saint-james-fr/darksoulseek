@@ -208,10 +208,16 @@ const leftBehind = computed(() => (rewriting.value ? undefined : unfinishedMoves
     <UiSettingsGroup title="After an album is filed" title-id="library-handoff-title">
       <UiSettingsRow
         label="Another app manages my albums"
-        description="For example, you import albums into Apple Music, then delete them from the Library folder. They still count as in your library, and their missing files are no longer reported."
+        description="For example, you import albums into Apple Music, then delete them from the Library folder. They still count as in your library, are not downloaded again, and their missing files are not reported."
         hint="Applies at once. If the library is on an external drive, connect it before you turn this on."
+        hint-id="library-handoff-hint"
       >
-        <UiSwitch v-model="handedOff" label="Another app manages my albums" hide-label />
+        <UiSwitch
+          v-model="handedOff"
+          label="Another app manages my albums"
+          hide-label
+          aria-describedby="library-handoff-hint"
+        />
       </UiSettingsRow>
     </UiSettingsGroup>
   </UiSection>

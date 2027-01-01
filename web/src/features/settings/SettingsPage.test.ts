@@ -340,6 +340,8 @@ it("saves at once that another app manages the albums, and drops the scan that r
     name: "Another app manages my albums",
   });
   expect(handoff.checked).toBe(false);
+  const warning = document.getElementById(handoff.getAttribute("aria-describedby") ?? "");
+  expect(warning?.textContent).toContain("connect it before you turn this on");
   await userEvent.click(handoff);
 
   await waitFor(() => {

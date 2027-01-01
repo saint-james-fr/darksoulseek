@@ -7,6 +7,8 @@ const { layout = "inline" } = defineProps<{
   label?: string | undefined;
   description?: string | undefined;
   hint?: string | undefined;
+  /** For the control's `aria-describedby`, when the hint is a warning to hear before using it. */
+  hintId?: string;
   /** "inline" places the control on the trailing side; "stacked" places wide controls below the copy. */
   layout?: "inline" | "stacked";
 }>();
@@ -20,7 +22,7 @@ const { layout = "inline" } = defineProps<{
         <slot name="meta" />
       </div>
       <p v-if="description" class="description">{{ description }}</p>
-      <p v-if="hint" class="hint">{{ hint }}</p>
+      <p v-if="hint" :id="hintId" class="hint">{{ hint }}</p>
     </div>
     <div v-if="$slots.default" class="control">
       <slot />

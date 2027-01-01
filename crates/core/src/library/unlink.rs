@@ -11,6 +11,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use domain::{Input, Position, Release, ReleaseId, TrackOutcome};
+use tracing::warn;
 
 use crate::App;
 use crate::jobs::Origin;
@@ -18,7 +19,7 @@ use crate::release::store::load_release;
 use crate::settings::read_settings;
 use crate::store::StoreError;
 
-use super::fs::{LibraryFs, StdLibraryFs};
+use super::fs::{LibraryFs, SharedLibraryFs, StdLibraryFs};
 use super::identity::{holds, path_key, same_file, strip_root};
 use super::intact::is_damaged;
 use super::local_file::{LocalFileError, blocked_by_transfer, handle_refusal, path_inside_library};
@@ -172,17 +173,21 @@ impl App {
     /// Marks a library that was filled before the marker existed. A filed file in it proves that its drive is there.
     pub(crate) async fn mark_known_library(
         &self,
-        library: &dyn LibraryFs,
+        library: SharedLibraryFs,
         root: &Path,
     ) -> Result<(), StoreError> {
-        if !library.exists(&marker_path(root))
-            && self
-                .filed_under(root)
-                .await?
-                .iter()
-                .any(|path| library.exists(path))
-        {
-            mark_library(library, root);
+        if library.exists(&marker_path(root)) {
+            return Ok(());
+        }
+        let (filed, root) = (self.filed_under(root).await?, root.to_path_buf());
+        // Every filed file is asked for when none is left, so not on the async threads.
+        let marked = tokio::task::spawn_blocking(move || {
+            if filed.iter().any(|path| library.exists(path)) {
+                mark_library(library.as_ref(), &root);
+            }
+        });
+        if let Err(error) = marked.await {
+            warn!(%error, "could not look for the library's files");
         }
         Ok(())
     }

@@ -467,7 +467,7 @@ const confirmDeleteFiledTrack = async (track: TrackRow) => {
   const confirmed = await confirmAction(
     `Permanently delete “${track.title}” from the library?\n\n${path}\n\n` +
       `The file is deleted from disk and noted in the deletion log; there is no undo. ` +
-      `If another track uses this file, it stays. The track stays on the release, missing.${hunting}`,
+      `If another track uses this file, it stays. If it already left the library, nothing is deleted. The track stays on the release, missing.${hunting}`,
   );
   if (confirmed) {
     deleteFiledTrack.mutate(track.position);

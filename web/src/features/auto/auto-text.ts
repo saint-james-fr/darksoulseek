@@ -8,7 +8,7 @@ export const pausedText: Record<PausedDto, string> = {
   both_stages_off: "Both stages are off. Turn automation on to let the app start work on its own.",
   disk_full: "Free disk space is below the guard's floor. Downloads wait until there is room.",
   volume_offline:
-    "A library folder cannot be read, or the library is empty. Automation resumes when its files are back. If you emptied it yourself, put any file in it, or turn on “Another app manages my albums” in Settings → Folders.",
+    "A library folder cannot be read, or the library is empty. Automation resumes when its files are back. If you emptied it yourself, put any file in it, or turn on “Another app manages my albums” in Settings → Folders (if it is already on, turn it off and on again).",
 };
 
 /** A time of day from minutes: "01:00". */

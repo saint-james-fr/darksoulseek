@@ -1,6 +1,8 @@
 //! The auto stages as the page sees them (stories 7.1–7.4): the switches, the window, what blocks them, and how
 //! many releases each stage would feed. A pass is the user's click or the app's own loop, never an IPC timer.
 
+use std::sync::Arc;
+
 use domain::auto_plan::Paused;
 use domain::schedule::Schedule;
 use dss_core::App;
@@ -84,7 +86,7 @@ pub struct AutoView {
 async fn view(app: &App) -> Result<AutoView, CommandError> {
     let settings = app.read(read_settings).await?;
     let schedule = app.read(dss_core::settings::stored_schedule).await?;
-    let facts = LiveAuto::read(app, &StdLibraryFs).await?;
+    let facts = LiveAuto::read(app, Arc::new(StdLibraryFs)).await?;
     let preview = app.auto_preview(&facts).await?;
     Ok(AutoView {
         search_on: settings.preferences.auto_search,

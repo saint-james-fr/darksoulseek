@@ -186,15 +186,18 @@ fn a_file_another_release_uses_stays_when_this_one_lets_it_go() {
 
 #[test]
 fn a_file_that_vanished_is_cleared_without_a_log_row() {
-    let (w, id, paths, log) = filed_world("Tender Buttons", &["A1"], &["A1"]);
-    fs::remove_file(&paths[0].1).expect("the file is gone before the app looks");
+    for handoff in [false, true] {
+        let (mut w, id, paths, log) = filed_world("Tender Buttons", &["A1"], &["A1"]);
+        w.user().save_library_handoff(handoff).expect("saved");
+        fs::remove_file(&paths[0].1).expect("the file is gone before the app looks");
 
-    w.block_on(w.app().delete_filed_track(id, position("A1"), &log))
-        .expect("a vanished file is cleared, not an error");
+        w.block_on(w.app().delete_filed_track(id, position("A1"), &log))
+            .expect("a vanished file is cleared, not an error");
 
-    assert!(!log.exists(), "there is nothing to log");
-    let view = w.view(id);
-    assert!(view.tracks.iter().all(|track| !track.outcome.is_filed()));
+        assert!(!log.exists(), "there is nothing to log");
+        let view = w.view(id);
+        assert!(view.tracks.iter().all(|track| !track.outcome.is_filed()));
+    }
 }
 
 #[test]

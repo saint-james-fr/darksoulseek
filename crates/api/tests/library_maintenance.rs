@@ -18,7 +18,7 @@ use dss_api::library_maintenance::{
     MaintenanceApplyOptions, apply_library_maintenance, library_maintenance,
     load_library_maintenance,
 };
-use dss_api::settings::save_library_handoff;
+use dss_api::settings::{FoldersDto, save_folders, save_library_handoff};
 use dss_api::tools::{
     AppliedTrackDto, BatchRowDto, MaintenanceAppliedDto, read_library_path_log, rename_tracks,
 };
@@ -599,5 +599,40 @@ fn a_library_emptied_by_hand_can_be_scanned() {
         .block_on(library_maintenance(&library.api, None, |_| {}))
         .expect("the scan runs");
 
+    assert_eq!((scan.handed_over, scan.health.rows.len()), (1, 0));
+}
+
+/// The albums are in the other app, so the new folder is empty: it must not be taken for an unplugged drive.
+#[test]
+fn a_new_library_folder_is_ready_when_another_app_has_the_albums() {
+    let mut library = Library::new(&[("A1", "Paper Girl")]);
+    library.filed("A1", "Paper Girl.flac");
+    let world = &library.world;
+    let old = world.library_root();
+    let new = old.with_file_name("new-library");
+    let text = |path: &Path| path.to_str().expect("utf-8 fixture path").to_owned();
+    world
+        .block_on(save_library_handoff(world.app(), true))
+        .expect("saved");
+
+    let folders = world.folders();
+    world
+        .block_on(save_folders(
+            world.app(),
+            FoldersDto {
+                downloads: text(&folders.downloads),
+                incomplete: text(&folders.incomplete),
+                library: text(&new),
+                shared: None,
+            },
+        ))
+        .expect("the folder is saved");
+    world
+        .block_on(world.app().repoint_library_root(&old, &new))
+        .expect("the filed paths follow");
+
+    let scan = world
+        .block_on(library_maintenance(&library.api, None, |_| {}))
+        .expect("the scan runs");
     assert_eq!((scan.handed_over, scan.health.rows.len()), (1, 0));
 }

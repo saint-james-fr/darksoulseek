@@ -182,11 +182,14 @@ impl LiveAuto {
     /// The facts as they are now.
     pub async fn read(
         app: &App,
-        library: &dyn crate::library::LibraryFs,
+        library: crate::library::SharedLibraryFs,
     ) -> Result<Self, StoreError> {
         let settings = app.read(read_settings).await?;
         let library_away = match &settings.folders {
-            Some(folders) => app.library_is_away(library, &folders.library).await?,
+            Some(folders) => {
+                app.library_is_away(library.as_ref(), &folders.library)
+                    .await?
+            }
             None => false,
         };
         if let Some(folders) = &settings.folders
