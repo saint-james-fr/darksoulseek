@@ -6,7 +6,7 @@ alwaysApply: false
 
 # `src-tauri`
 
-- Composition root: the only place real adapters are constructed (HTTP clients, filesystem, clock).
+- Composition root of the desktop: real adapters (HTTP clients, filesystem, clock) are constructed here and in `crates/daemon`, nowhere else.
 - No command is written here. A command is a function in `dss-api` plus its line in `crates/api/src/commands.rs`; both
   this shell and the daemon expand that list. It returns `CommandError` (`code` + `message` on the wire).
 - Every command and event type is exported through `tauri-specta`; run `just bindings` after changing one.

@@ -79,8 +79,8 @@ decade, letter or search text, and set the days and hours they may run. The want
   <img src="site/public/img/screens/auto.webp" alt="The Auto page: the main switch, the scope, the two stages, and the hours and days it may run." width="100%">
 </p>
 
-What needs a decision waits in **Needs you**, with the reason: sources that disagree, an incomplete tracklist, a copy
-below your floor, no source yet.
+What needs a decision waits in **Needs you**, with the reason: a library that cannot take a finished download, sources
+that disagree, an incomplete tracklist, a copy below your floor.
 
 ## Repair the library you already have
 
@@ -138,10 +138,10 @@ Before the first launch:
 `darksoulseekd` runs the same core without a window, serves the browser UI over HTTP, and is meant for a machine that
 stays on.
 
-- Container: `ghcr.io/saint-james-fr/darksoulseek` (linux/amd64), tagged with the release version (for example
-  `2.1.0`) or `:latest`.
+- Container: `ghcr.io/saint-james-fr/darksoulseek` (linux/amd64), tagged with the release version or `:latest`.
 - Tarballs: `darksoulseekd-linux-x64.tar.gz`, `darksoulseekd-macos-arm64.tar.gz`, `darksoulseekd-macos-x64.tar.gz`,
-  `darksoulseekd-windows-x64.tar.gz`.
+  `darksoulseekd-windows-x64.tar.gz`. They hold the program only, without the web interface: use the container, or build
+  `web/` yourself and pass it with `--assets`.
 
 The full guide — compose file, first-run account, folder layout, TLS, PWA install, backups, upgrades and rollback —
 lives in [`deploy/README.md`](deploy/README.md). A coding agent can do the setup: the
@@ -162,8 +162,9 @@ sync.
    `Artist - Album` inside that root. A fourth field, the **shared folder**, is optional.
 2. **Discogs** — a personal access token, generated in Discogs under **Settings → Developers**. It stays in
    `secrets.json`, in the app's data folder.
-3. **Soulseek** — a Soulseek username and password for the bundled engine. Give the app its own account: signing into
-   the same account elsewhere disconnects one of the two clients.
+3. **Soulseek** — on the desktop, a Soulseek username and password for the bundled engine. Give the app its own account:
+   signing into the same account elsewhere disconnects one of the two clients. In a browser, the address and API key of
+   your slskd instead.
 
 Then forward **TCP 50300** on your router to the machine running slskd. Without it, peers cannot reach you, searches
 return fewer results, and some transfers never start. **Settings → Connections** checks the port from outside.
@@ -218,10 +219,12 @@ decision it saved. The core is Rust and the interface is Vue, the same one in th
 darksoulseek is designed to keep your collection, your files and your credentials on your machine. The one
 exception is a folder you choose to share on Soulseek.
 
-- The desktop binds nothing beyond `127.0.0.1`. The daemon serves a browser UI, but refuses a non-loopback bind
+- The desktop app itself answers only on `127.0.0.1`. The Soulseek engine also listens on TCP 50300, so that peers can
+  reach it. The daemon serves a browser UI, but refuses a non-loopback bind
   unless `--insecure` names the risk, and the shipped container publishes only to loopback.
 - Discogs tokens and Soulseek passwords live in `secrets.json` in the data folder, on the desktop and on a server. The
-  file is plain text that only its owner can read (mode `0600`), so treat a copy of the folder like a password. They are
+  file is plain text. On macOS and Linux only its owner can read it (mode `0600`); on Windows your user folder protects
+  it. Treat a copy of the folder like a password. They are
   never sent to the browser.
 - Outbound traffic is Discogs and Soulseek (through slskd), GitHub for the update check and ifconfig.co for the port
   check. There is no analytics service, no crash reporter and no backend account for the app itself.
@@ -230,8 +233,8 @@ exception is a folder you choose to share on Soulseek.
   the sign-in account, taken consistently while the daemon writes. `darksoulseekd restore` puts one back.
 
 App data lives in the platform app-data folder for `com.darksoulseek.rebuild` — on macOS,
-`~/Library/Application Support/com.darksoulseek.rebuild/`. That folder holds `app.db`, `secrets.json`
-and logs; it is what to back up, and copying it while the app is closed is enough. The desktop and the server never share a live store: quit one before the other takes the folder over.
+`~/Library/Application Support/com.darksoulseek.rebuild/`, on Windows
+`%APPDATA%\com.darksoulseek.rebuild\`. That folder holds `app.db`, `secrets.json` and logs; it is what to back up, and copying it while the app is closed is enough. The desktop and the server never share a live store: quit one before the other takes the folder over.
 
 ## Documentation
 

@@ -59,8 +59,9 @@ On the managed deployment the same is `DSS_MUSIC_DIR` and `COMPOSE_FILE` in the 
    chown -R 1000:1000 config music slskd
    printf 'SLSKD_USER=...\nSLSKD_PASS=...\nSLSKD_API_KEY=%s\n' "$(openssl rand -hex 24)" > .env
    ```
-2. Point the image at your registry (or build locally): edit `image:` in `compose.yml`, or
-   `docker compose build`.
+2. In `compose.yml`, set `image:` to `ghcr.io/saint-james-fr/darksoulseek:<version>`, with the version you want from
+   [Releases](https://github.com/saint-james-fr/darksoulseek/releases). To build it yourself instead, run
+   `docker compose build` from `deploy/` in a clone of the repository.
 3. `docker compose up -d`; both services start. The daemon is started with `--bootstrap-admin`: when the store has no
    account it creates **`admin`/`admin`**, so the first browser can reach it. Do not leave that pair in place.
    On the first sign-in the app replaces itself with **Set up your account** — choose your username and password
@@ -70,12 +71,14 @@ On the managed deployment the same is `DSS_MUSIC_DIR` and `COMPOSE_FILE` in the 
    ```sh
    docker compose run --rm darksoulseek passwd --data-dir /data --username <name>
    ```
-   and the app opens signed-in normally. Change credentials later in **Settings → Profile** (current
+   It waits without a prompt: type the password (at least 8 characters, visible on screen) and press Enter. Then sign in
+   as usual. Change credentials later in **Settings → Profile** (current
    password required; every other session is signed out).
 4. Open `http://127.0.0.1:6767` (or the host's URL), sign in (or `admin`/`admin` on a brand-new store), and finish
    onboarding **with the container paths**: folders `/library`, `/downloads`, `/incomplete`; the Discogs token; the
    slskd URL `http://slskd:5030` and the `SLSKD_API_KEY` from `.env`.
-5. Forward TCP 50300 on the router to this host. Until that is open, searches return nothing.
+5. Forward TCP 50300 on the router to this host. Until that is open, searches return fewer results and some
+   transfers never start.
 
 ## Sharing with Soulseek
 
@@ -112,11 +115,13 @@ loopback-only, so a deployment on the LAN needs a proxy (Traefik, Caddy, nginx) 
   ```
   Without a trusted network the `X-Forwarded-Proto` header is ignored, whoever sends it.
 - Five wrong passwords lock an address out for five minutes. The same flag makes the daemon read the real address from
-  the proxy's `X-Forwarded-For`; without it, everyone behind the proxy counts as one address and is locked out together.
+  the proxy's `X-Forwarded-For`; without it, everyone behind the proxy counts as one address and is locked out
+  together. Do the same when the proxy runs on the host itself: the daemon then sees Docker's address.
 
 ## Backups
 
-The backup set is `./config`. A snapshot is one folder holding the database, the secrets and the account:
+The backup set is `./config`. A snapshot is one folder holding the database, the secrets and the account. It does not
+hold your music, `.env` or slskd's folder, and old snapshots are never deleted: copy them to another disk.
 
 ```sh
 docker exec darksoulseek darksoulseekd backup --data-dir /data
@@ -147,6 +152,9 @@ the same way. A snapshot taken by an older release has no `password` file: the a
 
 ## Upgrades and rollback
 
+Change the version in `image:` first. A release can also change the rest of `compose.yml`, which sets the slskd version
+too, so compare yours with the new one. Then:
+
 ```sh
 docker compose pull && docker compose up -d
 ```
@@ -157,14 +165,17 @@ rather than corrupting it, so going back takes both steps, in this order:
 1. Restore `/data/backups/pre-migration-v<n>-<seconds>` as above, with the image you have now, but do not start it.
 2. Set `image:` (or `SOULSEEK_IMAGE`) to the previous version, then `docker compose up -d`.
 
+When the upgrade made no `pre-migration` folder, the format did not change: step 2 is enough.
+
 Copies of `compose.yml` made before slskd ran as uid 1000 leave root-owned files behind. When you take the new copy, stop
 slskd and run the `chown` of [First run](#first-run) once more, or slskd cannot write its own folder.
 
 ## Logs
 
-`docker logs darksoulseek` is the live stream; the daemon also keeps `/data/darksoulseek.2026-12-01.log` (daily
-rotation, seven kept) for `docker cp darksoulseek:/data/ ./`. Both are bounded: the compose file sets the engine's
-`json-file` rotation, the file rotates itself from the data folder.
+`docker logs darksoulseek` is the live stream; the daemon also keeps `/data/darksoulseek.<date>.log` (daily
+rotation, seven kept), which is in `./config` on the host. Share only those files:
+the same folder holds your secrets. Both are bounded: the compose file sets the engine's `json-file` rotation, the file
+rotates itself from the data folder.
 
 ## CLI, from the host
 
@@ -188,7 +199,7 @@ docker exec darksoulseek darksoulseekd backup --data-dir /data    # a snapshot n
   daemon on the same origin it logs in to.
 - **Engine never turns ready** — the slskd URL is `http://slskd:5030` on the compose network and the API key must
   match `SLSKD_API_KEY`.
-- **Searches return nothing** — TCP 50300 is not forwarded.
+- **Searches find little or nothing** — TCP 50300 is probably not forwarded.
 
 ## Managed server deployment (`deploy/server/`)
 
@@ -205,7 +216,7 @@ no host names, IPs, tailnet names or bucket names.
 | slskd state | `DSS_SLSKD_STATE_DIR` → `/app` |
 | Library | `DSS_LIBRARY_DIR` → `/library` |
 | Downloads / incomplete | `DSS_DOWNLOADS_DIR`, `DSS_INCOMPLETE_DIR` |
-| The three on one disk | `DSS_MUSIC_DIR` → `/music`, instead of the three above |
+| The three on one disk | `DSS_MUSIC_DIR` → `/music`. The three above stay in `.env` too |
 | Shared with Soulseek (optional) | `DSS_SHARE_DIR` → `/shared`, read-only |
 | Loopback | `127.0.0.1:${DSS_PORT:-8088}` |
 | LAN | `http://${DSS_SERVER_NAME}/` (nginx template + mDNS) |
@@ -219,7 +230,7 @@ First run, in order:
 
 ```sh
 # 1. On the target: copy deploy/server/.env.example to ~/soulseekd/.env, fill DSS_* and the Soulseek keys, chmod 600,
-#    create the four host directories and chown them to 1000:1000.
+#    create the five host directories and chown them to 1000:1000.
 just deploy-server-seed     # only when migrating an existing desktop store
 just deploy-server          # build here, stream the image, compose up (loopback only)
 just deploy-server-host     # render/install nginx + mDNS + Tailscale Service from the target .env

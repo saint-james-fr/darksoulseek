@@ -6,7 +6,7 @@ PRs run **Check** (parallel **gate** legs + **slskd contract**). Issues: [triage
 
 | Job | Runs | Local mirror |
 |-----|------|----------------|
-| **gate (rust)** | `scripts/check-ci.sh rust` | PR: `just check-changed` (Rust half); push **develop**: `just check` Rust + `scripts/check-corpus.sh` + advisories |
+| **gate (rust)** | `scripts/check-ci.sh rust` | PR: `just check-changed` (Rust half) + advisories; push **develop**: `just check` Rust + `scripts/check-corpus.sh` + advisories |
 | **gate (web)** | `scripts/check-ci.sh web` | PR: `just check-changed` (web half); push **develop**: `just check` web half |
 | **slskd contract** | `DSS_ALLOW_NETWORK_TESTS=1 just test-contract` | same |
 
@@ -29,7 +29,7 @@ The contract pulls Docker on every PR (parallel job), and runs alone every Monda
 | Any Rust | ~5–12 min plus Tauri's system packages (**no nextest** on PR) | parallel | ~1.5 min | **~6–14 min** |
 
 Same pattern as **corpus**: a PR proves compile + lint + contract; the **push to `develop`** runs workspace nextest +
-corpus (~35 min rust leg). Online precedent: [Zed selective `rdeps()`](https://github.com/zed-industries/zed/blob/main/.github/workflows/run_tests.yml), [nextest archive + partition](https://nexte.st/docs/ci-features/partitioning/) if we need faster full-suite wall-clock later.
+corpus. Online precedent: [Zed selective `rdeps()`](https://github.com/zed-industries/zed/blob/main/.github/workflows/run_tests.yml), [nextest archive + partition](https://nexte.st/docs/ci-features/partitioning/) if we need faster full-suite wall-clock later.
 
 ## Agent habits
 
@@ -65,6 +65,9 @@ Keep a release fast and dependable:
 
 ### Release day
 
+First merge the draft PRs that hold the public docs of this release's features, and write
+`.github/release-notes/v<VERSION>.md`: both must be in the tagged commit.
+
 1. **Native arm64 build (optional, maintainer's Mac).** Cross-compiling the arm64 desktop on an Intel runner takes over an
    hour. The repo is public, so never leave a self-hosted runner up: start a one-job runner (`release-mac-runner`, a script on
    that Mac) in the background **before** pushing the tag. It sets the repo variable `MACOS_ARM64_RUNNER`, which
@@ -74,6 +77,9 @@ Keep a release fast and dependable:
    admin bypasses the branch ruleset). A release PR would be rebased, get new SHAs, and make `main` diverge.
 3. **Check the server on mele first:** `/healthz` of its `soulseekd` must return the new version. If it does not, do not tag.
 4. **Tag that commit** `v<VERSION>` and push the tag.
+5. **Publish the site** once the GitHub release exists: `site/deploy.sh` from the tagged commit. Nothing does it for you, and
+   until then the site offers the previous version. Check that <https://darksoulseek.maxencerobinet.fr/docs.html> names the
+   new one.
 
 The desktop pipeline mirrors local release day:
 
@@ -103,8 +109,8 @@ arrive there automatically.
 
 ## Branch protection
 
-The repo is public, so rulesets are available: `main` has one, which admins bypass on release day. The checks to require
-are **gate (rust)**, **gate (web)** and **slskd contract**. See [branch-protection.md](branch-protection.md).
+The ruleset named `main` covers `main` and `develop`; admins bypass it on release day. Another one protects the `v*` tags.
+The required checks are **gate (rust)**, **gate (web)** and **slskd contract**. See [branch-protection.md](branch-protection.md).
 
 ## Not on every PR
 
@@ -115,6 +121,6 @@ are **gate (rust)**, **gate (web)** and **slskd contract**. See [branch-protecti
 | Full workspace `just check` | Push to **develop** |
 | Release perf benches | `just verify-release` |
 | `smoke-image` | before an image is pushed (develop and release), and by hand |
-| macOS Tauri bundle | release day |
+| macOS Tauri bundle | every night on `develop`, and release day |
 
 Setup: `scripts/ci-setup.sh`, `rust-toolchain.toml`, `.nvmrc`, `web/yarn.lock`. `cargo-machete` 0.9.1 is cached in Actions.

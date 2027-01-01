@@ -8,7 +8,7 @@ alwaysApply: false
 
 - Layout: `app/` (router, shell, providers), `features/<name>/` (views, composables, queries), `shared/` (`ui`
   primitives and tokens, `ipc`, utils). A feature never imports another feature.
-- Server state: TanStack Vue Query. UI state only: Pinia. Routes: Vue Router.
+- Server state: TanStack Vue Query. UI state: refs and composables, no store library. Routes: Vue Router.
 - Only `shared/ipc` talks to Tauri; nothing imports the generated bindings directly.
 - Cache invalidation lives in one module (`notice → query keys`), typed exhaustively over `Notice["kind"]`.
 - No polling (`setInterval` is banned): the backend sends notices.

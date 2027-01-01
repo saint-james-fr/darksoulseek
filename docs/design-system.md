@@ -44,10 +44,9 @@ utilities. A token that exists for one component belongs in that component as a 
 When a token maps to a utility, add the theme key too, so `tokens.test.ts` can see it used.
 
 Rows marked † are designed but not yet in `tokens.css`: they arrive with the first component that uses them,
-since an unused token fails the test above. The app shell (M1) brought chrome, the opaque line, the rail width and `--space-2xl`; vibrancy and
+since an unused token fails the test above. The app shell (M1) brought chrome, the opaque line, the rail width and `--space-2xl`; the rail's vibrancy and
 `--color-line-strong` wait for a translucent rail. The narrow layout brought the drawer and bottom-sheet motion
-(`--radius-lg`, `--shadow-lg`, `--ease-drawer`, `--duration-normal`), the tap size and the shell breakpoint; popovers and menus
-(M2) still bring `--shadow-md` and the layers.
+(`--radius-lg`, `--shadow-lg`, `--ease-drawer`, `--duration-normal`), the tap size and the shell breakpoint.
 
 ## Tailwind theme
 
@@ -228,8 +227,8 @@ status and description, never the actions.
 
 ## Tokens
 
-The _Today_ column is the name in today's `web/src/tokens.css` or `macos-native.css`, so ports can be read side
-by side. Today's legacy aliases (`--text`, `--muted`, `--surface`, `--success`, …) have no equivalent: each maps to
+The _Today_ column is history: the name in the stylesheets before the port (`web/src/tokens.css`, `macos-native.css`),
+which are gone. Today's legacy aliases (`--text`, `--muted`, `--surface`, `--success`, …) have no equivalent: each maps to
 the token in its row.
 
 ### Surfaces
@@ -245,8 +244,8 @@ the token in its row.
 | `--color-selected`        | fg 8%      | fg 8%      | Selected row or nav item                     | `--surface-active`     |
 | `--color-pressed`         | fg 12%     | fg 12%     | Pressed overlay                              | `--surface-pressed`    |
 | `--color-vibrancy-rail` † | chrome 78% | chrome 78% | Rail background, with `--blur-vibrancy`      | `--vibrancy-rail`      |
-| `--color-vibrancy-bar` †  | panel 82%  | panel 82%  | Floating bars, sheets, toasts                | `--vibrancy-bar`       |
-| `--color-scrim` †         | bg 36%     | bg 36%     | Behind a sheet                               | `--modal-scrim`        |
+| `--color-vibrancy-bar`    | white 72%  | `#2c2c2e` 72% | Floating glass bars (the selection bar), with `--blur-vibrancy` | `--vibrancy-bar` |
+| `--color-scrim`           | black 18%  | black 46%  | Behind a sheet                               | `--modal-scrim`        |
 
 ### Lines
 
@@ -338,7 +337,7 @@ for inputs). The app has one, in the accent color, like macOS.
 
 `--font-sans` is the system stack (SF Pro on macOS, Segoe UI Variable on Windows); `--font-mono` is the system
 monospace for diagnostic payloads and paths. Weights: `--font-weight-medium` 500, `-semibold` 600, `-bold` 700;
-regular is the inherited default, so it has no token. Today's 550, 560,
+regular is the inherited default, and `--font-weight-regular` 400 sets it back inside bolder text. Today's 550, 560,
 620 and 650 round to the nearest of these. Today's 14px (20 uses) becomes body or title-3 depending on whether
 it's text or a heading; 10px, 16px and 18px go the same way.
 
@@ -404,15 +403,14 @@ coarse-pointer overrides (32/36px controls on touch screens) are replaced by `--
 | `--radius-lg`            | 10px                        | Sheets                                  | `--r-lg`                          |
 | `--radius-pill`          | 999px                       | Pills                                   | literal 999px                     |
 | `--shadow-sm`            | ring + 1px soft             | Selected segment, primary button, cards | `--shadow-sm`                     |
-| `--shadow-md` †          | ring + 4px/16px             | Popovers, menus                         | `--shadow-md`, `--shadow-popover` |
 | `--shadow-lg`            | ring + 16px/48px            | Sheets, the navigation drawer           | `--shadow-lg`                     |
+| `--shadow-overlay`       | 12px/40px                   | Palette, panels and toasts over the page | `--shadow-md`, `--shadow-popover` |
 | `--shadow-inset`         | inset 0.5px                 | Recessed fields, segment track          | literal                           |
 | `--shadow-focus`         | 3px `--color-focus-halo`    | Text field focus halo                   | literal                           |
 | `--shadow-invalid-focus` | 3px `--color-invalid-halo`  | Focus halo on a field with an error     | literal                           |
-| `--blur-vibrancy` †      | `saturate(180%) blur(20px)` | Rail, floating bars, sheets, toasts     | literal (16–24px)                 |
-| `--layer-raised` †       | 1                           | Sticky headers inside a list            | literal                           |
-| `--layer-popover` †      | 50                          | Popovers and menus                      | literal                           |
-| `--layer-sheet` †        | 60                          | Sheets and their scrim                  | literal                           |
+| `--blur-vibrancy`        | `blur(20px) saturate(1.4)`  | Floating glass bars                     | literal (16–24px)                 |
+| `--z-dock`               | 10                          | Bars over the page content              | literal                           |
+| `--z-overlay`            | 50                          | Palette, popovers, menus and sheets     | literal                           |
 | `--z-toast`              | 60                          | Toasts, above every other layer         | literal                           |
 
 Elevation shadows start with a 0.5px hairline ring, which gives macOS edges without a visible border. Their soft
@@ -438,7 +436,7 @@ each handle it.
 ## Primitives
 
 Each primitive is a component in `web/src/shared/ui/` that owns its look (theme utilities, not a caller's classes)
-and has a component test for its props, states and roles. Variants are props, never classes a caller adds; the
+and, when it has behaviour of its own, has a component test for its props, states and roles. Variants are props, never classes a caller adds; the
 component exposes them as `data-*` attributes (`data-variant`, `data-size`, `data-tone`), which its tests and callers'
 selectors use. The component chooses the utility set from the prop, so two variants cannot fight over one property.
 `Button`, `Cover`, `Checkbox` and `ListRow` are on the theme; primitives not yet touched keep their scoped CSS until
@@ -472,8 +470,7 @@ were moved up from the later list when the doc was approved.
 | `PageHeader`       | Page eyebrow, title, live status, description and trailing actions                                  | `title`, `titleId` (for the page's `aria-labelledby`), `eyebrow`, `description`; slots `leading`, `status`, `actions`                                                                          | `h1`; the eyebrow, title, status and description are the window's drag zone (`data-tauri-drag-region`), the actions aren't                              | `.page-header`, `.page-title`                                                                          |
 | `Section` | One titled part of a page: a Settings section, a Setup step | `title`, `note` (one or two sentences, at most 60ch wide), default slot | A `<section>` named by its own `h2`; other attributes (`aria-busy`, `tabindex`) reach the section | `.section`, `.section-head`, `.section-note` |
 | `SidePane` | A secondary pane over the page: Sources, the Maintenance inspectors | `open`, `title`, `subtitle`, `label` (its steady name when the title is a live line); slots default and `footer`; emits `close` | Docked at the trailing edge, a bottom sheet under `max-shell`; `role="complementary"`; takes the focus on open and gives it back; Escape, the scrim and the close button emit `close` | — |
-| `Toolbar`          | A row of controls above a list                                                                      | `label`; slots default and `end`                                                                                                                                                               | `role="group"` named by `label`                                                                                                                         | `.library-toolbar`, `.filter-toolbar`, `.list-head`                                                    |
-| `NavItem`          | Rail destination with icon, label, count, shortcut                                                  | `label`, `icon`, `href`, `current`, `count`, `countTone`, `shortcut` (`Meta+1` form)                                                                                                           | A link with `aria-current="page"` and `aria-keyshortcuts` from `shortcut`; the visible glyphs (`⌘1`, from `shortcut.ts`) are hidden from screen readers | `.rail-dest`, `.menu-subnav a`                                                                         |
+| `NavItem`          | Rail destination with icon, label and count                                                  | `label`, `icon`, `href`, `current`, `count`, `countTone`                                                                                                           | A link with `aria-current="page"`. The ⌘-digit shortcuts live in `AppShell.vue` and are not printed | `.rail-dest`, `.menu-subnav a`                                                                         |
 | `Kbd`              | Keyboard shortcut hint                                                                              | `keys`                                                                                                                                                                                         | `<kbd>`                                                                                                                                                 | `.kbd`, `.rail-kbd`                                                                                    |
 | `Checkbox`         | Boolean choice, like ticking a track                                                                | `modelValue`, `label`, `hideLabel`, `disabled`                                                                                                                                                 | Native checkbox wrapped in its label                                                                                                                    | native checkbox + `accent-color`                                                                       |
 | `Switch`           | A setting that applies at once                                                                      | `modelValue`, `label`, `disabled`                                                                                                                                                              | Native checkbox with `role="switch"`                                                                                                                    | settings checkboxes                                                                                    |
@@ -493,8 +490,6 @@ inspector) it opens on its own, and the pick stays under the field as a card.
 | ----------------- | ---------------------------------------- | ------------------ | --------------------------------------------------- |
 | `Sheet`           | Modal dialog on a scrim (`<dialog>`)     | M2 (resolution)    | `.modal-backdrop`, `.modal-sheet`, `.confirm-sheet` |
 | `Popover`         | Anchored floating panel (the row menu is the first use) | M2 (search editor) | `.search-editor-popover`, `.command-list`           |
-| `SelectionBar`    | Floating bar for bulk actions            | M4                 | `.selection-bar`                                    |
-| `CommandPalette`  | ⌘K palette (composes `Sheet` and `Menu`) | M5                 | `CommandPalette`                                    |
 
 ## Today's styles, mapped
 

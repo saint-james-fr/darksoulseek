@@ -6,7 +6,7 @@ alwaysApply: false
 
 # web
 
-`AGENTS.md` covers `features/` layout, Vue Query, Pinia, `shared/ipc`, and notice-driven cache updates.
+`vue-features.mdc` covers the `features/` layout, Vue Query, `shared/ipc` and notice-driven cache updates.
 
 ## Styling (lint-enforced)
 

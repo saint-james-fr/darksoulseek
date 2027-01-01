@@ -11,7 +11,7 @@ alwaysApply: false
 - **Domain rules** — table tests: `ReleaseBuilder` → one `Input` → assert on `Decision`.
 - **Invariants** — `proptest` sequences in `crates/domain/tests/properties.rs`.
 - **Journeys** — `dss_testkit::World`, scenarios in `crates/core/tests/scenarios/`; act with `w.user()`, `w.slskd.peer()`, `w.run_until_idle()`, `w.advance()`; assert `w.view`, `w.notices()`, `w.history()`.
-- **`insta`** — user-facing copy only, not full state dumps.
+- **`insta`** — the schema snapshot only, not state dumps.
 - **Web** — Testing Library (roles/labels) + typed IPC mock; no real timers.
 - **Browser** — vitest first; then `yarn dev` + `audit.html` or `just dev-web --scratch-*` — `docs/agents/verify-ui.md`.
 - **Debug** — `cargo nextest run -p dss-core --no-tests=fail --success-output immediate <scenario>` prints the release timeline.

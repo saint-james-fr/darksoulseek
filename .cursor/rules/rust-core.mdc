@@ -11,10 +11,10 @@ alwaysApply: false
 - Modules are by capability and own their SQL (`release/`, `search/`, `transfer/`, `library/`, `collection/`…).
   `store/` only opens connections, runs the writer thread and migrations. `jobs/` is the generic runtime.
 - Jobs are idempotent: a re-run after a crash (expired lease) must be harmless. Use `dedupe_key` and `serial_key`.
-- Ports (`Arc<dyn …>` in `Deps`) exist only for out-of-process systems: slskd, Discogs, clock, filesystem, tagger.
+- Ports (traits, passed in by the shells) exist only for out-of-process systems: slskd, Discogs, clock, filesystem, tagger.
 - Async: never hold a lock across `.await`; SQLite and filesystem work run in `spawn_blocking` or on the writer
   thread; bounded channels; one `JoinSet` + `CancellationToken` for long-lived tasks.
-- Errors: `thiserror` where code matches (`SlskdError`, `JobError::{Retryable, Permanent}`, `CommandError`),
+- Errors: `thiserror` where code matches (`SlskdError`, `JobError::{Retry, Permanent}`, `CommandError`),
   `#[source]` on wrapped errors.
 - Parse at boundaries: slskd/Discogs JSON, settings and job payloads become typed values in the adapter.
 - See the `rust-skills` skill: `async-*`, `err-*`, `api-parse-dont-validate`.
