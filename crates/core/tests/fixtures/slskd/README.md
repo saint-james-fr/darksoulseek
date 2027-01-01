@@ -14,7 +14,7 @@ Recorded from the pinned binary, logged out (no Soulseek account), 2026-11-17:
 Unknown ids answer 404 with an empty body on `GET`, `PUT` and `DELETE /searches/{id}` and on `/responses`.
 Stopping a finished search answers 200; deleting answers 204.
 
-Built to the shape confirmed on a real search (`docs/plans/slskd-api-notes.md`, 2026-10-20), because a logged-out
+Built to the shape confirmed on a real search (2026-10-20), because a logged-out
 slskd finds nothing:
 
 - `responses.json`: two peers. The FLAC files have an empty `extension` and a null `bitRate`, as recorded then;

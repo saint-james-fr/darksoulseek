@@ -59,7 +59,7 @@ export const WORKFLOW_STEPS: readonly WorkflowStep[] = [
     title: "Hunt",
     icon: "search",
     summary:
-      "Start a hunt on one record or a filtered slice. Searches run in the background and rank sources by track coverage first, then format.",
+      "Start a hunt on one record or a filtered slice. Searches run in the background. Sources that meet your quality floor come first, then track coverage, then format.",
     to: { name: "hunts" },
     linkLabel: "Open Hunts",
   },
@@ -90,13 +90,13 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "basics",
     question: "What is each page in the sidebar for?",
     paragraphs: [
-      "The sidebar is split into three working areas — Library, Hunt, and Needs you — plus Statistics, Help, Settings, and Soulseek status at the bottom.",
+      "The sidebar is split into three working areas — Library, Hunt, and Needs you — plus Statistics, Help, and Settings at the bottom.",
     ],
     bullets: [
       "Library (Collection, Wantlist, Other, Maintenance): browse your synced Discogs records and maintain filed audio.",
       "Hunt (Active hunts, Manual search, Transfers, Handling, Auto): monitor running searches, type custom Soulseek queries, watch downloads, review automatic retries, and configure unattended automation.",
-      "Needs you: the inbox for releases that require a human decision — broken writes, files the library cannot take, disagreeing sources, incomplete albums, exhausted retries, below-floor copies, or fuzzy matches.",
-      "Soulseek engine (bottom of the sidebar): a green / orange / red light for the connection. It opens Settings → Soulseek, where the engine, its account and the fixes live.",
+      "Needs you: the releases that require a human decision — broken writes, files the library cannot take, disagreeing sources, incomplete albums, exhausted retries, below-floor copies, or fuzzy matches.",
+      "Settings → Soulseek: the connection status, as a green / orange / red light, with the engine and its account.",
     ],
     links: [
       { label: "Collection", to: listLink("library") },
@@ -136,7 +136,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "basics",
     question: "Is there a command palette?",
     paragraphs: [
-      "Press ⌘K from anywhere to open the command palette, then type to jump straight to a release or any page in the app.",
+      "Click Search in the sidebar, or press ⌘K on a Mac, to open the command palette. Then type to jump straight to a release or any page in the app.",
       "Press F8 to move to the newest notification. Escape dismisses it and takes you back to where you were.",
     ],
     keywords: "command palette keyboard shortcut cmd k jump f8 notification toast",
@@ -156,7 +156,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "hunting",
     question: "How are search results ranked?",
     paragraphs: [
-      "darksoulseek ranks folders by Discogs track coverage first, then by your Format order. A folder that matches 8 of 8 tracks in MP3 320 beats a folder that only matches 1 track in FLAC.",
+      "Folders at or above your quality floor always come before folders below it. Among them, Discogs track coverage comes first, then your Format order: a folder that matches 8 of 8 tracks in MP3 320 beats a folder that only matches 1 track in FLAC.",
       "When two sources cover the same tracks, your Format order (WAV, FLAC, ALAC, MP3 320, Low MP3, Any other format — customizable in Settings → Quality) breaks the tie.",
     ],
     links: [{ label: "Quality settings", to: { name: "settings", query: { section: "quality" } } }],
@@ -168,7 +168,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: "What happens when the only copies found are below my quality floor?",
     paragraphs: [
       "Your quality floor sets the lowest format the app will download automatically. If every copy found sits below that bar, the release moves to Needs you → Under your floor instead of downloading.",
-      "Hunting continues in the background in case a better copy appears later. Automation never crosses your floor, but you can always open the release and click Take anyway if you want that copy.",
+      "Automation never crosses your floor: open the release and click Take anyway if you want that copy. The app does not search again by itself for a track it found below your floor. To look for a better copy, stop the hunt on the release page and start it again.",
     ],
     links: [
       { label: "Quality settings", to: { name: "settings", query: { section: "quality" } } },
@@ -194,9 +194,9 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "downloads",
     question: "What happens if a download fails, stalls, or a peer goes offline?",
     paragraphs: [
-      "If another ranked source above your quality floor holds the track, darksoulseek automatically fails over to it. When retries are needed, the track waits on a growing schedule: 30 minutes, 1 hour, 2 hours, 4 hours, and 24 hours (up to 5 automatic attempts).",
+      "If another ranked source above your quality floor holds the track, darksoulseek automatically fails over to it. When retries are needed, the track waits on a growing schedule: 30 minutes, 1 hour, 2 hours, then 4 hours (5 attempts in all).",
       "Wait timers are saved from the moment of failure, so quitting and reopening the app does not reset them. Open Handling to see every waiting track, its attempt count, and a Try now button to skip the wait.",
-      "Once all 5 automatic attempts are spent, the app runs one fresh release search above your floor before stopping and moving the release to Needs you → Out of retries.",
+      "Once all 5 attempts are spent, the release shows in Needs you → Out of retries and the app searches once more. If that finds nothing on a release you are hunting, its normal search schedule takes over.",
     ],
     links: [
       { label: "Open Handling", to: { name: "handling" } },
@@ -239,13 +239,13 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
       "Needs you collects releases where automatic work deliberately stopped so you can make the call. The lists are ordered by urgency; the first 8 count toward the sidebar badge, while No source is informational only.",
     ],
     bullets: [
-      "Errored: a download or library write failed in a way retrying cannot fix (for example, a folder permission or path error).",
-      "Waiting to be filed: a download is finished, but the library folder is missing, empty or its disk is full. Nothing is lost: the file is filed by itself once the folder is back or there is space. If you emptied the library on purpose, put any file in it, or turn on “Another app manages my albums” in Settings → Folders (if it is already on, turn it off and on again).",
-      "Sources disagree: the highest-quality folder and the most complete folder are different uploads. Open Compare to choose a full folder or cherry-pick tracks.",
+      "Errored: a finished download could not be written to the library in a way retrying cannot fix (for example, a folder permission or path error).",
+      "Waiting to be filed: a download is finished, but the library folder is missing, its disk is full, or it is empty without its hidden file (.darksoulseek-library). Nothing is lost: the file is filed by itself once the folder is back or there is space. If you emptied the library on purpose, put any file in it, or turn on “Another app manages my albums” in Settings → Folders (if it is already on, turn it off and on again).",
+      "Sources disagree: the highest-quality folder and the most complete folder are different uploads. Open Sources on the release page to take one folder or pick track by track.",
       "Incomplete tracklist: part of the album is already filed in your library while other wanted tracks are still missing and not downloading.",
-      "Out of retries: all 5 automatic download retries were spent and a final release search did not resolve it.",
+      "Out of retries: all 5 download attempts were spent. Retry a track, or pick another source.",
       "Search stopped: a search was interrupted before finishing (for example, Soulseek disconnected mid-search). Hunt again once connected.",
-      "Under your floor: only copies below your quality floor were found. Background hunting continues, or click Take anyway.",
+      "Under your floor: only copies below your quality floor were found. Click Take anyway, or stop the hunt and start it again to look for a better copy.",
       "Unverified match: a peer's filename only loosely matches the Discogs track title (such as a remix or live note). The app never downloads fuzzy matches automatically.",
       "No source (not badged): searched 3+ times with nothing usable yet. Shows when it was last tried while slower background checks continue.",
     ],
@@ -254,15 +254,15 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
       "lanes badge errored waiting filed contested incomplete retries stopped floor unverified no source",
   },
   {
-    id: "compare-and-cherry-pick",
+    id: "choose-between-sources",
     topic: "needs-you",
-    question: "How do Compare and Cherry-pick work when sources disagree?",
+    question: "How do I choose when sources disagree?",
     paragraphs: [
-      "When the best-sounding copy and the most complete copy come from different peers, open Compare on the release page to line up candidate folders side by side against the Discogs tracklist.",
-      "You can take one complete folder, or switch to Cherry-pick to check only the specific tracks you want from any source. Nothing is pre-selected in Cherry-pick, so you only download what you explicitly pick.",
+      "When the best-sounding copy and the most complete copy come from different peers, open Sources on the release page. It lists each folder with a dot for every track it has, and the best picks are already circled.",
+      "Click a dot to change a pick, then Download. To take files from one folder only, open that folder, tick the files you want and use its own Download button. Reset to best brings the first picks back.",
     ],
     links: [{ label: "Sources disagree", to: { name: "needs-you", params: { lane: "contested" } } }],
-    keywords: "compare contested cherry pick partial mix",
+    keywords: "compare contested cherry pick partial mix sources pane",
   },
 
   // Auto
@@ -286,7 +286,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: "Why is Auto paused, and how does the Schedule window work?",
     paragraphs: [
       "On the Auto page, the Window panel lets you pick which days of the week and which hours of the day Auto may start new work (including overnight windows like 22:00–06:00, or Full day).",
-      "Auto pauses automatically rather than guessing whenever free disk space drops below the safety guard or a configured folder cannot be read, or the library folder is suddenly empty. Releases that need a decision are skipped and left in Needs you. Your own manual clicks always run even when Auto is paused or outside its window.",
+      "Auto pauses automatically rather than guessing whenever less than 50 GB is free, a configured folder cannot be read, or the library folder is empty without its hidden file (.darksoulseek-library). Releases that need a decision are skipped and left in Needs you. Your own clicks work when Auto is off or outside its window, but downloads still wait for disk space and readable folders.",
     ],
     links: [{ label: "Open Auto", to: { name: "auto" } }],
     keywords: "paused schedule window overnight disk full volume offline",
@@ -309,7 +309,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "library",
     question: "Can I import my albums into Apple Music and delete them here?",
     paragraphs: [
-      "Yes. Turn on “Another app manages my albums” in Settings → Folders. Once an album is filed, import it into the other app with a copy of its own, then delete the album folder from your Library folder. Keep the Library folder itself.",
+      "Yes. Turn on “Another app manages my albums” in Settings → Folders. Once an album is filed, import it into the other app with a copy of its own, then delete the album folder from your Library folder. Keep the Library folder itself, and the hidden file .darksoulseek-library in it.",
       "The album still counts as in your library: it is not hunted or downloaded again, and Maintenance no longer lists its missing files. To get a track again, open its … menu on the release page and choose “Delete file from library”. Nothing is deleted if the file already left: the track is missing again and can be downloaded.",
     ],
     links: [{ label: "Folder settings", to: { name: "settings", query: { section: "folders" } } }],
@@ -322,8 +322,8 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     paragraphs: [
       "Maintenance is one library scan, then tabs to work through findings: Names & tags, Broken files (tracks whose file is missing or cannot be read; missing ones are left out when another app manages your albums), Rescue missing, Untracked, Orphan folders (map a whole folder to Discogs), Extra in folder, Duplicates (pick a keeper and drop copies, or choose the track a shared file belongs to), and Bulk plan (optional retags, duplicate deletes, and clearing broken references, all from the saved report). Row and tab actions update the library right away; the page reloads your last completed scan when you return.",
       "Each finished scan saves maintenance-*.md and .json under the data folder. Bulk apply never rescans — it only runs what that report lists, and it looks at each copy again before deleting it: the better file must still be there, filed and playable. Clearing a broken reference checks the disk again too, so a drive that was away during the scan costs nothing. After apply, scan again when you want a fresh report. The hub Report cell opens .md / .json for the latest run; click the count for Settings → Scan reports.",
-      "Deletes and renames are noted in the deletion log and the rename log (library-deletes.tsv and library-renames.tsv in the data folder). Open them from the Maintenance page or reveal them on desktop. Bulk apply also notes deleted duplicates in the deletion log, and renaming one row is noted like renaming many. Release → Check files opens Maintenance for one album only.",
-      "On a release page, each track row's … menu can permanently delete that copy from the library (file plus a delete-log row) or remove the row from the release; the release's own … menu can delete every filed file. A file that another track uses stays, and only the track you chose is missing again. There is no undo. Manual search starts from either menu with the artist and track (or release) already in the fields.",
+      "Deletes and renames are noted in the deletion log and the rename log (library-deletes.tsv and library-renames.tsv in the data folder). Open them from the Maintenance page; on desktop it shows where the file is. Bulk apply also notes deleted duplicates in the deletion log, and renaming one row is noted like renaming many. Release → Check files opens Maintenance for one album only.",
+      "On a release page, each track row's … menu can permanently delete that copy from the library (file plus a delete-log row) or remove the row from the release; the release's own … menu has Delete library files for all of them. A file that another track uses stays, and only the track you chose is missing again. There is no undo. Manual search starts from either menu with the artist and track (or release) already in the fields.",
     ],
     links: [
       { label: "Maintenance", to: { name: "library-maintenance" } },
@@ -340,7 +340,7 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     question: "Why does Port forwarding matter, and where do I check if everything is healthy?",
     paragraphs: [
       "Soulseek peers send search results and connect to you over your inbound TCP port (default 50300). If that port is closed on your router, searches return fewer results and some peers cannot transfer to you.",
-      "Open Settings → Connections (or Soulseek in the sidebar) to check the engine, your inbound port from outside, and whether all three folders are readable.",
+      "Open Settings → Connections to check the engine, your inbound port from outside, and whether all three folders are readable.",
     ],
     links: [
       { label: "Connections", to: { name: "settings", query: { section: "connections" } } },

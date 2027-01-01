@@ -165,8 +165,8 @@ const busy = computed(
 
       <UiSettingsRow
         label="Stop all automation"
-        description="Turns off both Auto search and Auto download and clears the search queue in one step. Turning Auto back on resumes the hunts."
-        :hint="`Currently: Auto search ${view.autoSearch ? 'on' : 'off'} · Auto download ${view.autoTransfer ? 'on' : 'off'}.`"
+        description="Turns off both Auto hunt and Auto download and clears the search queue in one step. Turning Auto back on resumes the hunts."
+        :hint="`Currently: Auto hunt ${view.autoSearch ? 'on' : 'off'} · Auto download ${view.autoTransfer ? 'on' : 'off'}.`"
       >
         <div v-if="confirming !== 'automation'" class="auto-stop">
           <UiCheckbox
