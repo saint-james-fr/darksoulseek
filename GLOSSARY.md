@@ -192,11 +192,11 @@ Rewrite stored file and album folder paths after you moved the library root on d
 _Avoid_: Move library, migrate (repoint does not relocate bytes).
 
 **Library marker**:
-The hidden file `.darksoulseek-library` at the root of the Library. While it is there, an empty Library was emptied on purpose; without it, an empty Library counts as an unplugged drive. Not in 2.6.1: it comes with the next release.
+The hidden file `.darksoulseek-library` at the root of the Library. While it is there, an empty Library was emptied on purpose; without it, an empty Library counts as an unplugged drive.
 _Avoid_: Lock file (it locks nothing).
 
 **Handoff**:
-The setting "Another app manages my albums". A filed track whose file left the Library stays a **filed track**: it is not hunted again and is not a broken file. Not in 2.6.1: it comes with the next release.
+The setting "Another app manages my albums". A filed track whose file left the Library stays a **filed track**: it is not hunted again and is not a broken file.
 _Avoid_: Export, sync (darksoulseek moves nothing and does not talk to the other app).
 
 ## Human attention
