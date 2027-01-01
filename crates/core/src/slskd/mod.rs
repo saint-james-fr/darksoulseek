@@ -207,8 +207,8 @@ pub enum SlskdError {
 const RATE_LIMIT_RETRY: Duration = Duration::from_secs(5);
 /// Logging in again after a dropped link takes slskd a few seconds to a minute.
 const NOT_LOGGED_IN_RETRY: Duration = Duration::from_mins(1);
-/// A song takes a minute or so; the peer's queue can take hours, and asking slskd again costs one local call.
-const TAKEN_RETRY: Duration = Duration::from_secs(30);
+/// Long enough, over a job's attempts, for the other download to end; one that never does must not hold the track.
+const TAKEN_RETRY: Duration = Duration::from_mins(3);
 const UNREACHABLE_RETRY: Duration = Duration::from_secs(30);
 /// A key that stays wrong shows within one engine poll, and then no job that needs slskd starts at all.
 const UNAUTHORIZED_RETRY: Duration = Duration::from_mins(1);
@@ -220,7 +220,7 @@ impl SlskdError {
         match self {
             Self::RateLimited => JobError::retry_refunding(RATE_LIMIT_RETRY, self),
             Self::NotLoggedIn(_) => JobError::retry_refunding(NOT_LOGGED_IN_RETRY, self),
-            Self::TakenByAnother => JobError::retry_refunding(TAKEN_RETRY, self),
+            Self::TakenByAnother => JobError::retry(TAKEN_RETRY, self),
             Self::Unreachable(_) => JobError::retry_refunding(UNREACHABLE_RETRY, self),
             Self::Unauthorized => JobError::retry_refunding(UNAUTHORIZED_RETRY, self),
             Self::NotFound { .. } => JobError::retry(Duration::from_secs(1), self),

@@ -136,6 +136,8 @@ fn peer_failure(
     match error {
         SlskdError::Refused(_) => Ok(FailureReason::PeerRefused),
         SlskdError::NotFound { .. } if job.is_last_attempt() => Ok(FailureReason::PeerRefused),
+        // The other download may have no owner left to end it. The peer is not at fault, but another one is free now.
+        SlskdError::TakenByAnother if job.is_last_attempt() => Ok(FailureReason::TransferLost),
         // slskd answers everything else, so it is this peer it cannot reach.
         SlskdError::Unreachable(_) if engine_ready => {
             if job.is_last_attempt() {
