@@ -61,7 +61,9 @@ where
     };
     rewrite(path, |work| {
         repair(work)?;
-        write_once(work, patch, Keep::KnownFields)
+        // The repair alone is often enough, and then nothing of the peer's has to go.
+        write_once(work, patch, Keep::Everything)
+            .or_else(|_| write_once(work, patch, Keep::KnownFields))
     })
     .map_err(|error| match error {
         RewriteError::Files(error) => error,
@@ -280,6 +282,9 @@ mod tests {
     )]
 
     use std::fs;
+
+    use lofty::config::ParseOptions;
+    use lofty::flac::FlacFile;
 
     use super::*;
 
@@ -617,6 +622,31 @@ mod tests {
 
         assert!(result.is_err(), "the file still cannot be written");
         assert_eq!(calls.get(), 1, "the repair ran exactly once");
+    }
+
+    #[test]
+    fn a_field_only_the_peer_knows_survives_a_repair_that_is_enough() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("odd.flac");
+        fs::write(&path, b"a container the writer refuses").expect("the fixture");
+        let comments = |path: &Path| {
+            let mut file = fs::File::open(path).expect("open");
+            let flac = FlacFile::read_from(&mut file, ParseOptions::new()).expect("read");
+            flac.vorbis_comments().cloned().expect("comments")
+        };
+
+        write_with_repair(&path, &patch(), |work| {
+            fs::write(work, PEER_FLAC)?;
+            let mut tags = comments(work);
+            tags.push("RIPPED_FROM".to_owned(), "a test pressing".to_owned());
+            tags.save_to_path(work, WriteOptions::default())
+                .map_err(Error::other)
+        })
+        .expect("the write");
+
+        let tags = comments(&path);
+        assert_eq!(tags.get("RIPPED_FROM"), Some("a test pressing"));
+        assert_eq!(tags.get("ARTIST"), Some("Broadcast"));
     }
 
     #[test]
