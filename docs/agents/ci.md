@@ -78,8 +78,8 @@ First merge the draft PRs that hold the public docs of this release's features, 
 3. **Check the server on mele first:** `/healthz` of its `soulseekd` must return the new version. If it does not, do not tag.
 4. **Tag that commit** `v<VERSION>` and push the tag.
 5. **Publish the site** once the GitHub release exists: `site/deploy.sh` from the tagged commit. Nothing does it for you, and
-   until then the site offers the previous version. Check that <https://darksoulseek.maxencerobinet.fr/docs.html> names the
-   new one.
+   until then the site offers the previous version. The script refuses any version but the latest release, and checks the
+   live page afterwards.
 
 The desktop pipeline mirrors local release day:
 
