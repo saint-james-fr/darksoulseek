@@ -187,6 +187,9 @@ pub enum SlskdError {
     NotLoggedIn(String),
     #[error("slskd is busy and asked to slow down")]
     RateLimited,
+    /// It downloads a file from a peer once at a time, and that one goes to another track's folder.
+    #[error("slskd is already downloading this file for another release")]
+    TakenByAnother,
     /// Missing resource (search id, batch id, …). `reason` is slskd's body when present — enqueue uses it to
     /// tell peer-offline apart from a true missing route; Display stays about `what` so search jobs still retry.
     #[error("slskd has no {what}")]
@@ -204,6 +207,8 @@ pub enum SlskdError {
 const RATE_LIMIT_RETRY: Duration = Duration::from_secs(5);
 /// Logging in again after a dropped link takes slskd a few seconds to a minute.
 const NOT_LOGGED_IN_RETRY: Duration = Duration::from_mins(1);
+/// A song takes a minute or so; the peer's queue can take hours, and asking slskd again costs one local call.
+const TAKEN_RETRY: Duration = Duration::from_secs(30);
 const UNREACHABLE_RETRY: Duration = Duration::from_secs(30);
 /// A key that stays wrong shows within one engine poll, and then no job that needs slskd starts at all.
 const UNAUTHORIZED_RETRY: Duration = Duration::from_mins(1);
@@ -215,6 +220,7 @@ impl SlskdError {
         match self {
             Self::RateLimited => JobError::retry_refunding(RATE_LIMIT_RETRY, self),
             Self::NotLoggedIn(_) => JobError::retry_refunding(NOT_LOGGED_IN_RETRY, self),
+            Self::TakenByAnother => JobError::retry_refunding(TAKEN_RETRY, self),
             Self::Unreachable(_) => JobError::retry_refunding(UNREACHABLE_RETRY, self),
             Self::Unauthorized => JobError::retry_refunding(UNAUTHORIZED_RETRY, self),
             Self::NotFound { .. } => JobError::retry(Duration::from_secs(1), self),

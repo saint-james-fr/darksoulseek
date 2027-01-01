@@ -89,6 +89,7 @@ impl EngineState {
                 state: state.clone(),
             },
             SlskdError::RateLimited
+            | SlskdError::TakenByAnother
             | SlskdError::NotFound { .. }
             | SlskdError::Refused(_)
             | SlskdError::Unreachable(_)

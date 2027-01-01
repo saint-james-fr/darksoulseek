@@ -324,7 +324,11 @@ fn a_request_that_never_reached_the_queue_is_no_queue_timeout() {
 /// slskd answers "busy" or refuses the key for a moment (it restarts, or reads its configuration again), then is fine.
 #[test]
 fn a_short_refusal_by_the_engine_costs_a_download_a_minute_not_hours() {
-    for (refusal, times) in [(SlskdError::Unauthorized, 1), (SlskdError::RateLimited, 8)] {
+    for (refusal, times) in [
+        (SlskdError::Unauthorized, 1),
+        (SlskdError::RateLimited, 8),
+        (SlskdError::TakenByAnother, 2),
+    ] {
         let (mut w, id) = hunted(&["alice"]);
         w.user().download_tracks(id, &["1"]).unwrap();
         for _ in 0..times {
