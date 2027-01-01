@@ -21,7 +21,7 @@ use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFileExt as _};
 use lofty::prelude::ItemKey;
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, ItemValue, Tag, TagItem};
+use lofty::tag::{Accessor, ItemValue, Tag, TagExt as _, TagItem};
 
 use super::rewrite::{RewriteError, rewrite};
 use super::tags::{TagPatch, TagWriter};
@@ -46,7 +46,7 @@ fn write_with_repair<F>(path: &Path, patch: &TagPatch, repair: F) -> Result<(), 
 where
     F: FnOnce(&Path) -> Result<(), Error>,
 {
-    let first = match rewrite(path, |work| write_once(work, patch)) {
+    let first = match rewrite(path, |work| write_once(work, patch, Keep::Everything)) {
         Ok(()) => return Ok(()),
         // The disk refused, not the container: there is nothing to repair, and the kind says what happened.
         Err(RewriteError::Files(error)) => return Err(error),
@@ -61,7 +61,7 @@ where
     };
     rewrite(path, |work| {
         repair(work)?;
-        write_once(work, patch)
+        write_once(work, patch, Keep::KnownFields)
     })
     .map_err(|error| match error {
         RewriteError::Files(error) => error,
@@ -71,7 +71,17 @@ where
     })
 }
 
-fn write_once(path: &Path, patch: &TagPatch) -> Result<(), Error> {
+/// What a write keeps of the peer's tags, next to the fields of the patch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keep {
+    Everything,
+    /// Only the main tag, and in it only what every format knows: title, comment, cover and the like. What is left out is
+    /// what `lofty` reads and then refuses to write back, like a date in month 13, or lyrics from the nineties that
+    /// lost the tag they belong to.
+    KnownFields,
+}
+
+fn write_once(path: &Path, patch: &TagPatch, keep: Keep) -> Result<(), Error> {
     // Opened on its own first, so a disk error keeps its kind and only unreadable content is `InvalidData`.
     drop(std::fs::File::open(path)?);
     let mut tagged = Probe::open(path)
@@ -89,6 +99,12 @@ fn write_once(path: &Path, patch: &TagPatch) -> Result<(), Error> {
             .and_then(std::ffi::OsStr::to_str)
             .unwrap_or_default();
         write_fields(tag, patch, extension);
+        if keep == Keep::KnownFields {
+            tag.re_map(tag.tag_type());
+            return tag
+                .save_to_path(path, WriteOptions::default())
+                .map_err(Error::other);
+        }
     }
     tagged
         .save_to_path(path, WriteOptions::default())
@@ -514,6 +530,48 @@ mod tests {
         );
     }
 
+    fn write_mp3(path: &Path, date: &str) {
+        let status = std::process::Command::new("ffmpeg")
+            .args(["-v", "quiet", "-y", "-f", "lavfi"])
+            .args(["-i", "sine=frequency=440:duration=1"])
+            .args(["-c:a", "libmp3lame", "-id3v2_version", "4"])
+            .args(["-metadata", &format!("date={date}")])
+            .arg(path)
+            .status()
+            .expect("ffmpeg writes the fixture");
+        assert!(status.success(), "generated the mp3");
+    }
+
+    /// Lyrics3 is an old block at the end of an MP3 that is only valid before an `ID3v1` tag. Peers share files that lost
+    /// the second one, and the writer refuses to put the first one back.
+    #[test]
+    fn an_mp3_with_lyrics_but_no_old_tag_is_tagged() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("paper girl.mp3");
+        write_mp3(&path, "2005");
+        let mut bytes = fs::read(&path).expect("the mp3");
+        bytes.extend_from_slice(b"LYRICSBEGININD0000200000021LYRICS200");
+        fs::write(&path, bytes).expect("the fixture");
+
+        FileTagWriter.apply(&path, &patch()).expect("the write");
+
+        assert_eq!(read_tag(&path).artist().as_deref(), Some("Broadcast"));
+    }
+
+    #[test]
+    fn an_mp3_with_an_impossible_date_is_tagged() {
+        for year in [Some(2005), None] {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let path = dir.path().join("paper girl.mp3");
+            write_mp3(&path, "2005-13-01");
+
+            let patch = TagPatch { year, ..patch() };
+            FileTagWriter.apply(&path, &patch).expect("the write");
+
+            assert_eq!(read_tag(&path).artist().as_deref(), Some("Broadcast"));
+        }
+    }
+
     /// An MP3 is ID3v2.3, which holds one string per frame: the styles must be joined, not pushed twice. And its label
     /// lands in `TPUB`, which is why the read path has to look there. Both bugs made the pass rewrite every MP3 on
     /// every run, so this is the round trip that keeps it honest.
@@ -521,22 +579,7 @@ mod tests {
     fn an_mp3_joins_its_styles_and_reads_its_label_back() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("paper girl.mp3");
-        let status = std::process::Command::new("ffmpeg")
-            .args([
-                "-v",
-                "quiet",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=frequency=440:duration=1",
-                "-c:a",
-                "libmp3lame",
-            ])
-            .arg(&path)
-            .status()
-            .expect("ffmpeg writes the fixture");
-        assert!(status.success(), "generated the mp3");
+        write_mp3(&path, "2005");
 
         let patch = TagPatch {
             styles: vec!["Deep House".into(), "House".into()],
