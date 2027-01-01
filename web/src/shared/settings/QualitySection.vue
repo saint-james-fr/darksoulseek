@@ -94,7 +94,8 @@ const move = (index: number, step: -1 | 1) => {
       </ol>
       <template #footer>
         <p id="tier-order-help" class="help-line">
-          Track coverage always comes first: a complete album ranks above a partial rip in a higher format.
+          Above your floor, track coverage comes first: a complete album ranks above a partial rip in a higher
+          format.
         </p>
       </template>
     </UiSettingsGroup>

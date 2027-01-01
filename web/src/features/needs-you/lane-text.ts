@@ -36,7 +36,7 @@ export const lanes: Record<LaneName, LaneInfo> = {
   cant_file: {
     label: "Errored",
     tone: "bad",
-    why: "A download or a library write failed in a way a retry cannot fix. Open the release and look at what happened.",
+    why: "A finished download could not be written to the library, in a way a retry cannot fix. Open the release and look at what happened.",
     badge: true,
     emptyTitle: "Nothing errored",
     empty: "Every finished download made it into your library.",
@@ -93,7 +93,7 @@ export const lanes: Record<LaneName, LaneInfo> = {
   under_your_floor: {
     label: "Under your floor",
     tone: "warn",
-    why: "The only copies are below your quality floor. Hunting goes on in the background.",
+    why: "The only copies are below your quality floor. Take one anyway, or stop the hunt and start it again to look for a better one.",
     badge: true,
     emptyTitle: "Nothing under your floor",
     empty: "Every source found so far meets the quality you asked for.",

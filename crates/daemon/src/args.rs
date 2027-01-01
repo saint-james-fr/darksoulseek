@@ -8,13 +8,13 @@ pub(crate) const USAGE: &str = "\
 usage: darksoulseekd [command] --data-dir <PATH> [--bind <ADDR>]
 
   serve       run the headless app (the default)
-  status      print the release counts of a stopped store
+  status      print the release counts (read-only)
   doctor      run the integrity checks; exits non-zero when one fails
   migrate     bring a store (or a new folder) up to the current schema, without starting the app
   backup [FOLDER]    snapshot the database, secrets and account under FOLDER (default: <data-dir>/backups)
   restore <SNAPSHOT>  put a backup folder back, with the daemon stopped; what it replaces is kept in backups
   health      ask the running daemon's /healthz; exits non-zero when it is not green
-  passwd      create the account (reads the password from stdin; --username, default admin)
+  passwd      create or replace the account (reads the password from stdin; --username, default admin)
   --data-dir  the folder holding app.db (required)
   --bind      where to listen (serve only; default 127.0.0.1:6767)
   --assets    the built web folder to serve (serve only)

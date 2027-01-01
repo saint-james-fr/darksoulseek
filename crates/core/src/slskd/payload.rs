@@ -1,4 +1,4 @@
-//! The parts of slskd 0.26's JSON this app reads (`docs/plans/slskd-api-notes.md`). Unknown fields are ignored;
+//! The parts of slskd 0.26's JSON this app reads. Unknown fields are ignored;
 //! a null reads as the field's default.
 
 use domain::PeerName;
