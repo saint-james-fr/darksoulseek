@@ -85,7 +85,8 @@ that disagree, an incomplete tracklist, a copy below your floor.
 ## Repair the library you already have
 
 One scan finds wrong names and tags, missing and untracked files, orphan folders, extra copies and duplicates. Fix one row
-or a whole batch. Every rename and delete goes into a log.
+or a whole batch. Every rename and delete goes into a log. If you import albums into another app and delete them here,
+**Another app manages my albums** keeps them counted as yours.
 
 ```diff
   Hollow Parish - Vespers/

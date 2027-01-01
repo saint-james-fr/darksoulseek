@@ -179,8 +179,18 @@
 <li>Deleting is permanent. There is no undo.</li>
 </ul>
 <h3 id="empty-library">Emptying the library folder</h3>
-<p>A library folder that is suddenly empty looks like an unplugged drive. New downloads wait under <b>Needs you → Waiting to be filed</b>, Auto pauses and Maintenance does not scan. Nothing is lost: plug the drive back in. If you emptied the folder yourself, put any file in it (not a hidden one) and the app goes on.</p>
+<p>The app keeps a small hidden file, <code>.darksoulseek-library</code>, in the library folder. While it is there, you can empty the folder and new albums are still filed.</p>
+<p>An empty library without that file looks like an unplugged drive. New downloads wait under <b>Needs you → Waiting to be filed</b>, Auto pauses and Maintenance does not scan. Nothing is lost: plug the drive back in. If you emptied the folder yourself, put any file in it (not a hidden one), or turn on the setting below. If it is already on, turn it off and on again.</p>
 <p>Albums you delete by hand still count as filed. After a scan they are under <b>Maintenance → Broken files</b>. Clear them there if you want the app to look for them again.</p>
+<h3 id="another-app">Handing albums to another app</h3>
+<p>You can import your albums into Apple Music, for example, and delete them here.</p>
+<ol>
+<li>Turn on <b>Settings → Folders → Another app manages my albums</b>. It applies at once. If the library is on an external drive, connect it first.</li>
+<li>Once an album is filed, import it into the other app, which must make its own copy.</li>
+<li>Delete the album folder from the library. Keep the library folder itself and its hidden file.</li>
+</ol>
+<p>These albums still count as in your library. They are not downloaded again, and Maintenance only says how many files left. To get a track again, open its <b>…</b> menu on the record page and choose <b>Delete file from library</b>: the track is missing again. If you turn the setting off, the files that left are under <b>Broken files</b> again.</p>
+<p>darksoulseek moves nothing and does not talk to the other app.</p>
 <h3>Moving the library</h3>
 <p>Move the album folders yourself first. Then set the new path in <b>Settings → Folders</b> and save. The app rewrites every stored path. It does not move files.</p>
 
