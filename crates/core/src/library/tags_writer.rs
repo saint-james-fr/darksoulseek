@@ -563,6 +563,28 @@ mod tests {
         assert_eq!(read_tag(&path).artist().as_deref(), Some("Broadcast"));
     }
 
+    /// ffmpeg takes what stands between the last frame and the old tag for audio, so dropping it looked like a cut song.
+    #[test]
+    fn an_mp3_with_an_old_block_behind_the_music_is_tagged() {
+        for block in [
+            b"LYRICSBEGININD0000200000021LYRICS200".as_slice(),
+            b"APETAGEX\xD0\x07\0\0\x20\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0".as_slice(),
+        ] {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let path = dir.path().join("paper girl.mp3");
+            write_mp3(&path, "2005");
+            let mut bytes = fs::read(&path).expect("the mp3");
+            bytes.extend_from_slice(block);
+            bytes.extend_from_slice(b"TAG");
+            bytes.resize(bytes.len() + 125, 0);
+            fs::write(&path, bytes).expect("the fixture");
+
+            FileTagWriter.apply(&path, &patch()).expect("the write");
+
+            assert_eq!(read_tag(&path).artist().as_deref(), Some("Broadcast"));
+        }
+    }
+
     #[test]
     fn an_mp3_with_an_impossible_date_is_tagged() {
         for year in [Some(2005), None] {

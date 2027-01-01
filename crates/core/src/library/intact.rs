@@ -20,15 +20,28 @@ use super::probe::read_audio;
     reason = "ffmpeg is the only reader of every container the app files"
 )]
 pub(super) fn audio_digest(path: &Path) -> Option<String> {
-    let output = Command::new(ffmpeg::binary())
-        .args(["-v", "error", "-nostdin", "-i"])
-        .arg(path)
-        .args(["-map", "0:a", "-c", "copy", "-f", "md5", "-"])
-        .output()
-        .ok()?;
-    let digest = String::from_utf8(output.stdout).ok()?;
-    let digest = digest.trim();
-    (output.status.success() && digest.starts_with("MD5=")).then(|| digest.to_owned())
+    let mp3 = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("mp3"))
+        .then(|| std::fs::read(path).ok())
+        .flatten();
+    // ffmpeg takes an old tag behind the last frame for audio, and a tag write may drop it.
+    let music = mp3
+        .as_deref()
+        .and_then(|bytes| bytes.get(..mp3_end(bytes)?));
+    let output = if let Some(music) = music {
+        decode("pipe:0".as_ref(), music, "copy")?
+    } else {
+        Command::new(ffmpeg::binary())
+            .args(["-v", "error", "-nostdin", "-i"])
+            .arg(path)
+            .args(["-map", "0:a", "-c", "copy", "-f", "md5", "-"])
+            .output()
+            .ok()?
+    };
+    let said = String::from_utf8(output.stdout).ok()?;
+    let digest = said.lines().find(|line| line.starts_with("MD5="))?;
+    output.status.success().then(|| digest.trim().to_owned())
 }
 
 /// Whether the file is damaged: ffmpeg stops or complains while it decodes the audio, or decodes clearly less of it
@@ -228,6 +241,23 @@ mod tests {
         let path = dir.join("song.mp3");
         fs::write(&path, bytes).expect("the song");
         is_damaged(&path).expect("ffmpeg says")
+    }
+
+    #[test]
+    fn an_mp3_digest_ignores_an_old_tag_behind_the_music_but_not_a_lost_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let whole = mp3(dir.path(), &[]);
+        let path = dir.path().join("song.mp3");
+        let digest = |bytes: &[u8]| {
+            fs::write(&path, bytes).unwrap();
+            audio_digest(&path).unwrap()
+        };
+        let tagged = [&whole[..], b"LYRICSBEGININD0000200000021LYRICS200"].concat();
+        let cut = &tagged[..whole.len() - 500];
+
+        assert_eq!(digest(&whole), digest(&tagged));
+        assert_ne!(digest(&whole), digest(cut));
+        assert_ne!(digest(&whole), digest(&[cut, b"LYRICS200"].concat()));
     }
 
     #[test]
