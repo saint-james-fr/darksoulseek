@@ -18,7 +18,21 @@ downloads and Auto, sped up), `library.ts` (Maintenance) and `commands.ts` (what
 the app needs an answer there; until it has one, the demo says it stops there. Work on it with `yarn --cwd ../web dev` at
 `/demo.html` (without sleeves).
 
-The records are invented. Redeploy after a release so the version, the download links and the demo follow.
+The records are invented. Redeploy after every release so the version, the download links and the demo follow: it is a step
+of [release day](../docs/agents/ci.md#release-day).
+
+## Between two releases
+
+`develop` can hold features that nobody can download yet, and the demo would show them. To publish a correction, or to
+retake the screenshots, build from the released tag with the site's files from `develop`:
+
+```bash
+git worktree add --detach ~/.worktrees/darksoulseek/site v<VERSION> && cd ~/.worktrees/darksoulseek/site
+git checkout origin/develop -- site && yarn --cwd web install --frozen-lockfile
+site/deploy.sh                        # or build.sh, then the capture scripts
+```
+
+The pages in `site/public/` therefore describe the latest release only.
 
 `/stats` is GoatCounter (Dokku app `darksoulseek-stats`): no cookies, and it counts only on the production hostname.
 

@@ -8,7 +8,8 @@ Start here:
 - [Live demo](https://darksoulseek.maxencerobinet.fr/demo/): the real interface over a made-up collection.
 - [User docs](https://darksoulseek.maxencerobinet.fr/docs.html)
 - [Full LLM-friendly index](https://darksoulseek.maxencerobinet.fr/llms.txt)
-- [README](README.md): what it does, highlights, install and development.
+- [README](README.md): what it does, highlights and install.
+- [CONTRIBUTING.md](CONTRIBUTING.md): setup, commands, tests and modules.
 - [AGENTS.md](AGENTS.md): commands, invariants and layout for coding agents.
 - [Deploy guide](deploy/README.md): Docker compose, TLS, backups, upgrades and rollback.
 - [GLOSSARY.md](GLOSSARY.md): product language.

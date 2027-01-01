@@ -1,6 +1,6 @@
 # Maintenance hub v2 — spec
 
-**Status:** ready-for-agent (local)  
+**Status:** implemented  
 **Parent plan:** [2026-12-02-feat-library-maintenance-unified-plan.md](./2026-12-02-feat-library-maintenance-unified-plan.md)  
 **ADR:** [0008-maintenance-session-from-report.md](../adr/0008-maintenance-session-from-report.md) (draft on branch `feat/maintenance-hub-v2`)  
 **Tickets:** `.scratch/maintenance-hub-v2/issues/`  

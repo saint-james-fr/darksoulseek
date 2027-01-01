@@ -7,8 +7,8 @@ alwaysApply: true
 
 When the user asks to **build**, **release**, **package**, or **ship** the desktop app:
 
-1. Run **`just verify-release`** first (or ensure it passed in the same session). It runs `just check`, benches, the slskd contract suite (when allowed), symbol checks, and advisories.
-2. Desktop bundle: `web/node_modules/.bin/tauri build` after `scripts/fetch-slskd.sh` for the target (see `AGENTS.md`).
+1. Run **`just verify-release`** first (or ensure it passed in the same session). It runs `just check`, benches, the slskd contract suite, symbol checks, and advisories. The contract suite starts a Docker slskd: run this only when the user allows it.
+2. Desktop bundle: `web/node_modules/.bin/tauri build` after `just sidecar <triple>` and `just ffmpeg <triple>` (see `AGENTS.md`).
 3. Packaged smoke: `node scripts/verify-packaged-boot.ts` on the built `.app` (macOS).
 4. Do **not** install to `/Applications` or copy archives until those steps pass.
 

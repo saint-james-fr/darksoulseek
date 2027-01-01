@@ -1,6 +1,6 @@
 # Library maintenance — unified scan and Maintenance page
 
-**Status:** ready to implement (2026-12-02)  
+**Status:** implemented, then extended by the [hub v2 plan](./2026-12-02-maintenance-hub-v2-plan.md)  
 **Brainstorm:** [2026-12-02-library-maintenance-unified-brainstorm.md](../brainstorms/2026-12-02-library-maintenance-unified-brainstorm.md)  
 **Verify on:** `just dev-web --scratch-db --scratch-library` → `#/library/maintenance` (or `scripts/dev-library-health-demo.sh` for the Broadcast fixture)
 

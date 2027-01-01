@@ -1,6 +1,6 @@
 # Maintenance hub v2
 
-**Status:** implementing (2026-12-02)  
+**Status:** implemented  
 **Branch:** `feat/maintenance-hub-v2` (worktree)
 
 ## Goal

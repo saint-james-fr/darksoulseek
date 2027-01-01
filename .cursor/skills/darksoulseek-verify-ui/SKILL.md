@@ -5,7 +5,7 @@ description: Browser-verify darksoulseek UI changes. Use when editing Vue featur
 
 # Verify UI (darksoulseek)
 
-Full ladder: [docs/agents/verify-ui.md](../../docs/agents/verify-ui.md).
+Full ladder: [docs/agents/verify-ui.md](../../../docs/agents/verify-ui.md).
 
 1. **Vitest** — `just test <Feature>` or `just check-changed`.
 2. **Audit** — `cd web && yarn dev` → `http://127.0.0.1:5273/audit.html#/<route>`.

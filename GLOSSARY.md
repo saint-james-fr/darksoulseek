@@ -34,14 +34,14 @@ Named places in the app shell — use these labels in specs and help, not route 
 
 **Collection**:
 The main library list: releases in Discogs collection scope.
-_Avoid_: Library (that word means the on-disk folder tree).
+_Avoid_: Library for this list (that word means the on-disk folder tree; in the sidebar it is only the group that holds Collection, Wantlist, Other and Maintenance).
 
 **Release page**:
 One release: **metrics row**, **hero action**, tracklist, optional **Sources pane** — where hunt and download intent meet filing state.
 _Avoid_: Detail view, album page.
 
-**Hunts**:
-List of releases in hunt-related states (not hunted, hunting, stuck, and related).
+**Active hunts**:
+Releases the app is looking for now, or has found sources for. Never hunted and skipped releases stay in the Collection.
 _Avoid_: Search queue (that is engine jargon).
 
 **Transfers**:
@@ -53,11 +53,11 @@ Longer-horizon diagnostics and accounting — not the live engineering drill-dow
 _Avoid_: Stats everywhere (name the surface).
 
 **Settings**:
-Folders, match rules, auto scope, Discogs connection, and diagnostics — configuration, not catalog browsing.
+Folders, quality rules, Discogs and Soulseek connections, and diagnostics (the scope of Auto is on the Auto page) — configuration, not catalog browsing.
 _Avoid_: Preferences (too vague unless you mean the specific preferences block).
 
 **Onboarding**:
-First-run setup until Discogs is connected and the store is ready; until then the app stays on Setup, not the shell.
+First-run setup until the folders, Discogs and Soulseek are set; until then the app stays on Setup, not the shell.
 _Avoid_: Wizard (generic), first launch flow.
 
 ## Release page metrics
@@ -65,7 +65,7 @@ _Avoid_: Wizard (generic), first launch flow.
 The five-tile **metrics row** under the title — not the hero and not the tracklist. Specs should name tiles by label, not by old Electron names.
 
 **Metrics row**:
-In library · Sources · Best quality · Last search · Hunt (Hunt hidden when the release is skipped or has no wanted tracks).
+Hunt · Sources · In library · Best quality · Last search (Hunt hidden when the release is skipped or has no wanted tracks).
 _Avoid_: Footer metrics, coverage row.
 
 **In library** (tile):
@@ -93,7 +93,7 @@ The single primary control under the header (Download n, Take anyway, Cancel, Un
 _Avoid_: Quick action, primary hunt.
 
 **Hunt** (tile):
-Fifth metric: toggles background search for this release. Label **Hunt** when off, **Hunting** when on. On complete releases the same tile can start **hunt for better** once the engine supports upgrades.
+First metric: toggles background search for this release. Label **Hunt** when off, **Hunting** when on.
 _Avoid_: Play/Pause, Search again on the tile, hero hunt.
 
 ## Acquisition
@@ -115,14 +115,14 @@ The source chosen for download for a track (manual or automatic).
 _Avoid_: Selection without intent to queue.
 
 **Transfer**:
-An active or completed download from slskd into the incomplete or library folder.
+An active or completed download by slskd, from the Incomplete downloads folder to the Downloads folder. Filing it into the Library comes after.
 _Avoid_: Download job (user-facing copy is “transfer” on the Transfers page).
 
 **Handling**:
-Releases with work in flight: searching, picking, or transferring — the “what is moving now” view.
+Tracks whose download failed and that wait for their next automatic try.
 _Avoid_: In progress everywhere (Handling is the named surface).
 
-**Hunt for better**:
+**Hunt for better** (planned, not in the app):
 Re-search on a release that is already complete in the library, to upgrade quality (for example MP3 → FLAC) without treating the album as missing.
 _Avoid_: Hunt missing, fill gaps (those apply when tracks are not filed).
 
@@ -192,21 +192,21 @@ Rewrite stored file and album folder paths after you moved the library root on d
 _Avoid_: Move library, migrate (repoint does not relocate bytes).
 
 **Library marker**:
-The hidden file `.darksoulseek-library` at the root of the Library. While it is there, an empty Library was emptied on purpose; without it, an empty Library counts as an unplugged drive.
+The hidden file `.darksoulseek-library` at the root of the Library. While it is there, an empty Library was emptied on purpose; without it, an empty Library counts as an unplugged drive. Not in 2.6.1: it comes with the next release.
 _Avoid_: Lock file (it locks nothing).
 
 **Handoff**:
-The setting "Another app manages my albums". A filed track whose file left the Library stays a **filed track**: it is not hunted again and is not a broken file.
+The setting "Another app manages my albums". A filed track whose file left the Library stays a **filed track**: it is not hunted again and is not a broken file. Not in 2.6.1: it comes with the next release.
 _Avoid_: Export, sync (darksoulseek moves nothing and does not talk to the other app).
 
 ## Human attention
 
 **Needs you**:
 Inbox of releases waiting on a human decision (below-floor picks, files the library cannot take, policy choices, manual search follow-ups).
-_Avoid_: Todo, inbox (generic).
+_Avoid_: Todo, inbox as a name (generic).
 
 **Manual search**:
-Discogs-first search for a release not in collection; you keep or discard it before it behaves like a normal release.
+A Soulseek query you type yourself. What you find can be linked to a Discogs release, and is then filed like the rest.
 _Avoid_: Palette search (different entry), add release.
 
 ## Automation & live UI
@@ -236,7 +236,7 @@ _Avoid_: Soulseek client (the app never talks to the network protocol directly).
 ## Ranking (acquisition)
 
 **Acquisition rank**:
-How the app orders sources for a track: coverage and tier dominate; tier alone does not decide when a tracklist context exists.
+How the app orders sources for a track: sources that meet the quality floor first, then coverage, then tier. Tier alone does not decide when there is a tracklist.
 _Avoid_: Quality sort (partial), score (implementation).
 
 **Tier**:

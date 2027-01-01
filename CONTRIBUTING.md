@@ -4,7 +4,10 @@ Issues and pull requests are welcome. A few house rules keep the core reviewable
 
 - Open an issue first for anything larger than a bug fix or a docs change, so the shape can be agreed before the code.
 - Use conventional commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`), one commit per finished unit.
-- Run `just check` before pushing; CI adds the corpus and contract suites on `develop`.
+- Run `just check` before pushing. Every PR runs the slskd contract; a push to `develop` adds the corpus and the full tests.
+- The README, `deploy/README.md` and the site describe the **latest release**, because that is what people can download. A
+  PR for a new feature updates the in-app Help, which ships with it. Its public docs wait in a draft PR that is merged on
+  [release day](docs/agents/ci.md#release-day).
 - Never commit `.env`, `data/`, CSV files or anything from a real library. Use a worktree per concurrent branch.
 
 ## Set up
@@ -15,14 +18,19 @@ You need:
 - **Node 26** (`.nvmrc`) and **Yarn 1.22**.
 - **just** — the task runner every command below uses.
 - **ffmpeg** on `PATH` for artwork work.
+- **cargo-nextest**, **cargo-deny** and **cargo-machete** 0.9.1 for the checks, **python3** and **sqlite3** for the dev scripts.
 - **Docker** — only for `just dev-web`, which runs slskd in a container.
 
 ```bash
 git clone https://github.com/saint-james-fr/darksoulseek.git
 cd darksoulseek
 yarn --cwd web install --frozen-lockfile
+just sidecar && just ffmpeg   # the programs the desktop app bundles (macOS and Windows)
 just dev-desktop
 ```
+
+The dev commands need an existing `app.db`, whatever the flags: install the released app and open it once, or set
+`DSS_LIVE_DATA` to a folder that holds one.
 
 `just dev-web` gives you the browser UI instead: Vite on 5180, the daemon on 6767, and a Docker slskd on 5030.
 Both dev modes use an isolated store under `.dev/` and never touch your real library or the app you actually use.
@@ -104,3 +112,6 @@ site/build.sh /tmp/site
 node site/capture/readme.mjs /tmp/site   # docs/images
 node site/capture/shots.mjs /tmp/site    # site/public/img/screens
 ```
+
+They need Chrome, `cwebp` and `img2webp`. Take them from a build of the latest release, see
+[`site/README.md`](site/README.md#between-two-releases).

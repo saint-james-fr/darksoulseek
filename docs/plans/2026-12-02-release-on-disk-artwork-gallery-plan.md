@@ -1,6 +1,6 @@
 # Release on-disk artwork gallery — implementation plan
 
-**Status:** ready for issue + PR after [#7](https://github.com/saint-james-fr/discogs_slskd/pull/7)  
+**Status:** implemented  
 **Brainstorm:** [2026-12-02-release-on-disk-artwork-gallery-brainstorm.md](../brainstorms/2026-12-02-release-on-disk-artwork-gallery-brainstorm.md)  
 **Tracker:** new issue (suggested title `feat(release): on-disk artwork gallery`; link to #6 / Depends on nothing)
 

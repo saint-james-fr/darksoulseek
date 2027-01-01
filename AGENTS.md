@@ -4,7 +4,7 @@ darksoulseek — Rust + Tauri + Vue. Legacy Electron/Node code was removed from 
 
 Domain language: [`GLOSSARY.md`](GLOSSARY.md).
 
-Design: `docs/design-system.md`. Active plans in `docs/plans/`; brainstorms in `docs/brainstorms/`.
+Design: `docs/design-system.md`. Plans in `docs/plans/` (most have shipped: read the Status line); brainstorms in `docs/brainstorms/`.
 
 ## Commands
 
@@ -90,7 +90,7 @@ compile error claims a field or an enum variant that plainly exists in source, t
 - **Follow-up work is `Decision.jobs`**, enqueued in the same transaction as the state change. No in-memory
   dispatch after commit.
 - **States are enums with data per variant**, never flags plus optional fields. `CHECK` constraints mirror them.
-- **No real I/O by default.** Real adapters are built only in `src-tauri`; tests and scratch use fakes.
+- **No real I/O by default.** Real adapters are built only in the two shells, `src-tauri` and `crates/daemon`; tests and scratch use fakes.
 - **No wall-clock time and no sleeps** outside `core::clock` and the job runner (clippy enforces it).
 - **Tests arrange state through behavior** (`World`, builders), never with SQL, except store and legacy tests.
   Those reach the store and queue through `dss_core::testing` and `domain`'s `ReleaseBuilder`, both behind
@@ -124,13 +124,16 @@ compile error claims a field or an enum variant that plainly exists in source, t
 
 ## Do not
 
-- Do not touch the live app: `~/Library/Application Support/darksoulseek`, `data/app.db` if you pointed dev at it, port 3847, the user's slskd.
+- Do not touch the live app: `~/Library/Application Support/com.darksoulseek.rebuild`, the older `~/Library/Application Support/darksoulseek`, `data/app.db` if you pointed dev at it, port 3847, the user's slskd.
 - Do not send secrets (slskd API key, Discogs token, Soulseek password) to a client; they live in `<data>/secrets.json` at 0600, on the desktop and the daemon.
 - The desktop binds nothing beyond 127.0.0.1. The **daemon** serves the browser build on loopback (`just dev-web`); see `deploy/README.md` for server posture. Non-loopback daemon bind is refused unless `--insecure` names the risk.
+- Do not document an unreleased feature in the README, `deploy/README.md` or `site/`: they describe the latest release.
+  In-app Help ships with the code. See [CONTRIBUTING.md](CONTRIBUTING.md).
 - Do not commit `.env`, `data/`, or CSV files.
 - **Do not start a real slskd or talk to Soulseek unless the user has said it is allowed.** `just check` never does:
   the real-engine suite is `#[ignore]`d, and `just test-contract` refuses unless `DSS_ALLOW_NETWORK_TESTS=1` is set,
-  because `verify-release` would otherwise start a Docker slskd as a side effect of a release gate. The user lifts and
+  so a check never starts a Docker slskd by surprise. `just verify-release` sets it by itself: run it only when that is
+  allowed. The user lifts and
   re-imposes this; when in doubt, do not.
 
 ## Agent skills

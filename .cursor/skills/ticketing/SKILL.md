@@ -5,7 +5,7 @@ description: End-to-end Matt Pocock triage for bugs and small fixes — GitHub i
 
 # `/ticketing`
 
-Run the full loop for a reported bug or a fix already in progress. Issues track truth; **PR + green Check** is what ships ([`docs/agents/ci.md`](../../docs/agents/ci.md)). Labels follow [`docs/agents/triage-labels.md`](../../docs/agents/triage-labels.md); `gh` ops in [`docs/agents/issue-tracker.md`](../../docs/agents/issue-tracker.md).
+Run the full loop for a reported bug or a fix already in progress. Issues track truth; **PR + green Check** is what ships ([`docs/agents/ci.md`](../../../docs/agents/ci.md)). Labels follow [`docs/agents/triage-labels.md`](../../../docs/agents/triage-labels.md); `gh` ops in [`docs/agents/issue-tracker.md`](../../../docs/agents/issue-tracker.md).
 
 ## When to run
 
@@ -87,13 +87,13 @@ Assign yourself when you claim it: `gh issue edit <n> --add-assignee @me`.
 Follow **AGENTS.md** placement (domain `decide` + table test for rules, scenario for journeys, etc.).
 
 - Bug in download/refusal → smallest **domain** or **scenario** test that fails without the fix.
-- New refusal reason → corpus manifest if the project already tracks that axis ([`AGENTS.md`](../../AGENTS.md) “corpus” row).
+- New refusal reason → corpus manifest if the project already tracks that axis ([`AGENTS.md`](../../../AGENTS.md) “corpus” row).
 
 ### 4. Check ladder
 
 While iterating: `just check-changed`.
 
-Before push / PR: `bash scripts/check-ci.sh` (matches CI **gate**) or `just check` if the user asked for full gate.
+Before push / PR: `just check`, the full gate (CI runs the `just check-changed` half on a PR).
 
 Name the **exact** `just test …` or `cargo test -p …` in the issue AC and PR test plan.
 
@@ -123,7 +123,7 @@ Do not push or merge unless the user asked.
 
 ### 7. CI
 
-`gh pr checks` — **gate** and **slskd contract** must pass. If red, fix and push; do not close the issue on a failing PR.
+`gh pr checks` — **gate (rust)**, **gate (web)** and **slskd contract** must pass. If red, fix and push; do not close the issue on a failing PR.
 
 ### 8. Close issue
 
@@ -161,11 +161,11 @@ End with:
 
 - Close an issue without a regression test or an explicit “won’t add test because …” in the closure comment.
 - Label `ready-for-agent` without runnable acceptance criteria.
-- Treat issue close as release (R7: release is manual workflows).
+- Treat issue close as release (R7: pushing a `v*` tag releases).
 - Force-push or merge without user request.
 
 ## Reference
 
-- Triage labels: [`docs/agents/triage-labels.md`](../../docs/agents/triage-labels.md)
-- `gh` commands: [`docs/agents/issue-tracker.md`](../../docs/agents/issue-tracker.md)
-- CI: [`docs/agents/ci.md`](../../docs/agents/ci.md)
+- Triage labels: [`docs/agents/triage-labels.md`](../../../docs/agents/triage-labels.md)
+- `gh` commands: [`docs/agents/issue-tracker.md`](../../../docs/agents/issue-tracker.md)
+- CI: [`docs/agents/ci.md`](../../../docs/agents/ci.md)
