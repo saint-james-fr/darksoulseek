@@ -91,4 +91,13 @@ say "the session died with the process, the password did not"
     -d "{\"username\":\"$account\",\"password\":\"$password\"}" "http://127.0.0.1:$port/login")" == "204" ]]
 [[ "$(curl -s -b "$cookie" -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$port/api/get_statistics")" == "200" ]]
 
-say "ok: login, SSE and restart survival on $image"
+say "one music folder: a finished song is renamed into the library, not copied"
+docker run --rm --user 0 --entrypoint sh "$image" -ec \
+    'cd /music && mkdir library downloads incomplete && touch /downloads/song
+     ln /downloads/song /incomplete/song && ln /incomplete/song /library/song'
+
+say "three music folders, as in compose files from before 2.6: each link leads to its own mount"
+docker run --rm --user 0 --entrypoint sh -v /library -v /downloads -v /incomplete "$image" -ec \
+    'for folder in library downloads incomplete; do grep -q " /music/$folder " /proc/mounts && touch "/$folder/song"; done'
+
+say "ok: login, SSE, restart survival and the music folders on $image"

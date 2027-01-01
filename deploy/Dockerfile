@@ -45,11 +45,15 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 1000 darksoulseek \
     && useradd --uid 1000 --gid 1000 --home-dir /data --shell /usr/sbin/nologin darksoulseek \
-    && mkdir -p /data /app/web \
+    && mkdir -p /data /app/web /music \
+    && ln -s /music/library /music/downloads /music/incomplete / \
     && chown 1000:1000 /data \
     && chmod 700 /data
 COPY --from=build /usr/local/bin/darksoulseekd /usr/local/bin/darksoulseekd
 COPY --from=web /web/dist /app/web
+
+# The three music folders are links into `/music`. Mounted as that one folder, a finished song is renamed into the library;
+# mounted one by one (compose files from before 2.6), Docker follows the links and every move between them is a copy.
 
 # `/data` holds app.db, secrets, the password hash and daemon.json. Keep it on local disk: the store is SQLite in
 # WAL mode.
