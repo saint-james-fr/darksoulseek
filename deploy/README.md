@@ -14,24 +14,47 @@ other refuses a folder that is **in use** right now and takes it over once it is
 to let the other use the same store; the marker only says which app ran last.
 
 ```
-./config      →  /data        app.db, secrets.json, daemon.json, password, logs, backups   (local disk only)
-./library     →  /library     the tagged library
-./downloads   →  /downloads   finished downloads, shared with slskd
-./incomplete  →  /incomplete  slskd's partial files, shared with slskd
-./slskd       →  /app         slskd's own state
+./config            →  /data        app.db, secrets.json, daemon.json, password, logs, backups   (local disk only)
+./music/library     →  /library     the tagged library
+./music/downloads   →  /downloads   finished downloads, shared with slskd
+./music/incomplete  →  /incomplete  slskd's partial files, shared with slskd
+./slskd             →  /app         slskd's own state
 ```
 
-**The rule that cannot be checked from inside:** the daemon and slskd must see the same host folder at the same
-container path. slskd writes `/downloads/…`; the daemon looks there and moves the file into `/library/…`. A different
-path on either side breaks filing silently.
+**The rule that cannot be checked from inside:** the daemon and slskd must see the same host folder as the downloads
+folder. slskd writes there; the daemon looks there and moves the file into `/library/…`. Two different folders break
+filing silently.
+
+### One folder for the music
+
+`./music` is one mount, at `/music`; in the daemon's image `/library`, `/downloads` and `/incomplete` are links into it.
+Moving a file inside one mount is a rename. Between two mounts it is a full copy, even on the same disk, and a song
+moves three times between slskd and the library.
+
+Compose files from before 2.6 mount the three folders one by one. They keep working, at that price. To change, take the
+new `compose.yml`, then:
+
+```sh
+docker compose down
+mkdir music && chown 1000:1000 music && mv library downloads incomplete music/
+docker compose up -d
+```
+
+If `SHARE_DIR` in `.env` is `./library`, it becomes `./music/library`. Nothing changes in the app's settings: the paths
+it stores stay `/library`, `/downloads` and `/incomplete`. An image older than 2.6 cannot use the new layout, so going
+back to one means going back to the three mounts too.
+
+On the managed deployment the same is `DSS_MUSIC_DIR` and `COMPOSE_FILE` in the target's `.env` (see
+[`server/.env.example`](server/.env.example)): the host folder must hold `library`, `downloads` and `incomplete` under
+those names. Leave both lines out when the folders are on different disks.
 
 ## First run
 
 1. Copy `compose.yml` and `.env.example` (rename to `.env`) to the host, next to the folders above:
    ```sh
-   mkdir -p config library downloads incomplete slskd
-   # the uid:gid the containers run as must own all five
-   chown -R 1000:1000 config library downloads incomplete slskd
+   mkdir -p config music/library music/downloads music/incomplete slskd
+   # the uid:gid the containers run as must own all of them
+   chown -R 1000:1000 config music slskd
    printf 'SLSKD_USER=...\nSLSKD_PASS=...\nSLSKD_API_KEY=%s\n' "$(openssl rand -hex 24)" > .env
    ```
 2. Point the image at your registry (or build locally): edit `image:` in `compose.yml`, or
@@ -57,7 +80,7 @@ path on either side breaks filing silently.
 Nothing is shared until you name a folder. Add it to `.env` and recreate slskd:
 
 ```sh
-echo 'SHARE_DIR=./library' >> .env
+echo 'SHARE_DIR=./music/library' >> .env
 docker compose up -d slskd
 ```
 
@@ -180,6 +203,7 @@ no host names, IPs, tailnet names or bucket names.
 | slskd state | `DSS_SLSKD_STATE_DIR` → `/app` |
 | Library | `DSS_LIBRARY_DIR` → `/library` |
 | Downloads / incomplete | `DSS_DOWNLOADS_DIR`, `DSS_INCOMPLETE_DIR` |
+| The three on one disk | `DSS_MUSIC_DIR` → `/music`, instead of the three above |
 | Shared with Soulseek (optional) | `DSS_SHARE_DIR` → `/shared`, read-only |
 | Loopback | `127.0.0.1:${DSS_PORT:-8088}` |
 | LAN | `http://${DSS_SERVER_NAME}/` (nginx template + mDNS) |

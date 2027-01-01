@@ -1,0 +1,22 @@
+# For a server whose library, downloads and incomplete folders are on one disk: mounts the folder that holds all three,
+# so a finished song is renamed into the library. As three mounts (compose.yaml alone) every move is a full copy.
+#
+# Turn it on in `.env`, see "One folder for the music" in deploy/README.md:
+#   COMPOSE_FILE=compose.yaml:compose.one-folder.yaml
+#   DSS_MUSIC_DIR=/srv/music
+#
+# Needs an image from 2.6 on, where /library, /downloads and /incomplete are links into /music.
+services:
+  soulseekd:
+    volumes: !override
+      - ${DSS_DATA_DIR:?set DSS_DATA_DIR in .env}:/data
+      - ${DSS_MUSIC_DIR:?set DSS_MUSIC_DIR in .env}:/music
+
+  slskd:
+    environment:
+      SLSKD_DOWNLOADS_DIR: /music/downloads
+      SLSKD_INCOMPLETE_DIR: /music/incomplete
+    volumes: !override
+      - ${DSS_SLSKD_STATE_DIR:?set DSS_SLSKD_STATE_DIR in .env}:/app
+      - ${DSS_MUSIC_DIR:?set DSS_MUSIC_DIR in .env}:/music
+      - ${DSS_SHARE_DIR:-noshare}:/shared:ro
