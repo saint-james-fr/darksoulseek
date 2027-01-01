@@ -42,9 +42,11 @@ pub fn read_audio(path: &Path) -> Option<AudioTruth> {
         .ok()?;
     let properties = tagged.properties();
     let duration = properties.duration();
-    let secs = duration.as_secs();
     Some(AudioTruth {
-        duration_secs: u32::try_from(secs).ok().filter(|secs| *secs > 0),
+        // Rounded up below one second: zero would read as "no length", and nothing would check the file.
+        duration_secs: (!duration.is_zero())
+            .then(|| u32::try_from(duration.as_secs().max(1)).ok())
+            .flatten(),
         bitrate_kbps: properties.overall_bitrate(),
         sample_rate: properties.sample_rate(),
         bit_depth: properties.bit_depth(),
@@ -86,6 +88,19 @@ mod tests {
         assert_eq!(truth.sample_rate, Some(44_100));
         assert!(truth.bit_depth.is_some(), "a FLAC carries its bit depth");
         assert!(truth.bitrate_kbps.is_some(), "and its overall bitrate");
+    }
+
+    /// A drum sample named after the song it comes from: zero whole seconds is a length, not a missing one.
+    #[test]
+    fn a_file_shorter_than_a_second_is_not_taken_for_one_without_a_length() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        // Half a second of 16-bit mono at 8 kHz.
+        let mut wav = b"RIFF\x64\x1f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x40\x1f\0\0".to_vec();
+        wav.resize(wav.len() + 8_000, 0);
+        let path = write(dir.path(), "clap.wav", &wav);
+
+        let song = Some(std::time::Duration::from_secs(321));
+        assert!(crate::library::filing::contradicts_itself(&path, song));
     }
 
     #[test]
