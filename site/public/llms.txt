@@ -26,6 +26,7 @@ Key facts:
 
 - [GitHub repository](https://github.com/saint-james-fr/darksoulseek)
 - [README](https://github.com/saint-james-fr/darksoulseek/blob/develop/README.md)
+- [CONTRIBUTING.md](https://github.com/saint-james-fr/darksoulseek/blob/develop/CONTRIBUTING.md): setup, commands, tests and modules.
 - [AGENTS.md](https://github.com/saint-james-fr/darksoulseek/blob/develop/AGENTS.md): commands, invariants and layout for coding agents.
 - [Issues](https://github.com/saint-james-fr/darksoulseek/issues): bug reports and feature requests.
 - [Pull requests](https://github.com/saint-james-fr/darksoulseek/pulls): welcome; open an issue first for anything larger than a fix.
