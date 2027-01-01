@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{FailureReason, FileId, Input, Position, ReleaseId, TransferId, TransferState};
@@ -9,7 +10,7 @@ use crate::App;
 use crate::jobs::{ClaimedJob, JobError, Origin};
 use crate::library::guard::guard_disk;
 use crate::library::{
-    LibraryError, LibraryFs, LocalFileError, TagWriter, VolumeSpace,
+    LibraryError, LocalFileError, SharedLibraryFs, SharedTagWriter, VolumeSpace,
     file_into_library_for_transfer, pick_album_folder,
 };
 use crate::release::HandleError;
@@ -40,8 +41,8 @@ pub(crate) struct Filing<'a> {
 pub(crate) async fn run_file_track(
     app: &App,
     volume_space: &dyn VolumeSpace,
-    library: &dyn LibraryFs,
-    tagger: &dyn TagWriter,
+    library: &SharedLibraryFs,
+    tagger: &SharedTagWriter,
     job: &ClaimedJob,
     filing: Filing<'_>,
 ) -> Result<(), JobError> {
@@ -80,8 +81,8 @@ async fn give_up(app: &App, filing: Filing<'_>, origin: Origin) -> Result<(), Ha
 async fn file(
     app: &App,
     volume_space: &dyn VolumeSpace,
-    library: &dyn LibraryFs,
-    tagger: &dyn TagWriter,
+    library: &SharedLibraryFs,
+    tagger: &SharedTagWriter,
     job: &ClaimedJob,
     filing: Filing<'_>,
 ) -> Result<(), JobError> {
@@ -90,7 +91,7 @@ async fn file(
     let remote_path = filing.remote_path.to_owned();
 
     // The user's own actions on this release's files wait their turn, and so does this one.
-    let _files = app.file_locks().hold(release_id).await;
+    let files = app.file_locks().hold(release_id).await;
     let (release_row, folders, disk_space) = app
         .read(move |conn| {
             let release_row = load_release(conn, release_id)?;
@@ -112,7 +113,10 @@ async fn file(
     if !folders_listable(&folders) {
         return Err(JobError::retry_refunding(IO_RETRY, VolumeOffline));
     }
-    if app.library_is_away(library, &folders.library).await? {
+    if app
+        .library_is_away(library.as_ref(), &folders.library)
+        .await?
+    {
         return Err(JobError::retry_refunding(
             IO_RETRY,
             LocalFileError::LibraryUnavailable(folders.library),
@@ -132,7 +136,7 @@ async fn file(
         release_row.album_folder().map(Path::new),
         &HashSet::<PathBuf>::new(),
     );
-    let _folder = app.file_locks().hold_folder(&album).await;
+    let folder = app.file_locks().hold_folder(&album).await;
     let claimed = app
         .read(move |conn| claimed_library_paths(conn, release_id))
         .await?;
@@ -140,18 +144,27 @@ async fn file(
     // S2: a file whose bytes contradict the track is not filed. The transfer is failed with `SizeCheckFailed`, which
     // `decide` turns into a failover to the next source — the same outcome slskd's own verdict on a bad file produces,
     // so the peer is marked and the release moves on rather than retrying the same wrong bytes.
-    let filed = file_into_library_for_transfer(
-        library,
-        tagger,
-        &folders,
-        &release_row,
-        release_id,
-        &transfer_id,
-        &position,
-        &remote_path,
-        false,
-        &claimed,
-    );
+    // Copying a whole song takes seconds on a busy disk. On the async threads, a few of them stop the whole app.
+    // The copy goes on when this job is stopped, so it takes the locks along and hands them back.
+    let (library, tagger, transfer) =
+        (Arc::clone(library), Arc::clone(tagger), transfer_id.clone());
+    let (filed, _locks) = tokio::task::spawn_blocking(move || {
+        let filed = file_into_library_for_transfer(
+            library.as_ref(),
+            tagger.as_ref(),
+            &folders,
+            &release_row,
+            release_id,
+            &transfer,
+            &position,
+            &remote_path,
+            false,
+            &claimed,
+        );
+        (filed, (files, folder))
+    })
+    .await
+    .map_err(|error| JobError::permanent(format!("the filing stopped: {error}")))?;
     let target = match filed {
         Ok(target) => target,
         Err(LibraryError::SizeCheckFailed) => {

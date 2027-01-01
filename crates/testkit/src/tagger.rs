@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::ThreadId;
 
 use dss_core::library::{TagPatch, TagWriter};
 
@@ -9,6 +10,7 @@ use dss_core::library::{TagPatch, TagWriter};
 pub struct FakeTagger {
     applied: Mutex<Vec<(PathBuf, TagPatch)>>,
     failure: Mutex<Option<std::io::ErrorKind>>,
+    threads: Mutex<Vec<ThreadId>>,
 }
 
 impl FakeTagger {
@@ -26,6 +28,14 @@ impl FakeTagger {
         *self.failure.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
+    /// The threads that wrote: a file is never worked on by the one that runs the app's async work.
+    pub fn threads(&self) -> Vec<ThreadId> {
+        self.threads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     pub fn applied(&self) -> Vec<(PathBuf, TagPatch)> {
         self.applied
             .lock()
@@ -36,6 +46,10 @@ impl FakeTagger {
 
 impl TagWriter for FakeTagger {
     fn apply(&self, path: &Path, patch: &TagPatch) -> Result<(), std::io::Error> {
+        self.threads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(std::thread::current().id());
         if let Some(kind) = *self.failure.lock().unwrap_or_else(PoisonError::into_inner) {
             return Err(std::io::Error::new(
                 kind,

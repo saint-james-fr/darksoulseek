@@ -165,8 +165,8 @@ impl<D: Discogs, S: Slskd> JobExecutor for Executor<D, S> {
                 run_file_track(
                     &self.app,
                     self.volume_space.as_ref(),
-                    self.library.as_ref(),
-                    self.tagger.as_ref(),
+                    &self.library,
+                    &self.tagger,
                     &job,
                     Filing {
                         release: *release,
