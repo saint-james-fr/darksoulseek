@@ -150,6 +150,7 @@ fn peer_failure(
         | SlskdError::ReadOnlyKey
         | SlskdError::NotLoggedIn(_)
         | SlskdError::RateLimited
+        | SlskdError::TakenByAnother
         | SlskdError::Malformed(_) => Err(error.into()),
     }
 }

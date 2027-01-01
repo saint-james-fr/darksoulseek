@@ -101,40 +101,71 @@ impl HttpSlskd {
             | SlskdError::ReadOnlyKey
             | SlskdError::NotLoggedIn(_)
             | SlskdError::RateLimited
+            | SlskdError::TakenByAnother
             | SlskdError::Malformed(_) => return Err(error),
         };
         match enqueue_refusal::classify(reason) {
             EnqueueRefusal::PeerOffline => Ok(TransferState::Failed(FailureReason::PeerOffline)),
             EnqueueRefusal::AlreadyQueued => {
                 match self.attach_existing_download(download).await {
-                    Ok(Some(state)) => Ok(state),
+                    Ok(Some(state)) if state.is_active() => Ok(state),
+                    // slskd downloads a file from a peer once at a time, and it lands in the folder of whoever asked
+                    // first: following that one would end with nothing to file here.
+                    Ok(_) if !self.rows_of(download).await?.is_empty() => {
+                        Err(SlskdError::TakenByAnother)
+                    }
                     // slskd said it already has the file, but we cannot see it — fail over rather than
                     // invent a QueuedAtPeer the monitor would declare lost.
-                    Ok(None) | Err(_) => Ok(TransferState::Failed(FailureReason::TransferLost)),
+                    Ok(_) | Err(_) => Ok(TransferState::Failed(FailureReason::TransferLost)),
                 }
             }
             EnqueueRefusal::Other => Err(error),
         }
     }
 
-    /// slskd's own row for this file from this peer: the one under way, or else the newest. slskd keeps finished
-    /// rows, so an earlier download of the same file can sit beside the one that runs now.
-    async fn find_download(
+    /// slskd's rows for this file from this peer, whoever asked: the one under way first, then the newest. slskd keeps
+    /// finished rows, so an earlier download of the same file can sit beside the one that runs now.
+    async fn rows_of(
         &self,
-        peer: &PeerName,
-        remote_path: &str,
-    ) -> Result<Option<payload::DownloadTransfer>, SlskdError> {
+        download: &Download,
+    ) -> Result<Vec<payload::DownloadTransfer>, SlskdError> {
         let users: Vec<payload::DownloadUser> =
             self.get(&["transfers", "downloads"], "downloads").await?;
-        Ok(users
+        let mut rows: Vec<_> = users
             .into_iter()
-            .filter(|user| user.username == peer.0)
+            .filter(|user| user.username == download.peer.0)
             .flat_map(|user| user.directories)
             .flat_map(|directory| directory.files)
-            .filter(|file| file.filename == remote_path)
-            .max_by(|a, b| {
-                (is_under_way(a), &a.requested_at).cmp(&(is_under_way(b), &b.requested_at))
-            }))
+            .filter(|file| file.filename == download.remote_path)
+            .collect();
+        rows.sort_by(|a, b| {
+            (is_under_way(b), &b.requested_at).cmp(&(is_under_way(a), &a.requested_at))
+        });
+        Ok(rows)
+    }
+
+    /// The first of those rows that lands in this transfer's folder. Two releases can want one file from one peer.
+    async fn find_download(
+        &self,
+        download: &Download,
+    ) -> Result<Option<payload::DownloadTransfer>, SlskdError> {
+        let own = crate::transfer::staging_dir(&download.transfer);
+        for row in self.rows_of(download).await? {
+            let folder = if row.batch_id.is_empty() {
+                None
+            } else {
+                match self.poll_batch(&row.batch_id).await {
+                    Ok(batch) => batch.options.destination,
+                    Err(SlskdError::NotFound { .. }) => None,
+                    Err(error) => return Err(error),
+                }
+            };
+            // A row that names no folder cannot be told apart, and is taken for this transfer's.
+            if folder.is_none_or(|folder| folder == own) {
+                return Ok(Some(row));
+            }
+        }
+        Ok(None)
     }
 
     /// Finds a download this client did not ask for itself, and starts tracking its batch id: the app restarted, or
@@ -143,10 +174,7 @@ impl HttpSlskd {
         &self,
         download: &Download,
     ) -> Result<Option<TransferState>, SlskdError> {
-        let Some(file) = self
-            .find_download(&download.peer, &download.remote_path)
-            .await?
-        else {
+        let Some(file) = self.find_download(download).await? else {
             return Ok(None);
         };
         let state = map_slskd_transfer(&file.state, file.bytes_transferred);
@@ -425,11 +453,7 @@ impl Slskd for HttpSlskd {
             None => Vec::new(),
         };
         if files.is_empty() {
-            files.extend(
-                self.find_download(&download.peer, &download.remote_path)
-                    .await?
-                    .filter(is_under_way),
-            );
+            files.extend(self.find_download(download).await?.filter(is_under_way));
         }
         for file in files.iter().filter(|file| !file.id.is_empty()) {
             let cancel = self.request(

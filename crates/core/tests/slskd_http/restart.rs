@@ -149,6 +149,13 @@ async fn a_slow_poll_does_not_hold_up_the_others() {
         let filename = format!("{batch}.flac");
         let file =
             serde_json::json!({ "batchId": batch, "filename": filename, "state": "InProgress" });
+        // Finding whose download it is reads the batch once, before the poll this test is about.
+        Mock::given(method("GET"))
+            .and(path(format!("/api/v0/transfers/downloads/batches/{batch}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
         Mock::given(method("GET"))
             .and(path(format!("/api/v0/transfers/downloads/batches/{batch}")))
             .respond_with(
@@ -352,5 +359,66 @@ async fn a_cancel_during_the_enqueue_stops_the_download_it_started() {
     );
 
     requested.unwrap();
+    assert_eq!(deleted(&server).await, ["file-live"]);
+}
+
+/// Two releases want one file from one peer. slskd runs it once, into the folder of the one that asked first, so the
+/// other has nothing to file when it ends: it waits for its own turn, and never stops the first one's download.
+#[tokio::test]
+async fn a_file_downloading_for_another_release_is_waited_for_and_never_taken_over() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v0/transfers/downloads"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!([{
+                "username": "peer",
+                "directories": [{ "files": [row("live", "InProgress", 99)] }]
+            }])),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v0/transfers/downloads/batches/live"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "options": { "destination": "rebuild-1--A1", "externalId": "rebuild-1--A1" },
+            "transfers": [row("live", "InProgress", 99)]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "batch": null,
+            "failures": [{ "filename": TRACK, "message": "Skipped: Already in progress" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    let slskd = slskd(&server);
+    let (first, second) = (
+        download(&"1:A1".into(), TRACK),
+        download(&"2:A1".into(), TRACK),
+    );
+
+    assert_eq!(
+        slskd
+            .request_download(&second.transfer, &second.peer, TRACK, 1)
+            .await,
+        Err(SlskdError::TakenByAnother)
+    );
+    assert_eq!(slskd.poll_transfer(&second).await.unwrap(), None);
+    slskd.cancel_transfer(&second).await.unwrap();
+    assert_eq!(deleted(&server).await, [""; 0]);
+
+    assert_eq!(
+        slskd
+            .request_download(&first.transfer, &first.peer, TRACK, 1)
+            .await
+            .unwrap(),
+        domain::TransferState::InProgress { bytes: 99 }
+    );
+    slskd.cancel_transfer(&first).await.unwrap();
     assert_eq!(deleted(&server).await, ["file-live"]);
 }

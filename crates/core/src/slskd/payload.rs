@@ -225,6 +225,16 @@ pub(super) struct EnqueueFailure {
 pub(super) struct DownloadBatch {
     #[serde(default, deserialize_with = "null_as_default")]
     pub transfers: Vec<DownloadTransfer>,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub options: BatchOptions,
+}
+
+/// What the enqueue asked for, given back by a poll.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct BatchOptions {
+    #[serde(default)]
+    pub destination: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
