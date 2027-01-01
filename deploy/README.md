@@ -14,11 +14,11 @@ other refuses a folder that is **in use** right now and takes it over once it is
 to let the other use the same store; the marker only says which app ran last.
 
 ```
-./config            →  /data        app.db, secrets.json, daemon.json, password, logs, backups   (local disk only)
-./music/library     →  /library     the tagged library
-./music/downloads   →  /downloads   finished downloads, shared with slskd
-./music/incomplete  →  /incomplete  slskd's partial files, shared with slskd
-./slskd             →  /app         slskd's own state
+./config                  →  /data        app.db, secrets.json, daemon.json, password, logs, backups   (local disk only)
+./music/library           →  /library     the tagged library
+./music/slskd/downloads   →  /downloads   finished downloads, shared with slskd
+./music/slskd/incomplete  →  /incomplete  slskd's partial files, shared with slskd
+./slskd                   →  /app         slskd's own state
 ```
 
 **The rule that cannot be checked from inside:** the daemon and slskd must see the same host folder as the downloads
@@ -29,14 +29,16 @@ filing silently.
 
 `./music` is one mount, at `/music`; in the daemon's image `/library`, `/downloads` and `/incomplete` are links into it.
 Moving a file inside one mount is a rename. Between two mounts it is a full copy, even on the same disk, and a song
-moves three times between slskd and the library.
+moves three times between slskd and the library. slskd talks to strangers, so it gets `./music/slskd` only: it cannot
+write to the library.
 
 Compose files from before 2.6 mount the three folders one by one. They keep working, at that price. To change, take the
 new `compose.yml`, then:
 
 ```sh
 docker compose down
-mkdir music && chown 1000:1000 music && mv library downloads incomplete music/
+mkdir -p music/slskd && chown 1000:1000 music music/slskd
+mv library music/ && mv downloads incomplete music/slskd/
 docker compose up -d
 ```
 
@@ -45,14 +47,14 @@ it stores stay `/library`, `/downloads` and `/incomplete`. An image older than 2
 back to one means going back to the three mounts too.
 
 On the managed deployment the same is `DSS_MUSIC_DIR` and `COMPOSE_FILE` in the target's `.env` (see
-[`server/.env.example`](server/.env.example)): the host folder must hold `library`, `downloads` and `incomplete` under
-those names. Leave both lines out when the folders are on different disks.
+[`server/.env.example`](server/.env.example)): the host folder must hold `library`, `slskd/downloads` and
+`slskd/incomplete` under those names. Leave both lines out when the folders are on different disks.
 
 ## First run
 
 1. Copy `compose.yml` and `.env.example` (rename to `.env`) to the host, next to the folders above:
    ```sh
-   mkdir -p config music/library music/downloads music/incomplete slskd
+   mkdir -p config music/library music/slskd/downloads music/slskd/incomplete slskd
    # the uid:gid the containers run as must own all of them
    chown -R 1000:1000 config music slskd
    printf 'SLSKD_USER=...\nSLSKD_PASS=...\nSLSKD_API_KEY=%s\n' "$(openssl rand -hex 24)" > .env

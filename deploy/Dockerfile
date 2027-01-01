@@ -46,7 +46,7 @@ RUN apt-get update \
     && groupadd --gid 1000 darksoulseek \
     && useradd --uid 1000 --gid 1000 --home-dir /data --shell /usr/sbin/nologin darksoulseek \
     && mkdir -p /data /app/web /music \
-    && ln -s /music/library /music/downloads /music/incomplete / \
+    && ln -s /music/library /music/slskd/downloads /music/slskd/incomplete / \
     && chown 1000:1000 /data \
     && chmod 700 /data
 COPY --from=build /usr/local/bin/darksoulseekd /usr/local/bin/darksoulseekd
