@@ -178,3 +178,22 @@ it("drops the release of a link that was edited before Discogs answered", async 
   expect((field as HTMLInputElement).value).toBe("Haha");
   expect(screen.getByTestId("picked").textContent).toBe("");
 });
+
+it("never takes the answer to the words, or to the link, that was in the field before", async () => {
+  const { searchDiscogs, fetchDiscogsRelease, field } = renderField(false);
+  searchDiscogs.mockReturnValue([{ ...hit, discogs: 1, title: "First hit" }]);
+  await userEvent.click(field);
+  await userEvent.type(field, "x");
+  await screen.findByRole("option", { name: /First hit/ });
+
+  for (const discogs of [2002, 2003]) {
+    fetchDiscogsRelease.mockReturnValue({ ...hit, discogs, title: `Release ${String(discogs)}`, tracks: [] });
+    await userEvent.tripleClick(field);
+    await userEvent.paste(`https://www.discogs.com/release/${String(discogs)}`);
+    await vi.waitFor(() => {
+      expect((field as HTMLInputElement).value).not.toContain("discogs.com");
+    });
+    expect((field as HTMLInputElement).value).toBe(`Release ${String(discogs)}`);
+    expect(screen.getByTestId("picked").textContent).toBe(String(discogs));
+  }
+});
