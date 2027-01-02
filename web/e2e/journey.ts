@@ -1,6 +1,7 @@
 /**
- * `just e2e`: the user's journey in a real browser, on a mock stack of its own. Sign in, open a record, hunt it, download
- * what was found, and check that real tagged files arrived in the library. A peer that refuses is part of it.
+ * `just e2e`: the user's journeys in a real browser, on a mock stack of its own. Search Soulseek from the palette, link a
+ * pasted Discogs address, then open a record, hunt it, download what was found, and check that real tagged files arrived
+ * in the library. A peer that refuses and a release Discogs does not have are part of it.
  *
  * Everything between the page and the mock is the real thing: the daemon, its jobs and store, the slskd and Discogs
  * adapters, ffmpeg, tags and filing. KEEP=1 leaves the stack up afterwards (`DSS_DEV_RUN=e2e just dev status`).
@@ -53,7 +54,62 @@ const hunt = async ({ title, tracks }: typeof ALBUM) => {
   check(counts(title).sources > 0, `the hunt found ${String(counts(title).sources)} sources for ${title}`);
 };
 
+/** How many searches reached Soulseek so far. */
+const searchesSent = async () => {
+  const mock = (await (await fetch(String(run.mockUrl))).json()) as { requests: string[] };
+  return mock.requests.filter((each) => each === "POST /api/v0/searches").length;
+};
+
+const paletteToSoulseek = async ({ artist, title }: typeof ALBUM) => {
+  const before = await searchesSent();
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: "Search releases and tracks" });
+  await palette.getByRole("textbox").fill(title);
+  await palette.getByRole("option", { name: `Release ${artist} — ${title}` }).waitFor();
+  check(
+    (await searchesSent()) === before,
+    "typing in the palette lists the library and sends nothing to Soulseek",
+  );
+  await palette.getByRole("button", { name: `Search Soulseek for “${title}”` }).click();
+  await page
+    .getByRole("list", { name: "Soulseek results" })
+    .getByText("mock-flac")
+    .waitFor({ timeout: 30_000 });
+  check(
+    (await searchesSent()) === before + 1,
+    "its Soulseek action runs one Manual search and lists the peers",
+  );
+};
+
+/** One address pasted over the other: the answer to the first must never be linked to the second. */
+const pasteDiscogsLinks = async () => {
+  const field = page.getByRole("textbox", { name: "Release title" });
+  for (const record of [ALBUM, REFUSED]) {
+    const [row] = query(run, `SELECT discogs_id AS id FROM releases WHERE title = '${record.title}'`);
+    await field.fill(`https://www.discogs.com/release/${String(row?.id)}-pasted`);
+    await eventually(
+      `the link becomes ${record.title}`,
+      async () => (await field.inputValue()) === record.title || undefined,
+    );
+  }
+  check(true, "each pasted Discogs link becomes its own release");
+};
+
+const pasteUnknownRelease = async () => {
+  await page.getByRole("link", { name: "Manual search" }).first().click();
+  await page
+    .getByRole("textbox", { name: "Release title" })
+    .fill("https://www.discogs.com/release/999999999");
+  await page.getByRole("alert").getByText("Discogs has no release 999999999").waitFor();
+  check(
+    await page.getByRole("button", { name: "Search", exact: true }).isDisabled(),
+    "an unknown release says so",
+  );
+};
+
 try {
+  await paletteToSoulseek(ALBUM);
+  await pasteDiscogsLinks();
   await openRecord(ALBUM);
   await hunt(ALBUM);
   await page.getByRole("button", { name: `Download ${String(ALBUM.tracks)}` }).click();
@@ -89,6 +145,9 @@ try {
   check(counts(REFUSED.title).filed === 0, "a refused download files nothing");
 
   check(problems.length === 0, `no errors in the browser${problems.map((each) => `\n    ${each}`).join("")}`);
+
+  // Last: the refusal is an HTTP error, which the browser reports.
+  await pasteUnknownRelease();
 } catch (error) {
   await page.screenshot({ path: join(shots, "e2e-failure.png") });
   console.error(`✗ ${String(error)}`);
