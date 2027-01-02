@@ -15,7 +15,10 @@ just fix            # cargo fmt, clippy --fix, eslint --fix, prettier, stylelint
 just clean          # drop target/ (safe; next check rebuilds). Use if target/ grows past ~15G
 just test <filter>  # fastest: one test or a group (Rust + web), while iterating
 just bindings       # regenerate web/src/shared/ipc/bindings.ts (check fails when stale)
-just dev-web     [flags]  # browser UI (5180) + daemon (6767) + Docker slskd — default store is `.dev/web` (seeded once, not live)
+just dev up               # the whole app in the background, mocked outside services: docs/agents/dev-stack.md
+just e2e                  # the user's journeys in a real browser, on a stack of their own
+just test-mock            # the slskd contract suite against the mock: no Docker, 3 s
+just dev-web     [flags]  # the same in the foreground, with Docker slskd and real Discogs — default store is `.dev/web` (seeded once, not live)
 just dev-desktop [flags]  # same flags; Tauri window instead of Vite (real adapters + bundled sidecar)
 just dev-reset   [mode]   # delete `.dev/` (or only `desktop` / `web`); next dev-* run recreates from the production store once
 
@@ -27,7 +30,7 @@ just dev-reset   [mode]   # delete `.dev/` (or only `desktop` / `web`); next dev
 #   --fresh-db          empty migrated store (onboarding)
 #
 # Dev never signs slskd in with the live Soulseek account. Put DSS_DEV_SOULSEEK_USER / DSS_DEV_SOULSEEK_PASS in a
-# gitignored .dev.env for a dev account; without one, slskd starts disconnected. Seeded dev stores are stripped of the
+# gitignored .dev.env (read from the main checkout too); without one, slskd starts disconnected. Seeded dev stores are stripped of the
 # live credentials, and naming the live account is refused.
 just test-contract  # the slskd Docker contract suite (needs DSS_ALLOW_NETWORK_TESTS=1)
 just smoke-image    # build the container image and prove login, SSE and restart survival on it
@@ -75,6 +78,10 @@ compile error claims a field or an enum variant that plainly exists in source, t
 `cargo clean -p domain -p dss-core -p dss-testkit` and rebuild, rather than `just clean`.
 
 ## Verification (agents)
+
+**Run the app yourself:** `just dev up`, use the feature, `just dev down`. It is sandboxed and needs no permission, no
+setup and no credentials from the user. A behavior change is done when it was exercised there, not only in unit tests;
+the report says what ran, what was mocked and what was not checked. [docs/agents/dev-stack.md](docs/agents/dev-stack.md)
 
 **Check ladder:** [docs/agents/check-pipeline.md](docs/agents/check-pipeline.md) — `check-changed` while editing, `check` before push.
 
@@ -130,11 +137,9 @@ compile error claims a field or an enum variant that plainly exists in source, t
 - Do not document an unreleased feature in the README, `deploy/README.md` or `site/`: they describe the latest release.
   In-app Help ships with the code. See [CONTRIBUTING.md](CONTRIBUTING.md).
 - Do not commit `.env`, `data/`, or CSV files.
-- **Do not start a real slskd or talk to Soulseek unless the user has said it is allowed.** `just check` never does:
-  the real-engine suite is `#[ignore]`d, and `just test-contract` refuses unless `DSS_ALLOW_NETWORK_TESTS=1` is set,
-  so a check never starts a Docker slskd by surprise. `just verify-release` sets it by itself: run it only when that is
-  allowed. The user lifts and
-  re-imposes this; when in doubt, do not.
+- **Do not sign in to Soulseek with the live account, and do not download from real people** unless the user asks. The
+  rest is routine: the mock, a local slskd container, `DSS_ALLOW_NETWORK_TESTS=1 just test-contract` (it never connects
+  to Soulseek), and searching with the dev account (`just dev up --slskd docker`). `just check` starts none of them.
 
 ## Agent skills
 

@@ -6,7 +6,7 @@ Tauri desktop is poor target for Cursor browser tools. Use the **ladder** below.
 
 ## Policy
 
-**Agents:** start **isolated** servers (`dev-web --scratch-*` or Vite for audit). Never assume the user’s tab on 5180.
+**Agents:** start **isolated** servers (`just dev up`, or Vite for audit), without asking. Never assume the user’s tab on 5180.
 
 **User URL:** only when they say the server is up and you may use their session.
 
@@ -39,17 +39,15 @@ password is `admin`.
 strip and selection bar stack, and no route scrolls sideways. At **1280px** the rail, hover-revealed row actions and
 trailing-edge panes must be unchanged.
 
-## 3. Dev web + daemon
-
-Login, SSE, real scans:
+## 3. The real app
 
 ```bash
-just dev-web --scratch-db --scratch-library   # throwaway — agents
-# just dev-web                              # default: `.dev/web` sandbox (persistent, still not live install)
+just dev up                       # daemon, UI, slskd and Discogs, signed in: prints its URL and login
+just dev shot /library --phone    # headless Chrome: a PNG, and every error on the page
 ```
 
-→ `http://127.0.0.1:5180/`, login `admin` / `admin-dev` (daemon `6767`, slskd `5030`/`50300`). Override `PORT` / `VITE_PORT` / `SLSKD_PORT` /
-`SLSKD_WEB_PORT` if ports clash (one set per worktree — [concurrent-sessions.md](concurrent-sessions.md)).
+`shot` needs no browser tool. To click through, use a browser tool on the printed URL, or a script on `web/e2e/run.ts`.
+Options, real services and state inspection: [dev-stack.md](dev-stack.md).
 
 ## Production data is not available to dev
 
@@ -60,8 +58,9 @@ points a dev run at `~/Library/Application Support/...` or at the real music fol
 
 ## Maintenance library seed (rare)
 
-One-off script, not a `just` recipe: `scripts/dev-library-health-demo.sh` (Broadcast fixture under `.dev/health-demo/`). Prefer **dev-web + scratch library** for normal work.
+One-off script, not a `just` recipe: `scripts/dev-library-health-demo.sh` (Broadcast fixture under `.dev/health-demo/`). Prefer **`just dev up`** for normal work.
 
 ## Completion
 
-Green `check-changed` on web; for visual work, one browser check on audit or scratch dev-web with URL noted.
+Green `check-changed` on web; for a behavior change, the feature used once in `just dev up`; for visual work, a
+`just dev shot` or an audit capture that you looked at.
