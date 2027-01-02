@@ -263,6 +263,33 @@ it("links a Discogs release from the autocomplete and searches against its track
   });
 });
 
+it("links the release of a pasted Discogs link, and never searches Soulseek for the address", async () => {
+  const fetched = deferred<CatalogDto>();
+  const lookupSoulseek = vi.fn(() => lookup({ catalog: catalog() }));
+  mockApp({ lookupSoulseek, fetchDiscogsRelease: () => fetched.promise });
+  await renderApp("/search");
+
+  await userEvent.click(await screen.findByRole("textbox", { name: "Release title" }));
+  await userEvent.paste("https://www.discogs.com/release/2001-Broadcast-Tender-Buttons");
+  expect(await screen.findByText("Getting the release from Discogs…")).toBeTruthy();
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Search" }).disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Clear" })).toBeTruthy();
+  expect(lookupSoulseek).not.toHaveBeenCalled();
+
+  fetched.resolve(catalog());
+  expect(await screen.findByText(/Broadcast — Tender Buttons/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+
+  expect(lookupSoulseek).toHaveBeenCalledExactlyOnceWith({
+    requestId: expect.any(String) as string,
+    artist: "Broadcast",
+    title: "Tender Buttons",
+    track: "",
+    discogsRelease: 2001,
+  });
+});
+
 it("shows a progress bar only until the first results arrive", async () => {
   const answer = deferred<LookupDto>();
   mockApp({ lookupSoulseek: () => answer.promise });

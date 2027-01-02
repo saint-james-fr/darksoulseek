@@ -60,6 +60,9 @@ it("needs one of the three fields to say something", () => {
   expect(canSearch(emptyFields())).toBe(false);
   expect(canSearch({ artist: "  ", title: " ", track: "" })).toBe(false);
   expect(canSearch({ artist: "", title: "", track: "Paper Girl" })).toBe(true);
+  expect(canSearch({ artist: "Broadcast", title: "https://www.discogs.com/release/2001", track: "" })).toBe(
+    false,
+  );
 });
 
 it("writes the catalog identity without empty parts", () => {

@@ -61,6 +61,8 @@ export const commands = {
 	 *  meant?".
 	 */
 	searchDiscogs: (query: string, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<MatchDto[]>("search_discogs", { query, limit }, options),
+	/**  One Discogs release by its id, for a release link pasted where its title goes. */
+	fetchDiscogsRelease: (discogsRelease: number, options?: InvokeOptions) => __TAURI_INVOKE<CatalogDto>("fetch_discogs_release", { discogsRelease }, options),
 	/**
 	 *  "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
 	 *  release, keeping the tracks already filed. Returns the release to open, which is the same row unless the pick is
@@ -1359,6 +1361,7 @@ export type MockCommandHandlers = {
     huntSelected: (args: { releaseIds: number[] }) => number | Promise<number>,
     getNeedsYou: () => NeedsYouView | Promise<NeedsYouView>,
     searchDiscogs: (args: { query: string; limit: number | null }) => MatchDto[] | Promise<MatchDto[]>,
+    fetchDiscogsRelease: (args: { discogsRelease: number }) => CatalogDto | Promise<CatalogDto>,
     repickManualRelease: (args: { release: number; discogsRelease: number }) => number | Promise<number>,
     applyDiscogsMetadata: (args: { release: number; discogsRelease: number }) => number | Promise<number>,
     lookupSoulseek: (args: { requestId: string; artist: string; title: string; track: string; discogsRelease: number | null }) => LookupDto | Promise<LookupDto>,
@@ -1471,6 +1474,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "hunt_selected": return mockCommandHandler(mockHandlers.huntSelected, "hunt_selected", args);
             case "get_needs_you": return mockCommandHandler(mockHandlers.getNeedsYou, "get_needs_you", args);
             case "search_discogs": return mockCommandHandler(mockHandlers.searchDiscogs, "search_discogs", args);
+            case "fetch_discogs_release": return mockCommandHandler(mockHandlers.fetchDiscogsRelease, "fetch_discogs_release", args);
             case "repick_manual_release": return mockCommandHandler(mockHandlers.repickManualRelease, "repick_manual_release", args);
             case "apply_discogs_metadata": return mockCommandHandler(mockHandlers.applyDiscogsMetadata, "apply_discogs_metadata", args);
             case "lookup_soulseek": return mockCommandHandler(mockHandlers.lookupSoulseek, "lookup_soulseek", args);

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { defineComponent, ref } from "vue";
 
-import type { MatchDto } from "@/shared/ipc";
+import type { CatalogDto, MatchDto } from "@/shared/ipc";
 import { mockCommands } from "@/shared/ipc/testing";
 
 import DiscogsTitleField from "./DiscogsTitleField.vue";
@@ -23,7 +23,8 @@ const hit: MatchDto = {
 /** The field as its pages use it: typing drops the pick, picking a hit sets it. */
 const renderField = (browse: boolean) => {
   const searchDiscogs = vi.fn(() => [hit]);
-  mockCommands({ searchDiscogs });
+  const fetchDiscogsRelease = vi.fn<() => CatalogDto | Promise<CatalogDto>>(() => ({ ...hit, tracks: [] }));
+  mockCommands({ searchDiscogs, fetchDiscogsRelease });
   const Page = defineComponent({
     components: { DiscogsTitleField },
     setup: () => {
@@ -40,11 +41,16 @@ const renderField = (browse: boolean) => {
         artist="Broadcast" :model-value="title" :selected="picked" :browse="browse"
         @update:model-value="typed" @select="picked = $event"
       />
+      <output data-testid="picked">{{ picked?.discogs }}</output>
       <button type="button">Elsewhere</button>
     </div>`,
   });
   render(Page, { global: { plugins: [VueQueryPlugin] } });
-  return { searchDiscogs, field: screen.getByRole("textbox", { name: "Release title" }) };
+  return {
+    searchDiscogs,
+    fetchDiscogsRelease,
+    field: screen.getByRole("textbox", { name: "Release title" }),
+  };
 };
 
 const list = () => screen.queryByRole("listbox", { name: "Discogs releases" });
@@ -113,4 +119,59 @@ it("closes the list when the focus goes elsewhere", async () => {
   await screen.findByRole("option", { name: /Tender Buttons/ });
   await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
   expect(list()).toBeNull();
+});
+
+const LINK = "https://www.discogs.com/fr/release/2001-Broadcast-Tender-Buttons";
+
+it.each([true, false])(
+  "picks the release a pasted link names, without a search (browse: %s)",
+  async (browse) => {
+    const { searchDiscogs, fetchDiscogsRelease, field } = renderField(browse);
+    await vi.waitFor(() => {
+      expect(searchDiscogs).toHaveBeenCalled();
+    });
+    searchDiscogs.mockClear();
+
+    await userEvent.clear(field);
+    await userEvent.click(field);
+    await userEvent.paste(LINK);
+
+    await vi.waitFor(() => {
+      expect((field as HTMLInputElement).value).toBe("Tender Buttons");
+    });
+    expect(fetchDiscogsRelease).toHaveBeenCalledExactlyOnceWith({ discogsRelease: 2001 });
+    expect(screen.getByTestId("picked").textContent).toBe("2001");
+    expect(searchDiscogs).not.toHaveBeenCalledWith(
+      expect.objectContaining({ query: expect.stringContaining("discogs.com") as string }),
+    );
+  },
+);
+
+it("says why a pasted link could not be fetched, until the text changes", async () => {
+  const { fetchDiscogsRelease, field } = renderField(false);
+  fetchDiscogsRelease.mockRejectedValue({ code: "invalid", message: "Connect Discogs in Settings first" });
+  await userEvent.clear(field);
+  await userEvent.paste(LINK);
+
+  expect((await screen.findByRole("alert")).textContent).toBe("Connect Discogs in Settings first");
+  expect(screen.getByTestId("picked").textContent).toBe("");
+
+  await userEvent.clear(field);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("searches no words for a link to another Discogs page", async () => {
+  vi.useFakeTimers();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const { searchDiscogs, fetchDiscogsRelease, field } = renderField(false);
+  await user.clear(field);
+  await user.paste("https://www.discogs.com/master/2001-Broadcast-Tender-Buttons");
+  // Longer than the pause before a lookup.
+  await vi.advanceTimersByTimeAsync(400);
+  vi.useRealTimers();
+
+  expect(fetchDiscogsRelease).not.toHaveBeenCalled();
+  expect(searchDiscogs).not.toHaveBeenCalledWith(
+    expect.objectContaining({ query: expect.stringContaining("discogs.com") as string }),
+  );
 });

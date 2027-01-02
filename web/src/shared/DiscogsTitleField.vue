@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/vue-query";
 import { computed, ref, watch } from "vue";
 
 import { discogsMatchLine } from "@/shared/discogs-match-line";
-import { commands, type MatchDto } from "@/shared/ipc";
+import { discogsReleaseId, isWebLink } from "@/shared/discogs-release-link";
+import { commands, errorMessage, type MatchDto } from "@/shared/ipc";
 import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -13,7 +14,8 @@ import UiTextField from "@/shared/ui/UiTextField.vue";
  *
  * Linking is opt-in and happens only on the release title: the artist makes it more precise (Discogs matches
  * "Broadcast Tender Buttons" better than "tender"), and a track field has no business listing releases. Picking a hit
- * is never required — the typed words are a valid search on their own.
+ * is never required — the typed words are a valid search on their own. A pasted Discogs release link names one
+ * release, so that release is fetched and picked without a list.
  */
 const props = defineProps<{
   modelValue: string;
@@ -69,7 +71,16 @@ watch(
 );
 
 const choosing = computed(() => props.browse || props.selected === null);
-const canLookup = computed(() => !props.disabled && choosing.value && debounced.value.length >= 2);
+/** The words above are the ones in the field now: a link is never searched as words, nor fetched half typed. */
+const settled = computed(() => debounced.value === term.value);
+const canLookup = computed(
+  () =>
+    !props.disabled &&
+    choosing.value &&
+    settled.value &&
+    !isWebLink(draft.value) &&
+    debounced.value.length >= 2,
+);
 
 const matches = useQuery({
   queryKey: computed(() => ["discogs-link", debounced.value] as const),
@@ -88,6 +99,24 @@ const choose = (match: MatchDto) => {
   listing.value = false;
   emit("select", match);
 };
+
+const pastedId = computed(() => discogsReleaseId(draft.value));
+const fetchId = computed(() => (settled.value && choosing.value ? pastedId.value : null));
+const pasted = useQuery({
+  queryKey: computed(() => ["discogs-release", fetchId.value] as const),
+  queryFn: () => (fetchId.value === null ? null : commands.fetchDiscogsRelease(fetchId.value)),
+  enabled: computed(() => !props.disabled && fetchId.value !== null),
+  staleTime: 60_000,
+  retry: false,
+});
+watch(pasted.data, (release) => {
+  if (release) {
+    choose(release);
+  }
+});
+const pasteError = computed(() =>
+  fetchId.value !== null && pasted.error.value !== null ? errorMessage(pasted.error.value) : undefined,
+);
 
 const onInput = (value: string) => {
   draft.value = value;
@@ -155,6 +184,7 @@ const onFocusOut = (event: FocusEvent) => {
         label="Release title"
         hide-label
         placeholder="Release title"
+        :error="pasteError"
         :disabled="disabled"
         autocomplete="off"
         @update:model-value="onInput"
@@ -178,6 +208,9 @@ const onFocusOut = (event: FocusEvent) => {
           </UiChoiceCard>
         </li>
       </ul>
+      <p v-else-if="pasted.isFetching.value" class="matches" role="status">
+        Getting the release from Discogs…
+      </p>
     </div>
     <UiChoiceCard
       v-if="browse && selected && !open"

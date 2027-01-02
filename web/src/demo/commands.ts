@@ -504,6 +504,13 @@ export const demoCommands = (version: string): Handlers => ({
       .filter(({ record }) => holds(`${record.artist} ${record.title} ${record.cat} ${record.label}`, query))
       .slice(0, limit ?? 6)
       .map((release) => catalogOf(release)),
+  fetchDiscogsRelease: ({ discogsRelease }) => {
+    const release = find(discogsRelease);
+    if (!release) {
+      throw new Error("The demo only has its own releases. Search by words instead.");
+    }
+    return catalogOf(release);
+  },
   lookupSoulseek: lookup,
   downloadSuggestion: ({ searchId, rank, positions }) => takeSuggestion(searchId, rank, positions),
   downloadSuggestionUnverified: ({ searchId, rank }) => takeSuggestion(searchId, rank, null),

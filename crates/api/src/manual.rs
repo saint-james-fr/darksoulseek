@@ -72,6 +72,17 @@ pub async fn search_discogs<D: Discogs, S, C>(
         .collect())
 }
 
+/// One Discogs release by its id, for a release link pasted where its title goes.
+pub async fn fetch_discogs_release<D: Discogs, S, C>(
+    app: &Api<D, S, C>,
+    discogs_release: u32,
+) -> Result<CatalogDto, CommandError> {
+    let fetched = app
+        .fetch_manual_release(&*app.discogs, DiscogsId(i64::from(discogs_release)))
+        .await?;
+    Ok(catalog_dto(&CatalogLink::release(fetched)))
+}
+
 /// "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
 /// release, keeping the tracks already filed. Returns the release to open, which is the same row unless the pick is
 /// a release the library already holds.
