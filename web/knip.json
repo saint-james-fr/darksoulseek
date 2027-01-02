@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/audit.ts", "src/demo/main.ts"],
-  "project": ["src/**/*.{ts,vue}"],
+  "entry": ["src/audit.ts", "src/demo/main.ts", "e2e/{dev,journey,mock-services}.ts"],
+  "project": ["src/**/*.{ts,vue}", "e2e/**/*.ts"],
   "ignore": ["src/shared/ipc/bindings.ts"],
   "ignoreDependencies": ["@tauri-apps/cli", "tailwindcss"]
 }

@@ -108,7 +108,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["*.config.ts"],
+    files: ["*.config.ts", "e2e/**"],
     languageOptions: { globals: globals.node },
   },
   prettier,

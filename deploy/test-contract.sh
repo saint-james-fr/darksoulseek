@@ -6,7 +6,29 @@
 # GUARDED. It pulls and runs a Docker image, so it is not something a stray recipe should start. Set
 # DSS_ALLOW_NETWORK_TESTS=1 to run it deliberately; without that it refuses, which is the point — there was a window
 # where the user had asked for no network tests at all and a gate could otherwise have started one.
+#
+# `test-contract.sh mock` runs the same cases against the mock slskd of the dev stack (`just test-mock`), plus the
+# download one. No Docker and no network, so no guard.
 set -euo pipefail
+
+contract() { # <url> <key>
+  DSS_SLSKD_CONTRACT_URL="$1" DSS_SLSKD_CONTRACT_KEY="$2" \
+    cargo nextest run -p dss-core --test slskd_contract --run-ignored all --no-tests=fail
+}
+
+if [[ "${1:-}" == mock ]]; then
+  cd "$(dirname "$0")/.."
+  port="${DSS_SLSKD_CONTRACT_PORT:-5632}"
+  files="$(mktemp -d)"
+  MOCK_SLSKD_KEY=contract-mock node web/e2e/mock-services.ts \
+    --port "$port" --downloads "$files/downloads" --cache "$files/audio" --logged-out &
+  mock=$!
+  trap 'kill "$mock" 2>/dev/null || true; rm -rf "$files"' EXIT
+  curl --silent --fail --retry 50 --retry-connrefused --retry-delay 1 --output /dev/null "http://127.0.0.1:${port}/mock"
+  export DSS_SLSKD_CONTRACT_PEER=mock-flac DSS_SLSKD_CONTRACT_FILE='Music\a.flac' DSS_SLSKD_CONTRACT_SIZE=1
+  contract "http://127.0.0.1:${port}" contract-mock
+  exit
+fi
 
 if [[ "${DSS_ALLOW_NETWORK_TESTS:-}" != "1" ]]; then
   echo "refused: this suite runs Docker and talks to an slskd." >&2
@@ -45,5 +67,4 @@ curl --silent --fail --output /dev/null --header "X-API-Key: ${key}" "${url}/api
   exit 1
 }
 
-DSS_SLSKD_CONTRACT_URL="$url" DSS_SLSKD_CONTRACT_KEY="$key" \
-  cargo nextest run -p dss-core --test slskd_contract --run-ignored all --no-tests=fail
+contract "$url" "$key"
