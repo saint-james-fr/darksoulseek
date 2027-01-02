@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 
 import { discogsMatchLine } from "@/shared/discogs-match-line";
-import { commands, type MatchDto } from "@/shared/ipc";
+import { discogsQuestion, type DiscogsQuestion } from "@/shared/discogs-question";
+import { commands, errorMessage, type MatchDto } from "@/shared/ipc";
 import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
@@ -13,7 +14,8 @@ import UiTextField from "@/shared/ui/UiTextField.vue";
  *
  * Linking is opt-in and happens only on the release title: the artist makes it more precise (Discogs matches
  * "Broadcast Tender Buttons" better than "tender"), and a track field has no business listing releases. Picking a hit
- * is never required — the typed words are a valid search on their own.
+ * is never required — the typed words are a valid search on their own. A pasted Discogs release link names one
+ * release, so that release is fetched and picked without a list.
  */
 const props = defineProps<{
   modelValue: string;
@@ -48,38 +50,49 @@ watch(
   },
 );
 
-const term = computed(() =>
-  [props.artist.trim(), draft.value.trim()].filter((part) => part !== "").join(" "),
-);
+const question = computed(() => discogsQuestion(props.artist, draft.value));
 
 /** Small pause so a lookup runs once the user stops typing, not once per letter. */
-const debounced = ref("");
+const asked = shallowRef<DiscogsQuestion | null>(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
 watch(
-  term,
+  question,
   (value) => {
     if (timer !== undefined) {
       clearTimeout(timer);
     }
     timer = setTimeout(() => {
-      debounced.value = value;
+      asked.value = value;
     }, 250);
   },
   { immediate: true },
 );
 
-const choosing = computed(() => props.browse || props.selected === null);
-const canLookup = computed(() => !props.disabled && choosing.value && debounced.value.length >= 2);
+const ask = async (about: DiscogsQuestion | null): Promise<MatchDto[]> => {
+  switch (about?.kind) {
+    case "release":
+      return [await commands.fetchDiscogsRelease(about.id)];
+    case "words":
+      return commands.searchDiscogs(about.words, 6);
+    case undefined:
+      return [];
+    default: {
+      const unhandled: never = about;
+      return unhandled;
+    }
+  }
+};
 
-const matches = useQuery({
-  queryKey: computed(() => ["discogs-link", debounced.value] as const),
-  queryFn: () => commands.searchDiscogs(debounced.value, 6),
-  enabled: canLookup,
+const choosing = computed(() => props.browse || props.selected === null);
+const answer = useQuery({
+  queryKey: computed(() => ["discogs-title", asked.value] as const),
+  queryFn: async ({ queryKey: [, about] }) => ({ about, releases: await ask(about) }),
+  enabled: computed(() => !props.disabled && choosing.value && asked.value !== null),
   staleTime: 60_000,
   retry: false,
 });
 
-const hits = computed(() => matches.data.value ?? []);
+const hits = computed(() => (answer.data.value?.about?.kind === "words" ? answer.data.value.releases : []));
 const open = computed(() => listing.value && choosing.value && hits.value.length > 0);
 
 const choose = (match: MatchDto) => {
@@ -88,6 +101,30 @@ const choose = (match: MatchDto) => {
   listing.value = false;
   emit("select", match);
 };
+
+/**
+ * The release the link in the field names. The answer says what it is about: the query still holds the previous one for
+ * a moment after the question changes, and picking that would link another release.
+ */
+const named = computed(() => {
+  const found = answer.data.value;
+  return question.value?.kind === "release" &&
+    found?.about?.kind === "release" &&
+    found.about.id === question.value.id
+    ? found.releases[0]
+    : undefined;
+});
+watch(named, (release) => {
+  if (release !== undefined) {
+    choose(release);
+  }
+});
+
+/** The link in the field is the one being fetched, or the one that could not be. */
+const following = computed(() => asked.value?.kind === "release" && asked.value === question.value);
+const linkError = computed(() =>
+  following.value && answer.error.value !== null ? errorMessage(answer.error.value) : undefined,
+);
 
 const onInput = (value: string) => {
   draft.value = value;
@@ -155,6 +192,7 @@ const onFocusOut = (event: FocusEvent) => {
         label="Release title"
         hide-label
         placeholder="Release title"
+        :error="linkError"
         :disabled="disabled"
         autocomplete="off"
         @update:model-value="onInput"
@@ -178,6 +216,9 @@ const onFocusOut = (event: FocusEvent) => {
           </UiChoiceCard>
         </li>
       </ul>
+      <p v-else-if="following && answer.isFetching.value" class="matches" role="status">
+        Getting the release from Discogs…
+      </p>
     </div>
     <UiChoiceCard
       v-if="browse && selected && !open"
