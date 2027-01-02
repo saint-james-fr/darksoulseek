@@ -248,6 +248,7 @@ impl DownloadSink {
 struct FakeSlskdState {
     up: bool,
     logged_in: bool,
+    stuck_disconnecting: bool,
     peers: Vec<FakePeer>,
     searches: HashMap<SearchId, FakeSearch>,
     polls_to_finish: u32,
@@ -319,6 +320,7 @@ impl Default for FakeSlskd {
             state: Mutex::new(FakeSlskdState {
                 up: true,
                 logged_in: true,
+                stuck_disconnecting: false,
                 peers: Vec::new(),
                 searches: HashMap::new(),
                 polls_to_finish: 1,
@@ -416,6 +418,11 @@ impl FakeSlskd {
 
     pub fn set_logged_in(&self, logged_in: bool) {
         self.state().logged_in = logged_in;
+    }
+
+    /// Logged out in the wedged state a torn-down disconnect leaves behind: `Disconnecting`, with no retry.
+    pub fn set_stuck_disconnecting(&self, stuck: bool) {
+        self.state().stuck_disconnecting = stuck;
     }
 
     /// Down: every request is unreachable, as when the process is gone.
@@ -662,6 +669,13 @@ impl Slskd for FakeSlskd {
                 signing_in: false,
                 state: "Connected, LoggedIn".into(),
             }
+        } else if state.stuck_disconnecting {
+            ServerStatus {
+                connected: false,
+                logged_in: false,
+                signing_in: false,
+                state: "Disconnecting".into(),
+            }
         } else {
             ServerStatus {
                 connected: false,
@@ -670,6 +684,13 @@ impl Slskd for FakeSlskd {
                 state: "None".into(),
             }
         })
+    }
+
+    async fn reconnect(&self) -> Result<(), SlskdError> {
+        let mut state = self.begin("reconnect".to_owned())?;
+        // slskd's `PUT /server` starts the watchdog and moves the link out of the stuck state.
+        state.stuck_disconnecting = false;
+        Ok(())
     }
 
     async fn start_search(&self, request: &SearchRequest) -> Result<(), SlskdError> {

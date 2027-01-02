@@ -63,7 +63,7 @@ pub(super) struct Server {
 }
 
 /// slskd's own word for a link being torn down; it says "transitioning" then too.
-const DISCONNECTING: &str = "Disconnecting";
+pub(super) const DISCONNECTING: &str = "Disconnecting";
 
 impl From<Server> for ServerStatus {
     fn from(server: Server) -> Self {

@@ -21,6 +21,9 @@ use crate::slskd::SlskdApiKey;
 /// How often a running slskd is asked whether it is still logged in.
 const LINK_POLL: Duration = Duration::from_secs(5);
 
+/// How long slskd may stay wedged in `Disconnecting` before the supervisor asks it to reconnect.
+const STUCK_LINK: Duration = Duration::from_secs(30);
+
 /// How long a failing link reads as "Starting" at launch, so a cold slskd (boot + sign-in takes seconds) never
 /// flashes "not connected".
 static STARTUP_GRACE: LazyLock<Mutex<Duration>> =
@@ -126,14 +129,42 @@ async fn watch_link<S: Slskd>(app: &App, client: &EngineSlskd<S>, stop: &Cancell
     let clock = Arc::clone(app.clock());
     let started = clock.now();
     let mut ever_ready = false;
+    let mut stuck_since: Option<Timestamp> = None;
     loop {
+        let mut nudge = None;
         let state = match client.server().await {
-            Ok(status) => EngineState::of_link(&status),
-            Err(error) => EngineState::of_error(&error),
+            Ok(status) => {
+                if status.stuck_disconnecting() {
+                    let since = *stuck_since.get_or_insert_with(|| clock.now());
+                    if clock.now() >= since.plus(STUCK_LINK) {
+                        nudge = Some(status.state.clone());
+                        stuck_since = Some(clock.now());
+                    }
+                } else {
+                    stuck_since = None;
+                }
+                EngineState::of_link(&status)
+            }
+            Err(error) => {
+                stuck_since = None;
+                EngineState::of_error(&error)
+            }
         };
         ever_ready |= state.is_ready();
         let state = grace(state, started, ever_ready, clock.now());
         app.set_engine_state(state);
+        if let Some(link_state) = nudge {
+            tracing::warn!(
+                %link_state,
+                "slskd is wedged disconnecting; asking it to reconnect"
+            );
+            tokio::select! {
+                () = stop.cancelled() => return,
+                result = client.reconnect() => if let Err(error) = result {
+                    tracing::warn!(%error, "could not ask slskd to reconnect");
+                }
+            }
+        }
         tokio::select! {
             () = stop.cancelled() => return,
             () = clock.sleep_until(clock.now().plus(LINK_POLL)) => {}

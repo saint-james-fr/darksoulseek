@@ -115,6 +115,20 @@ async fn signing_in_is_read_from_the_link_flags() {
 }
 
 #[tokio::test]
+async fn reconnect_puts_server_with_the_api_key() {
+    let server = MockServer::start().await;
+    Mock::given(method("PUT"))
+        .and(path("/api/v0/server"))
+        .and(header("x-api-key", KEY))
+        .respond_with(ResponseTemplate::new(205))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    slskd(&server).reconnect().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_search_starts_with_its_id_and_a_timeout_in_milliseconds() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
