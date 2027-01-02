@@ -33,7 +33,7 @@ import type { SelectOption } from "@/shared/ui/UiSelect.vue";
 import UiTextField from "@/shared/ui/UiTextField.vue";
 
 import ManualResultRow from "./ManualResultRow.vue";
-import { canSearch, catalogLine, deepLinkFromQuery, wordsOf } from "./manual-search";
+import { canSearch, catalogLine, deepLinkFromQuery, isFilled, wordsOf } from "./manual-search";
 import { manualState, resetManualState } from "./manual-store";
 
 const state = manualState;
@@ -134,7 +134,7 @@ const emptyBody = computed(() => {
 });
 
 /** Anything worth clearing: typed words, a linked release, or answers on screen. */
-const hasSomething = computed(() => wordsOf(fields) !== "" || state.linked !== null || state.result !== null);
+const hasSomething = computed(() => isFilled(fields) || state.linked !== null || state.result !== null);
 
 /** Drops the answer on screen: it is no longer what the fields say. */
 const dropAnswer = () => {

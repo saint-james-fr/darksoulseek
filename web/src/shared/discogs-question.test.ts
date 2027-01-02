@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { discogsReleaseId, isWebLink } from "./discogs-release-link";
+import { discogsQuestion, discogsReleaseId } from "./discogs-question";
 
 it.each([
   "https://www.discogs.com/release/123456-Artist-Title",
@@ -12,9 +12,8 @@ it.each([
   "https://www.discogs.com/Artist-Title/release/123456",
   "/release/123456",
   "  https://www.discogs.com/release/123456-Bj%C3%B6rk-Début\n",
-])("reads the release id of %s", (link) => {
-  expect(discogsReleaseId(link)).toBe(123456);
-  expect(isWebLink(link)).toBe(true);
+])("asks for the release %s names, whatever the artist field says", (link) => {
+  expect(discogsQuestion("Broadcast", link)).toEqual({ kind: "release", id: 123456 });
 });
 
 it.each([
@@ -25,15 +24,16 @@ it.each([
   "https://example.com/release/123456",
   "https://notdiscogs.com/release/123456",
   "https://example.com/?next=https://www.discogs.com/release/123456",
-])("finds no release in %s, which is still a link", (link) => {
+])("asks nothing for %s: no release, and no words either", (link) => {
   expect(discogsReleaseId(link)).toBeNull();
-  expect(isWebLink(link)).toBe(true);
+  expect(discogsQuestion("Broadcast", link)).toBeNull();
 });
 
-it.each(["", "Tender Buttons", "123456", "AC/DC/release/1", "release 123456"])(
-  "takes %j as words",
-  (words) => {
-    expect(discogsReleaseId(words)).toBeNull();
-    expect(isWebLink(words)).toBe(false);
-  },
-);
+it.each(["Tender Buttons", "123456", "AC/DC/release/1", "release 123456"])("takes %j as words", (title) => {
+  expect(discogsQuestion(" Broadcast ", title)).toEqual({ kind: "words", words: `Broadcast ${title}` });
+});
+
+it("waits for two letters before it asks", () => {
+  expect(discogsQuestion("", " B ")).toBeNull();
+  expect(discogsQuestion("", "Br")).toEqual({ kind: "words", words: "Br" });
+});

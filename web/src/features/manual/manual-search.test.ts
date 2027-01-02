@@ -103,4 +103,8 @@ it("reads only a link that names something, capped and trimmed", () => {
   expect(deepLinkFromQuery({ run: "1" })).toBeNull();
   expect(deepLinkFromQuery({ track: "x".repeat(300) })?.fields.track).toHaveLength(200);
   expect(deepLinkFromQuery({ artist: "Broadcast" })?.run).toBe(false);
+  // The field fetches it: only the search has to wait.
+  expect(deepLinkFromQuery({ title: "https://www.discogs.com/release/2001" })?.fields.title).toBe(
+    "https://www.discogs.com/release/2001",
+  );
 });
