@@ -9,19 +9,57 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("opens the library with ⌘1 by physical key, so it works on AZERTY too, and ignores key repeat", async () => {
+it("opens the library with Ctrl+1 by physical key, so it works on AZERTY too, and ignores key repeat", async () => {
   mockApp({ listReleases: () => page([row()]), getRelease: () => null });
   const { router } = await renderApp("/release/7");
   await screen.findByRole("heading", { name: "This release is not in the library" });
 
-  await fireEvent.keyDown(window, { key: "&", code: "Digit1", metaKey: true, repeat: true });
+  await fireEvent.keyDown(window, { key: "&", code: "Digit1", ctrlKey: true, repeat: true });
   expect(router.currentRoute.value.name).toBe("release");
 
-  await fireEvent.keyDown(window, { key: "&", code: "Digit1", metaKey: true });
+  await fireEvent.keyDown(window, { key: "&", code: "Digit1", ctrlKey: true });
 
   await waitFor(() => {
     expect(router.currentRoute.value.name).toBe("library");
   });
+});
+
+it.each([
+  { system: "Macintosh", label: "⌘K", aria: "Meta+K", own: { metaKey: true }, other: { ctrlKey: true } },
+  {
+    system: "Windows NT 10.0",
+    label: "Ctrl+K",
+    aria: "Control+K",
+    own: { ctrlKey: true },
+    other: { metaKey: true },
+  },
+  {
+    system: "X11; Linux x86_64",
+    label: "Ctrl+K",
+    aria: "Control+K",
+    own: { ctrlKey: true },
+    other: { metaKey: true },
+  },
+])("shows and obeys $label on $system", async ({ system, label, aria, own, other }) => {
+  const userAgent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(`Mozilla/5.0 (${system})`);
+  try {
+    mockApp({ listReleases: () => page([row()]) });
+    await renderApp("/library");
+    const search = within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", {
+      name: "Search releases and tracks",
+    });
+    expect(search.textContent).toContain(label);
+    expect(search.getAttribute("aria-keyshortcuts")).toBe(aria);
+
+    await fireEvent.keyDown(window, { code: "KeyK", ...other });
+    await fireEvent.keyDown(window, { code: "KeyK", ...own, altKey: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    await fireEvent.keyDown(window, { code: "KeyK", ...own });
+    expect(screen.getByRole("dialog", { name: "Search releases and tracks" })).toBeTruthy();
+  } finally {
+    userAgent.mockRestore();
+  }
 });
 
 it("returns to a list with its filters and sort, not a reset list", async () => {

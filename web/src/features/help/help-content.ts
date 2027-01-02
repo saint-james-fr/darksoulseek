@@ -1,6 +1,7 @@
 import type { RouteLocationRaw } from "vue-router";
 
 import { listLink } from "@/app/list-memory";
+import { shortcutLabel } from "@/shared/command-key";
 import { SOULSEEK_SAFETY } from "@/shared/settings/soulseek-safety";
 import type { IconName } from "@/shared/ui/icons";
 
@@ -136,11 +137,11 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "basics",
     question: "Is there a command palette?",
     paragraphs: [
-      "Click Search in the sidebar, or press ⌘K on a Mac, to open the command palette. Then type to jump straight to a release or a track in your library.",
+      `Click Search in the sidebar, or press ${shortcutLabel("K")}, to open the command palette. Then type to jump straight to a release or a track in your library.`,
       "If it is not there, choose Search Soulseek under the results. Manual search opens and looks for the words you typed. You can also paste the link of a Discogs release: Manual search opens with that release linked.",
       "Press F8 to move to the newest notification. Escape dismisses it and takes you back to where you were.",
     ],
-    keywords: "command palette keyboard shortcut cmd k jump soulseek f8 notification toast",
+    keywords: "command palette keyboard shortcut cmd ctrl k jump soulseek f8 notification toast",
   },
 
   // Legal & safety

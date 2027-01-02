@@ -21,11 +21,11 @@ const hits: PaletteHitDto[] = [
 const startedSearch = () => vi.fn(() => new Promise<never>(() => {}));
 
 const openPalette = async () => {
-  await userEvent.keyboard("{Meta>}k{/Meta}");
+  await userEvent.keyboard("{Control>}k{/Control}");
   return screen.findByRole("dialog", { name: "Search releases and tracks" });
 };
 
-it("opens on ⌘K, finds releases and tracks, and closes on Escape", async () => {
+it("opens on its shortcut, finds releases and tracks, and closes on Escape", async () => {
   const paletteHits = vi.fn(() => hits);
   mockApp({ paletteHits });
   await renderApp("/library");

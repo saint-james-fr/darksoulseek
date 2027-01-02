@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{
-  /** As shown, in macOS notation: `⌘K`, `⇧⌘F`. */
+  /** As shown: `esc`, or a shortcut from `shortcutLabel`. */
   keys: string;
 }>();
 </script>

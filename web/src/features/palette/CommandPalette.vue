@@ -153,7 +153,7 @@ watch(targets, () => {
           <UiKbd keys="esc" aria-hidden="true" />
         </div>
         <p v-if="words === ''" class="hint">
-          Type an artist, an album, or a track. Return opens the first result.
+          Type an artist, an album, or a track. Enter opens the first result.
         </p>
         <ul v-else-if="rows.length > 0" class="hits" role="listbox" aria-label="Results">
           <li

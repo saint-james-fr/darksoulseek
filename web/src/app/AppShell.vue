@@ -5,6 +5,7 @@ import { RouterLink, RouterView, useRoute, useRouter, type RouteLocationRaw } fr
 
 import { LANE_ORDER, lanes as laneText, countForLane } from "@/features/needs-you/lane-text";
 import { manualState } from "@/features/manual/manual-store";
+import { ariaShortcut, hasCommandKey, shortcutLabel } from "@/shared/command-key";
 import type { IconName } from "@/shared/ui/icons";
 import CommandPalette from "@/features/palette/CommandPalette.vue";
 import UiIcon from "@/shared/ui/UiIcon.vue";
@@ -39,17 +40,18 @@ const FOOT: readonly FootLink[] = [
 ];
 
 /**
- * Every ⌘-digit page, in the order the reference app numbers them. The rail prints no shortcuts; this table is the
- * one place the numbers live, and it reaches the same addresses the rail does.
+ * Every page with a digit shortcut (⌘1, or Ctrl+1 off Apple devices), in the order the reference app numbers them.
+ * The rail prints no shortcuts; this table is the one place the numbers live, and it reaches the same addresses the
+ * rail does.
  */
-const shortcuts = computed((): readonly { shortcut: string; to: RouteLocationRaw }[] => [
-  { shortcut: "Meta+1", to: listLink("library") },
-  { shortcut: "Meta+2", to: { name: "needs-you" } },
-  { shortcut: "Meta+3", to: { name: "auto" } },
-  { shortcut: "Meta+4", to: { name: "transfers" } },
-  { shortcut: "Meta+5", to: { name: "manual-search" } },
-  { shortcut: "Meta+6", to: { name: "statistics" } },
-  { shortcut: "Meta+8", to: { name: "settings" } },
+const shortcuts = computed((): readonly { digit: string; to: RouteLocationRaw }[] => [
+  { digit: "1", to: listLink("library") },
+  { digit: "2", to: { name: "needs-you" } },
+  { digit: "3", to: { name: "auto" } },
+  { digit: "4", to: { name: "transfers" } },
+  { digit: "5", to: { name: "manual-search" } },
+  { digit: "6", to: { name: "statistics" } },
+  { digit: "8", to: { name: "settings" } },
 ]);
 
 const appInfo = useQuery(appInfoQuery);
@@ -214,7 +216,7 @@ const SECTION: Readonly<Record<string, string>> = {
 
 const section = computed(() => SECTION[String(route.name)] ?? "darksoulseek");
 
-/** The ⌘K palette: opened from anywhere in the shell, closed by Escape or by picking a result. */
+/** The command palette: opened from anywhere in the shell, closed by Escape or by picking a result. */
 const paletteOpen = ref(false);
 
 /** The palette is a sheet of its own: the drawer closes first, so the two layers never share a screen. */
@@ -238,17 +240,17 @@ const onKeydown = (event: KeyboardEvent) => {
     return;
   }
   // `code`, not `key`: K is the same physical key on every layout.
-  if (event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey && event.code === "KeyK") {
+  if (hasCommandKey(event) && event.code === "KeyK") {
     event.preventDefault();
     paletteOpen.value = !paletteOpen.value;
     return;
   }
-  if (!event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || event.repeat) {
+  if (!hasCommandKey(event) || event.repeat) {
     return;
   }
-  // `code`, not `key`: ⌘1 is the same physical key on every layout, including AZERTY where `key` is "&".
+  // `code`, not `key`: the 1 is the same physical key on every layout, including AZERTY where `key` is "&".
   const digit = event.code.replace("Digit", "");
-  const destination = shortcuts.value.find((entry) => entry.shortcut === `Meta+${digit}`);
+  const destination = shortcuts.value.find((entry) => entry.digit === digit);
   if (destination) {
     event.preventDefault();
     void router.push(destination.to);
@@ -302,12 +304,12 @@ onBeforeUnmount(() => {
         type="button"
         class="rail-search"
         aria-label="Search releases and tracks"
-        aria-keyshortcuts="Meta+K"
+        :aria-keyshortcuts="ariaShortcut('K')"
         @click="openSearch"
       >
         <UiIcon name="search" size="sm" />
         <span class="rail-search-label">Search</span>
-        <UiKbd keys="⌘K" />
+        <UiKbd :keys="shortcutLabel('K')" />
       </button>
       <div class="rail-nav">
         <UiNavBranch
@@ -451,7 +453,7 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-/* Search is a place in the rail, not a hidden shortcut: the same ⌘K palette, discoverable. */
+/* Search is a place in the rail, not a hidden shortcut: the same palette, discoverable. */
 .rail-search {
   display: flex;
   align-items: center;
