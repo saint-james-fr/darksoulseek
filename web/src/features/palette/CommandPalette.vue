@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRouter, type RouteLocationRaw } from "vue-router";
 
 import { commands, type PaletteHitDto } from "@/shared/ipc";
+import { manualSearchLink } from "@/shared/manual-search-link";
 import UiIcon from "@/shared/ui/UiIcon.vue";
 import UiKbd from "@/shared/ui/UiKbd.vue";
 
@@ -14,9 +15,6 @@ const router = useRouter();
 const typed = ref("");
 const field = ref<HTMLInputElement | null>(null);
 
-/** The arrow keys move through the hits, then the Soulseek action; the active one is what Enter takes. */
-const active = ref(0);
-
 const words = computed(() => typed.value.trim());
 
 const hits = useQuery({
@@ -26,7 +24,7 @@ const hits = useQuery({
   enabled: computed(() => words.value !== ""),
 });
 
-const rows = computed(() => (words.value === "" ? [] : (hits.data.value ?? [])));
+const rows = computed(() => hits.data.value ?? []);
 
 /** The library has answered for the words on screen, not for the ones typed just before. */
 const settled = computed(() => !hits.isPending.value && !hits.isPlaceholderData.value);
@@ -37,38 +35,35 @@ const label = (hit: PaletteHitDto) =>
     ? { line: `${hit.artist} — ${hit.title}`, detail: "" }
     : { line: hit.track, detail: `${hit.artist} — ${hit.title} · ${hit.position}` };
 
-const pick = async (hit: PaletteHitDto) => {
-  // A track opens the release that holds it: the palette is a way in, not a second release page.
-  await router.push({ name: "release", params: { id: hit.release } });
-  emit("close");
-};
-
 /**
- * Hands the words to Manual search, which runs them and reports on them. They go in the title field: the artist field
- * is cut at "&" when a search is retried, and the track field looks for one file instead of a folder.
+ * Where each row leads, in the order shown: the hits, then the Soulseek action. A track opens the release that holds
+ * it. The words go in Manual search's title field: the artist field is cut at "&" when a search is retried, and the
+ * track field looks for one file instead of a folder.
  */
-const searchSoulseek = async () => {
-  await router.push({ name: "manual-search", query: { title: words.value, run: "1" } });
-  emit("close");
+const targets = computed<RouteLocationRaw[]>(() =>
+  words.value === ""
+    ? []
+    : [
+        ...rows.value.map((hit) => ({ name: "release", params: { id: hit.release } })),
+        manualSearchLink({ title: words.value }),
+      ],
+);
+
+/** The arrow keys move through the targets; the active one is what Enter takes. */
+const active = ref(0);
+
+const go = async (index: number) => {
+  const target = targets.value[index];
+  if (target) {
+    await router.push(target);
+    emit("close");
+  }
 };
 
 const move = (by: number) => {
-  if (words.value === "") {
-    return;
-  }
-  const count = rows.value.length + 1;
-  active.value = (active.value + by + count) % count;
-};
-
-const takeActive = () => {
-  const hit = rows.value[active.value];
-  if (hit) {
-    void pick(hit);
-    return;
-  }
-  // Until the library answers, its first hit may still take this place: a quick Enter must not reach Soulseek.
-  if (words.value !== "" && settled.value) {
-    void searchSoulseek();
+  const count = targets.value.length;
+  if (count > 0) {
+    active.value = (active.value + by + count) % count;
   }
 };
 
@@ -86,7 +81,10 @@ const onKeydown = (event: KeyboardEvent) => {
   }
   if (event.key === "Enter") {
     event.preventDefault();
-    takeActive();
+    // With no hit shown, one may still be on its way: a quick Enter must not reach Soulseek before the library answers.
+    if (rows.value.length > 0 || settled.value) {
+      void go(active.value);
+    }
   }
 };
 const onDocumentKeydown = (event: KeyboardEvent) => {
@@ -117,7 +115,7 @@ watch(
 );
 
 // New words or results put the selection back at the top, so Enter always takes what is shown first.
-watch([words, rows], () => {
+watch(targets, () => {
   active.value = 0;
 });
 </script>
@@ -157,7 +155,7 @@ watch([words, rows], () => {
             :aria-selected="index === active"
             :data-active="index === active ? 'true' : undefined"
             @mouseenter="active = index"
-            @click="pick(hit)"
+            @click="go(index)"
           >
             <span class="glyph" aria-hidden="true">
               <UiIcon :name="hit.kind === 'release' ? 'album' : 'music'" size="sm" />
@@ -178,7 +176,7 @@ watch([words, rows], () => {
           :data-active="active === rows.length ? 'true' : undefined"
           @mouseenter="active = rows.length"
           @focus="active = rows.length"
-          @click="searchSoulseek"
+          @click="go(rows.length)"
         >
           <UiIcon name="search" size="sm" />
           <span class="line">Search Soulseek for “{{ words }}”</span>
@@ -254,9 +252,23 @@ watch([words, rows], () => {
   overflow-y: auto;
 }
 
+/* An action, not a hit: it stays under the list, in the accent colour, however far the hits scroll. */
+.action {
+  display: flex;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  text-align: start;
+}
+
 .hits li {
   display: grid;
   grid-template-columns: 1.25rem 4.25rem minmax(0, 1fr);
+}
+
+.hits li,
+.action {
   align-items: center;
   gap: var(--space-sm);
   min-height: var(--size-row-compact);
@@ -266,7 +278,8 @@ watch([words, rows], () => {
   cursor: pointer;
 }
 
-.hits li[data-active] {
+.hits li[data-active],
+.action[data-active] {
   border-inline-start-color: var(--color-accent);
   background: var(--color-hover);
 }
@@ -279,29 +292,6 @@ watch([words, rows], () => {
 .kind {
   font-size: var(--font-size-callout);
   color: var(--color-fg-3);
-}
-
-/* An action, not a hit: it stays under the list, in the accent colour, however far the hits scroll. */
-.action {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-width: 0;
-  min-height: var(--size-row-compact);
-  padding-inline: var(--space-sm);
-  border: 0;
-  border-inline-start: 2px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-accent);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.action[data-active] {
-  border-inline-start-color: var(--color-accent);
-  background: var(--color-hover);
 }
 
 .footer {

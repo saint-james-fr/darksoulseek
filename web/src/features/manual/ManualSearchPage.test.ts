@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { mockApp, renderApp, toastRegion } from "@/app/testing";
 import type { CatalogDto, LookupDto, MatchDto, SuggestionDto } from "@/shared/ipc";
+import { manualSearchLink } from "@/shared/manual-search-link";
 
 import { resetManualState } from "./manual-store";
 
@@ -521,6 +522,23 @@ it("runs a row's manual search on arrival and drops the query", async () => {
   await waitFor(() => {
     expect(router.currentRoute.value.fullPath).toBe("/search");
   });
+  expect(lookupSoulseek).toHaveBeenCalledOnce();
+});
+
+it("runs each arrival of a link once, even with the same words again", async () => {
+  const lookupSoulseek = vi.fn(() => lookup());
+  mockApp({ lookupSoulseek });
+  const link = manualSearchLink({ title: "Tender Buttons" });
+  const { router } = await renderApp("/search");
+
+  for (const times of [1, 2]) {
+    await router.push(link);
+    await screen.findByRole("list", { name: "Soulseek results" });
+    await waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe("/search");
+    });
+    expect(lookupSoulseek).toHaveBeenCalledTimes(times);
+  }
 });
 
 it("fills the fields from a link without running unless asked", async () => {

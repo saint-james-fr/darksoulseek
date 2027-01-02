@@ -17,6 +17,9 @@ const hits: PaletteHitDto[] = [
   },
 ];
 
+/** A search that stays open: these tests only ask whether one was started. */
+const startedSearch = () => vi.fn(() => new Promise<never>(() => {}));
+
 const openPalette = async () => {
   await userEvent.keyboard("{Meta>}k{/Meta}");
   return screen.findByRole("dialog", { name: "Search releases and tracks" });
@@ -76,11 +79,10 @@ it("says when nothing matches", async () => {
   expect(await screen.findByText("Nothing matches yet.")).toBeTruthy();
 }, 20_000);
 
-it("sends the words to Manual search when nothing matches, and never searches Soulseek while typing", async () => {
-  const lookupSoulseek = vi.fn(() => new Promise<never>(() => {}));
+it("offers Soulseek only for typed words, and never searches it while typing", async () => {
+  const lookupSoulseek = startedSearch();
   mockApp({ paletteHits: () => [], lookupSoulseek });
-  const { router } = await renderApp("/library");
-  const push = vi.spyOn(router, "push");
+  await renderApp("/library");
 
   const dialog = await openPalette();
   const field = within(dialog).getByRole("textbox");
@@ -88,40 +90,37 @@ it("sends the words to Manual search when nothing matches, and never searches So
   expect(within(dialog).queryByRole("button", { name: /Search Soulseek/ })).toBeNull();
 
   await userEvent.type(field, "simon & garfunkel ");
-  await screen.findByText("Nothing matches yet.");
   expect(
     within(dialog).getByRole("button", { name: "Search Soulseek for “simon & garfunkel”" }),
   ).toBeTruthy();
+  await screen.findByText("Nothing matches yet.");
   expect(lookupSoulseek).not.toHaveBeenCalled();
+}, 20_000);
 
-  // The same words again are a new request, even from the page that already ran them.
-  for (const times of [1, 2]) {
-    if (times === 2) {
-      await userEvent.type(within(await openPalette()).getByRole("textbox"), "simon & garfunkel");
-      await screen.findByText("Nothing matches yet.");
-    }
-    await userEvent.keyboard("{Enter}");
-    await waitFor(() => {
-      expect(lookupSoulseek).toHaveBeenCalledTimes(times);
+it("runs the words in Manual search on Enter when nothing matches", async () => {
+  const lookupSoulseek = startedSearch();
+  mockApp({ paletteHits: () => [], lookupSoulseek });
+  const { router } = await renderApp("/library");
+
+  await userEvent.type(within(await openPalette()).getByRole("textbox"), "simon & garfunkel");
+  await screen.findByText("Nothing matches yet.");
+  await userEvent.keyboard("{Enter}");
+
+  await waitFor(() => {
+    expect(lookupSoulseek).toHaveBeenCalledWith({
+      requestId: expect.any(String) as string,
+      artist: "",
+      title: "simon & garfunkel",
+      track: "",
+      discogsRelease: null,
     });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(router.currentRoute.value.fullPath).toBe("/search");
-  }
-  expect(push).toHaveBeenCalledWith({
-    name: "manual-search",
-    query: { title: "simon & garfunkel", run: "1" },
   });
-  expect(lookupSoulseek).toHaveBeenCalledWith({
-    requestId: expect.any(String) as string,
-    artist: "",
-    title: "simon & garfunkel",
-    track: "",
-    discogsRelease: null,
-  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(router.currentRoute.value.name).toBe("manual-search");
 }, 20_000);
 
 it("keeps Enter on the first hit and puts the Soulseek action after the last one", async () => {
-  const lookupSoulseek = vi.fn(() => new Promise<never>(() => {}));
+  const lookupSoulseek = startedSearch();
   mockApp({ paletteHits: () => hits, getRelease: () => null, lookupSoulseek });
   const { router } = await renderApp("/library");
 
@@ -143,7 +142,7 @@ it("keeps Enter on the first hit and puts the Soulseek action after the last one
 }, 20_000);
 
 it("does not send a quick Enter to Soulseek before the library has answered", async () => {
-  const lookupSoulseek = vi.fn(() => new Promise<never>(() => {}));
+  const lookupSoulseek = startedSearch();
   let answer: (found: PaletteHitDto[]) => void = () => {};
   mockApp({
     paletteHits: ({ text }) =>
