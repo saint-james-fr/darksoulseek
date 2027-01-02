@@ -120,3 +120,50 @@ jobs:
         env:
           DSS_ALLOW_NETWORK_TESTS: "1"
         run: just test-contract
+
+  stack:
+    name: local stack
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      RUSTFLAGS: -C link-arg=-fuse-ld=mold
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: mold (linker), ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mold ffmpeg
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: extractions/setup-just@v3
+
+      - uses: taiki-e/install-action@nextest
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+          cache-dependency-path: web/yarn.lock
+
+      - run: yarn --cwd web install --frozen-lockfile
+
+      - run: just test-mock
+
+      # The runner has Google Chrome.
+      - run: just e2e
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: local-stack
+          path: .dev/shots
+          include-hidden-files: true
