@@ -124,10 +124,11 @@ Every page is one frame, so a reader learns it once:
    nothing is narrowing the list. The first control on the filter line, the search, takes the width the others leave.
 3. **Content**: an inset list, a grouped settings surface, or the page's canvas.
 
-The **rail** is a native source list: 248px, a Search field that opens the ⌘K palette, the active branch open and
+The **rail** is a native source list: 248px, a Search field that opens the command palette, the active branch open and
 idle branches collapsible (a closed branch keeps a total count), and the app's foot links. The brand, branch glyphs
 and foot glyphs share one left edge; branch labels, branch children and foot labels share the text edge after the
-glyph. Search is a visible place, not only a shortcut.
+glyph. Search is a visible place, not only a shortcut. Shortcuts follow the machine in front of the user: ⌘ on Apple
+devices, Ctrl elsewhere, both as shown and as pressed (`web/src/shared/command-key.ts`).
 
 While a newer version of the app is out, an accent **update mark** (`UpdateButton`) sits on the brand's row, or in the top
 bar on a phone. It opens a popover (a sheet on a phone) with the download, or the command on a container. It never
@@ -192,7 +193,7 @@ trailing edge. Below it:
 
 - **Navigation** is the same rail, off-canvas from the start edge behind a scrim. The header's menu button opens it;
   Escape, a scrim tap and every route change close it, and Tab wraps inside it while it is open. The top bar keeps a
-  Search control that opens the ⌘K palette without a keyboard. The drawer opens on the page's own branch: idle
+  Search control that opens the command palette without a keyboard. The drawer opens on the page's own branch: idle
   branches are folded and opening one folds the others, so the menu is one screen at touch size. The brand, Search
   and the foot (three across, icon over label) stay put; only the branch list scrolls, and only when the open
   branch's leaves are taller than the viewport (the nine Needs you lanes at 568px).

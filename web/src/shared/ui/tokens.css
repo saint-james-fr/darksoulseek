@@ -66,7 +66,7 @@
   /* Floating glass bars (selection pill): translucent panel + blur, quiet edge. */
   --blur-vibrancy: blur(20px) saturate(1.4);
 
-  /* Layers, low to high: the window foot sits over page content but under the ⌘K palette; a toast is over both. */
+  /* Layers, low to high: the window foot sits over page content but under the command palette; a toast is over both. */
   --z-dock: 10;
   --z-overlay: 50;
   --z-toast: 60;
@@ -154,7 +154,7 @@
   --color-focus-halo: color-mix(in srgb, var(--color-accent) 28%, transparent);
   --color-invalid-halo: color-mix(in srgb, var(--color-bad) 28%, transparent);
 
-  /* A dialog floating over the page, and the dimming behind it (the ⌘K palette). */
+  /* A dialog floating over the page, and the dimming behind it (the command palette). */
   --color-scrim: light-dark(rgb(0 0 0 / 18%), rgb(0 0 0 / 46%));
 
   /* Floating glass bars (selection pill): translucent panel + blur, quiet edge. */
