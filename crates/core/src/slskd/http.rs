@@ -288,6 +288,12 @@ impl Slskd for HttpSlskd {
         Ok(server.into())
     }
 
+    async fn reconnect(&self) -> Result<(), SlskdError> {
+        send(self.request(Method::PUT, &["server"])?, "reconnect")
+            .await
+            .map(drop)
+    }
+
     async fn start_search(&self, request: &SearchRequest) -> Result<(), SlskdError> {
         let _one_at_a_time = self.starting.lock().await;
         let search = self.request(Method::POST, &["searches"])?;

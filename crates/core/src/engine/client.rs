@@ -65,6 +65,10 @@ impl<S: Slskd> Slskd for EngineSlskd<S> {
         self.current()?.server().await
     }
 
+    async fn reconnect(&self) -> Result<(), SlskdError> {
+        self.current()?.reconnect().await
+    }
+
     async fn start_search(&self, request: &SearchRequest) -> Result<(), SlskdError> {
         self.current()?.start_search(request).await
     }

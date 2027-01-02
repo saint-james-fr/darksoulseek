@@ -21,6 +21,9 @@ pub trait Slskd: Send + Sync + 'static {
     /// The link to the Soulseek network. Searching needs it connected and logged in.
     fn server(&self) -> impl Future<Output = Result<ServerStatus, SlskdError>> + Send;
 
+    /// Asks slskd to connect: starts its watchdog when stopped, restarts it when running (`PUT /server`).
+    fn reconnect(&self) -> impl Future<Output = Result<(), SlskdError>> + Send;
+
     /// Starts a search under the caller's id. slskd keeps a search it refused (logged out, for one) as
     /// finished; delete it either way.
     fn start_search(
@@ -153,6 +156,15 @@ pub struct ServerStatus {
     pub signing_in: bool,
     /// slskd's flags as it wrote them, for the engine status line.
     pub state: String,
+}
+
+impl ServerStatus {
+    /// slskd is wedged tearing the link down: not logged in, not signing in, and still saying `Disconnecting`.
+    /// A normal disconnect leaves this state in the same call; one that lasts is the upstream cleanup that left
+    /// slskd's own connection watchdog stopped.
+    pub(crate) fn stuck_disconnecting(&self) -> bool {
+        !self.logged_in && !self.signing_in && self.state == payload::DISCONNECTING
+    }
 }
 
 /// The key slskd checks on every request. Its `Debug` never shows the value.

@@ -108,6 +108,31 @@ impl Running {
             .await
             .unwrap();
     }
+
+    /// Advances one `LINK_POLL` and waits for the supervisor's `server` poll to run.
+    async fn poll_once(&self) {
+        let served = self
+            .slskd
+            .requests()
+            .iter()
+            .filter(|request| request.as_str() == "server")
+            .count();
+        self.clock.advance(LINK_POLL);
+        timeout(GUARD, async {
+            while self
+                .slskd
+                .requests()
+                .iter()
+                .filter(|request| request.as_str() == "server")
+                .count()
+                <= served
+            {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -173,6 +198,77 @@ async fn a_logged_out_slskd_closes_the_gate_until_it_signs_in_again() {
 
     engine.slskd.set_logged_in(true);
     engine.polls_until(&EngineState::Ready).await;
+}
+
+#[tokio::test]
+async fn a_wedged_slskd_is_asked_to_reconnect_and_comes_back() {
+    set_startup_grace(Duration::ZERO);
+    let engine = Running::start();
+    engine.use_external().await;
+    engine.reaches(&EngineState::Ready).await;
+
+    // The link tears down halfway: slskd stays in Disconnecting with its own watchdog stopped.
+    engine.slskd.set_logged_in(false);
+    engine.slskd.set_stuck_disconnecting(true);
+    engine.poll_once().await;
+    engine
+        .reaches(&EngineState::NotSignedIn {
+            state: "Disconnecting".to_owned(),
+        })
+        .await;
+    assert!(!engine.slskd.requests().iter().any(|r| r == "reconnect"));
+
+    // Under STUCK_LINK the supervisor leaves it alone...
+    for _ in 0..5 {
+        engine.poll_once().await;
+    }
+    assert!(!engine.slskd.requests().iter().any(|r| r == "reconnect"));
+
+    // ...then asks slskd to connect once (`PUT /server`).
+    engine.poll_once().await;
+    let reconnects = |engine: &Running| {
+        engine
+            .slskd
+            .requests()
+            .iter()
+            .filter(|request| request.as_str() == "reconnect")
+            .count()
+    };
+    assert_eq!(reconnects(&engine), 1, "{:?}", engine.slskd.requests());
+
+    // The poke moves it out of the stuck state, so the supervisor doesn't poke it again.
+    for _ in 0..10 {
+        engine.poll_once().await;
+    }
+    assert_eq!(reconnects(&engine), 1, "{:?}", engine.slskd.requests());
+
+    // The link coming back returns the engine to Ready.
+    engine.slskd.set_logged_in(true);
+    engine.poll_once().await;
+    engine.reaches(&EngineState::Ready).await;
+}
+
+#[tokio::test]
+async fn a_merely_logged_out_slskd_is_left_to_its_own_watchdog() {
+    set_startup_grace(Duration::ZERO);
+    let engine = Running::start();
+    engine.use_external().await;
+    engine.reaches(&EngineState::Ready).await;
+
+    engine.slskd.set_logged_in(false);
+    for _ in 0..10 {
+        engine.poll_once().await;
+    }
+    assert!(
+        !engine.slskd.requests().iter().any(|r| r == "reconnect"),
+        "{:?}",
+        engine.slskd.requests()
+    );
+    engine
+        .reaches(&EngineState::NotSignedIn {
+            state: "None".to_owned(),
+        })
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
