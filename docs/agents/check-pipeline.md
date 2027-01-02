@@ -9,6 +9,8 @@ One entrypoint: **`just`**. Read failures from the **step summary** (`✓` / `�
 | Every edit loop | `just check-changed` | All steps green (Cursor **stop** hook runs this too, up to 2 follow-ups) |
 | One test / area | `just test <filter>` | Fastest while chasing one failure |
 | Rust journey / bug in state machine | `cargo nextest run -p dss-core --no-tests=fail --success-output immediate <name>` | Scenario green; read timeline output |
+| A behavior the user sees | `just dev up`, then use it ([dev-stack.md](dev-stack.md)); `just e2e` for the journeys | The feature was seen working, and failing well |
+| The slskd or Discogs adapter | `just test-mock`, then `DSS_ALLOW_NETWORK_TESTS=1 just test-contract` | Mock and real slskd agree |
 | Before push, release, or “ship it” | `just check` | Full gate (deny, machete, all tests, sizes, version sync) — matches **develop** push CI |
 | Release artifact | `just verify-release` | Per `release-verification` rule |
 

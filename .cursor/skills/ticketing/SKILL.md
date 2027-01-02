@@ -53,7 +53,7 @@ Actual: …
 
 ## Acceptance
 - [ ] `just test <filter>` (name the test)
-- [ ] Manual: … (only if required)
+- [ ] In the app: … (`just dev up`, docs/agents/dev-stack.md)
 
 ## Notes
 <optional root-cause hypothesis before fix lands>
@@ -155,7 +155,7 @@ End with:
 1. Issue URL
 2. PR URL (if any)
 3. Commands run for verification
-4. Manual step left for them (e.g. restart dev-web, retry release page) if you did not run it
+4. What you exercised in `just dev up`, what was mocked, and what is left unchecked and why
 
 ## Do not
 

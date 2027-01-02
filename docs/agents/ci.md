@@ -9,6 +9,7 @@ PRs run **Check** (parallel **gate** legs + **slskd contract**). Issues: [triage
 | **gate (rust)** | `scripts/check-ci.sh rust` | PR: `just check-changed` (Rust half) + advisories; push **develop**: `just check` Rust + `scripts/check-corpus.sh` + advisories |
 | **gate (web)** | `scripts/check-ci.sh web` | PR: `just check-changed` (web half); push **develop**: `just check` web half |
 | **slskd contract** | `DSS_ALLOW_NETWORK_TESTS=1 just test-contract` | same |
+| **local stack** (not required) | `just test-mock`, `just e2e`: the stack agents run locally still starts, and the journeys pass | same |
 
 **PRs** use `scripts/check.sh changed` against the PR base (`origin/$GITHUB_BASE_REF...HEAD`), and fail when that diff
 cannot be read. Rust: fmt, `cargo check` of the whole workspace with its tests, clippy on the touched crates,
