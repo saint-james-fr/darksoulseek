@@ -1,5 +1,8 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+# Some agent sandboxes export one shared folder for every checkout, which breaks the one-target-per-checkout rule.
+unexport CARGO_TARGET_DIR
+
 check:
     scripts/check.sh all
 
@@ -21,6 +24,15 @@ test filter="":
 # Worktrees: one branch per concurrent agent, own target/ seeded from the main checkout (docs/agents/concurrent-sessions.md).
 worktree *args:
     scripts/worktree.sh {{ args }}
+
+# A complete local app, started, inspected and stopped by one command (docs/agents/dev-stack.md). Alone, it prints its help.
+[positional-arguments]
+dev *args:
+    @node web/e2e/dev.ts "$@"
+
+# The user's journey in a real browser: sign in, hunt, download, file. Its own mock stack, no Docker, no network.
+e2e:
+    node web/e2e/journey.ts
 
 dev-desktop *args:
     scripts/dev.sh desktop {{ args }}
@@ -47,6 +59,10 @@ sync-version:
 
 test-contract:
     deploy/test-contract.sh
+
+# The same contract cases against the mock slskd of the dev stack: no Docker, no network.
+test-mock:
+    deploy/test-contract.sh mock
 
 smoke-image:
     deploy/smoke-image.sh
