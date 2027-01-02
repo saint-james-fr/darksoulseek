@@ -16,6 +16,7 @@ import {
   type TrackRow,
 } from "@/shared/ipc";
 import { failureToast } from "@/shared/failure-toast";
+import { manualSearchLink } from "@/shared/manual-search-link";
 import { notify } from "@/shared/notify";
 import { openLink } from "@/shared/open-outside";
 import { releaseState } from "@/shared/release-status";
@@ -555,10 +556,7 @@ const searchTrack = (track: TrackRow) => {
   if (!current) {
     return;
   }
-  void router.push({
-    name: "manual-search",
-    query: { artist: current.release.artist, track: track.title, run: "1" },
-  });
+  void router.push(manualSearchLink({ artist: current.release.artist, track: track.title }));
 };
 
 const searchRelease = () => {
@@ -566,10 +564,7 @@ const searchRelease = () => {
   if (!current) {
     return;
   }
-  void router.push({
-    name: "manual-search",
-    query: { artist: current.release.artist, title: current.release.title, run: "1" },
-  });
+  void router.push(manualSearchLink({ artist: current.release.artist, title: current.release.title }));
 };
 
 const details = computed(() => {

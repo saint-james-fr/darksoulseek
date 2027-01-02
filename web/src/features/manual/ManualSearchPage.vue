@@ -166,8 +166,6 @@ const newRequest = (): string =>
 const route = useRoute();
 const router = useRouter();
 
-/** The last link this page applied, so re-rendering cannot start the same search twice. */
-const appliedLink = ref("");
 let pendingRun: (() => void) | undefined;
 
 /**
@@ -179,13 +177,7 @@ const applyDeepLink = (startRun = true) => {
   if (link === null) {
     return;
   }
-  // Always strip the query, even when this exact link was already applied: a reload must not replay it.
   void router.replace({ name: "manual-search" });
-  const key = JSON.stringify([link.fields, link.run]);
-  if (appliedLink.value === key) {
-    return;
-  }
-  appliedLink.value = key;
   resetManualState(link.fields);
   if (link.run) {
     if (startRun) {
