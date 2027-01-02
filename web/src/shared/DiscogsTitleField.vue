@@ -86,13 +86,13 @@ const ask = async (about: DiscogsQuestion | null): Promise<MatchDto[]> => {
 const choosing = computed(() => props.browse || props.selected === null);
 const answer = useQuery({
   queryKey: computed(() => ["discogs-title", asked.value] as const),
-  queryFn: () => ask(asked.value),
+  queryFn: async ({ queryKey: [, about] }) => ({ about, releases: await ask(about) }),
   enabled: computed(() => !props.disabled && choosing.value && asked.value !== null),
   staleTime: 60_000,
   retry: false,
 });
 
-const hits = computed(() => (asked.value?.kind === "words" ? (answer.data.value ?? []) : []));
+const hits = computed(() => (answer.data.value?.about?.kind === "words" ? answer.data.value.releases : []));
 const open = computed(() => listing.value && choosing.value && hits.value.length > 0);
 
 const choose = (match: MatchDto) => {
@@ -102,18 +102,28 @@ const choose = (match: MatchDto) => {
   emit("select", match);
 };
 
-/** The field still holds the link that was asked about: an answer to one the user has edited since is dropped. */
+/**
+ * The release the link in the field names. The answer says what it is about: the query still holds the previous one for
+ * a moment after the question changes, and picking that would link another release.
+ */
+const named = computed(() => {
+  const found = answer.data.value;
+  return question.value?.kind === "release" &&
+    found?.about?.kind === "release" &&
+    found.about.id === question.value.id
+    ? found.releases[0]
+    : undefined;
+});
+watch(named, (release) => {
+  if (release !== undefined) {
+    choose(release);
+  }
+});
+
+/** The link in the field is the one being fetched, or the one that could not be. */
 const following = computed(() => asked.value?.kind === "release" && asked.value === question.value);
 const linkError = computed(() =>
   following.value && answer.error.value !== null ? errorMessage(answer.error.value) : undefined,
-);
-watch(
-  () => (following.value ? answer.data.value?.[0] : undefined),
-  (release) => {
-    if (release !== undefined) {
-      choose(release);
-    }
-  },
 );
 
 const onInput = (value: string) => {
