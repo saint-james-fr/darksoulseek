@@ -61,7 +61,7 @@ async fn serve(config: args::Serve) -> anyhow::Result<()> {
     let secrets: Arc<dyn SecretStore> = Arc::new(FileSecrets::new(paths.data_dir()));
     let app = App::new(writer, Arc::clone(&clock), secrets).with_readers(Readers::new(&paths.db()));
 
-    let discogs = Arc::new(HttpDiscogs::production(clock).context("building the Discogs client")?);
+    let discogs = Arc::new(discogs(clock).context("building the Discogs client")?);
     let engine = Arc::new(EngineSlskd::default());
     let executor = Arc::new(Executor::new(
         app.clone(),
@@ -209,6 +209,25 @@ async fn run_until_stopped(
         "a background task stopped by itself; the log says which and why"
     );
     Ok(())
+}
+
+/// Discogs itself. A debug build follows `DSS_DISCOGS_URL`, which `scripts/dev.sh` points at its mock. A release build
+/// has no such switch: the user's token goes to whatever answers there.
+fn discogs(clock: Arc<dyn Clock>) -> anyhow::Result<HttpDiscogs> {
+    #[cfg(debug_assertions)]
+    {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "startup is the one place the environment is read, and only scripts/dev.sh sets this"
+        )]
+        let mock = std::env::var("DSS_DISCOGS_URL");
+        if let Ok(url) = mock {
+            warn!(%url, "Discogs is a mock");
+            let base = url.parse().context("DSS_DISCOGS_URL is not a URL")?;
+            return Ok(HttpDiscogs::new(base, clock, std::time::Duration::ZERO)?);
+        }
+    }
+    Ok(HttpDiscogs::production(clock)?)
 }
 
 /// The account the daemon serves with. No listener opens without one, so no route ever has to create it.

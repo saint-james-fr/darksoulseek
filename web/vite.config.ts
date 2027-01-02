@@ -11,6 +11,8 @@ const daemon = process.env.DSS_DAEMON_URL ?? "http://127.0.0.1:6767";
 const daemonPaths = ["/api", "/login", "/register", "/auth/status", "/events", "/healthz"];
 
 export default defineConfig({
+  // Two dev runs of one checkout (a dev stack and `just e2e`) would otherwise write one prebundle cache.
+  cacheDir: process.env.DSS_VITE_CACHE ?? "node_modules/.vite",
   plugins: [tailwindcss(), vue()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
