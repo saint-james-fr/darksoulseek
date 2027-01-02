@@ -134,7 +134,7 @@ const emptyBody = computed(() => {
 });
 
 /** Anything worth clearing: typed words, a linked release, or answers on screen. */
-const hasSomething = computed(() => canSearch(fields) || state.linked !== null || state.result !== null);
+const hasSomething = computed(() => wordsOf(fields) !== "" || state.linked !== null || state.result !== null);
 
 /** Drops the answer on screen: it is no longer what the fields say. */
 const dropAnswer = () => {
@@ -441,11 +441,12 @@ onBeforeUnmount(() => {
 }
 
 /* One line when there is room, two when there is not: artist, release, track, then the action. No overflow
-   container, because the release field's Discogs list has to escape the bar rather than be clipped by it. */
+   container, because the release field's Discogs list has to escape the bar rather than be clipped by it. Aligned at
+   the top: a refused Discogs link explains itself under its field, and the others stay on their line. */
 .form {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: start;
   gap: var(--space-sm);
 }
 

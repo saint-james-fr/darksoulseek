@@ -1,5 +1,6 @@
 import type { LocationQuery } from "vue-router";
 
+import { discogsReleaseId } from "@/shared/discogs-release-link";
 import type { CatalogDto, SourceCheckDto, SuggestionDto } from "@/shared/ipc";
 
 /**
@@ -23,8 +24,12 @@ export const wordsOf = (fields: ManualFields): string =>
     .filter((part) => part !== "")
     .join(" ");
 
-/** Whether a search can start: at least one of the three fields says something. */
-export const canSearch = (fields: ManualFields): boolean => wordsOf(fields) !== "";
+/**
+ * Whether a search can start: at least one of the three fields says something. A Discogs link still in the title field
+ * is being fetched, or could not be: its address is no words for Soulseek.
+ */
+export const canSearch = (fields: ManualFields): boolean =>
+  wordsOf(fields) !== "" && discogsReleaseId(fields.title) === null;
 
 export type ManualDeepLink = { fields: ManualFields; run: boolean };
 

@@ -60,6 +60,8 @@ macro_rules! commands {
             /// Releases Discogs matches for these words, best first. Used by the link autocomplete and "not the release you
             /// meant?".
             call manual::search_discogs(query: String, limit: Option<u32>) -> Vec<$crate::manual::MatchDto>;
+            /// One Discogs release by its id, for a release link pasted where its title goes.
+            call manual::fetch_discogs_release(discogs_release: u32) -> $crate::manual::CatalogDto;
             /// "Not the release you meant?" (story 13.3): swaps this release's catalog and tracklist for another Discogs
             /// release, keeping the tracks already filed. Returns the release to open, which is the same row unless the pick is
             /// a release the library already holds.
