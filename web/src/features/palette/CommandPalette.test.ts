@@ -167,3 +167,26 @@ it("does not send a quick Enter to Soulseek before the library has answered", as
   });
   expect(lookupSoulseek).not.toHaveBeenCalled();
 }, 20_000);
+
+it("opens a pasted Discogs release link in Manual search without a Soulseek search", async () => {
+  const lookupSoulseek = startedSearch();
+  const fetchDiscogsRelease = vi.fn(() => new Promise<never>(() => {}));
+  mockApp({ paletteHits: () => [], lookupSoulseek, fetchDiscogsRelease });
+  const { router } = await renderApp("/library");
+
+  const dialog = await openPalette();
+  await userEvent.click(within(dialog).getByRole("textbox"));
+  await userEvent.paste("https://www.discogs.com/release/2911293-Michael-Jackson-Thriller");
+  expect(
+    within(dialog).getByRole("button", { name: "Open this Discogs release in Manual search" }),
+  ).toBeTruthy();
+  expect(within(dialog).queryByRole("button", { name: /Search Soulseek/ })).toBeNull();
+  await screen.findByText("Nothing matches yet.");
+  await userEvent.keyboard("{Enter}");
+
+  await waitFor(() => {
+    expect(fetchDiscogsRelease).toHaveBeenCalledWith({ discogsRelease: 2911293 });
+  });
+  expect(router.currentRoute.value.name).toBe("manual-search");
+  expect(lookupSoulseek).not.toHaveBeenCalled();
+}, 20_000);

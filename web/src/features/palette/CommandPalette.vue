@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter, type RouteLocationRaw } from "vue-router";
 
+import { discogsReleaseId } from "@/shared/discogs-question";
 import { commands, type PaletteHitDto } from "@/shared/ipc";
 import { manualSearchLink } from "@/shared/manual-search-link";
 import UiIcon from "@/shared/ui/UiIcon.vue";
@@ -47,6 +48,13 @@ const targets = computed<RouteLocationRaw[]>(() =>
         ...rows.value.map((hit) => ({ name: "release", params: { id: hit.release } })),
         manualSearchLink({ title: words.value }),
       ],
+);
+
+/** Manual search looks a Discogs release link up on Discogs first, so the action must not promise a Soulseek search. */
+const action = computed(() =>
+  discogsReleaseId(words.value) === null
+    ? `Search Soulseek for “${words.value}”`
+    : "Open this Discogs release in Manual search",
 );
 
 /** The arrow keys move through the targets; the active one is what Enter takes. */
@@ -179,7 +187,7 @@ watch(targets, () => {
           @click="go(rows.length)"
         >
           <UiIcon name="search" size="sm" />
-          <span class="line">Search Soulseek for “{{ words }}”</span>
+          <span class="line">{{ action }}</span>
         </button>
         <div class="footer" aria-hidden="true">
           <span><UiKbd keys="↑↓" /> Navigate</span>
