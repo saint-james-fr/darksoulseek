@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
-import { computed, ref, watch } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 
 import { discogsMatchLine } from "@/shared/discogs-match-line";
-import { discogsReleaseId, isWebLink } from "@/shared/discogs-release-link";
+import { discogsQuestion, type DiscogsQuestion } from "@/shared/discogs-question";
 import { commands, errorMessage, type MatchDto } from "@/shared/ipc";
 import UiChoiceCard from "@/shared/ui/UiChoiceCard.vue";
 import UiCover from "@/shared/ui/UiCover.vue";
@@ -50,47 +50,49 @@ watch(
   },
 );
 
-const term = computed(() =>
-  [props.artist.trim(), draft.value.trim()].filter((part) => part !== "").join(" "),
-);
+const question = computed(() => discogsQuestion(props.artist, draft.value));
 
 /** Small pause so a lookup runs once the user stops typing, not once per letter. */
-const debounced = ref("");
+const asked = shallowRef<DiscogsQuestion | null>(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
 watch(
-  term,
+  question,
   (value) => {
     if (timer !== undefined) {
       clearTimeout(timer);
     }
     timer = setTimeout(() => {
-      debounced.value = value;
+      asked.value = value;
     }, 250);
   },
   { immediate: true },
 );
 
-const choosing = computed(() => props.browse || props.selected === null);
-/** The words above are the ones in the field now: a link is never searched as words, nor fetched half typed. */
-const settled = computed(() => debounced.value === term.value);
-const canLookup = computed(
-  () =>
-    !props.disabled &&
-    choosing.value &&
-    settled.value &&
-    !isWebLink(draft.value) &&
-    debounced.value.length >= 2,
-);
+const ask = async (about: DiscogsQuestion | null): Promise<MatchDto[]> => {
+  switch (about?.kind) {
+    case "release":
+      return [await commands.fetchDiscogsRelease(about.id)];
+    case "words":
+      return commands.searchDiscogs(about.words, 6);
+    case undefined:
+      return [];
+    default: {
+      const unhandled: never = about;
+      return unhandled;
+    }
+  }
+};
 
-const matches = useQuery({
-  queryKey: computed(() => ["discogs-link", debounced.value] as const),
-  queryFn: () => commands.searchDiscogs(debounced.value, 6),
-  enabled: canLookup,
+const choosing = computed(() => props.browse || props.selected === null);
+const answer = useQuery({
+  queryKey: computed(() => ["discogs-title", asked.value] as const),
+  queryFn: () => ask(asked.value),
+  enabled: computed(() => !props.disabled && choosing.value && asked.value !== null),
   staleTime: 60_000,
   retry: false,
 });
 
-const hits = computed(() => matches.data.value ?? []);
+const hits = computed(() => (asked.value?.kind === "words" ? (answer.data.value ?? []) : []));
 const open = computed(() => listing.value && choosing.value && hits.value.length > 0);
 
 const choose = (match: MatchDto) => {
@@ -100,22 +102,18 @@ const choose = (match: MatchDto) => {
   emit("select", match);
 };
 
-const pastedId = computed(() => discogsReleaseId(draft.value));
-const fetchId = computed(() => (settled.value && choosing.value ? pastedId.value : null));
-const pasted = useQuery({
-  queryKey: computed(() => ["discogs-release", fetchId.value] as const),
-  queryFn: () => (fetchId.value === null ? null : commands.fetchDiscogsRelease(fetchId.value)),
-  enabled: computed(() => !props.disabled && fetchId.value !== null),
-  staleTime: 60_000,
-  retry: false,
-});
-watch(pasted.data, (release) => {
-  if (release) {
-    choose(release);
-  }
-});
-const pasteError = computed(() =>
-  fetchId.value !== null && pasted.error.value !== null ? errorMessage(pasted.error.value) : undefined,
+/** The field still holds the link that was asked about: an answer to one the user has edited since is dropped. */
+const following = computed(() => asked.value?.kind === "release" && asked.value === question.value);
+const linkError = computed(() =>
+  following.value && answer.error.value !== null ? errorMessage(answer.error.value) : undefined,
+);
+watch(
+  () => (following.value ? answer.data.value?.[0] : undefined),
+  (release) => {
+    if (release !== undefined) {
+      choose(release);
+    }
+  },
 );
 
 const onInput = (value: string) => {
@@ -184,7 +182,7 @@ const onFocusOut = (event: FocusEvent) => {
         label="Release title"
         hide-label
         placeholder="Release title"
-        :error="pasteError"
+        :error="linkError"
         :disabled="disabled"
         autocomplete="off"
         @update:model-value="onInput"
@@ -208,7 +206,7 @@ const onFocusOut = (event: FocusEvent) => {
           </UiChoiceCard>
         </li>
       </ul>
-      <p v-else-if="pasted.isFetching.value" class="matches" role="status">
+      <p v-else-if="following && answer.isFetching.value" class="matches" role="status">
         Getting the release from Discogs…
       </p>
     </div>

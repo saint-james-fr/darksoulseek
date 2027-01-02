@@ -1,6 +1,6 @@
 import type { LocationQuery } from "vue-router";
 
-import { discogsReleaseId } from "@/shared/discogs-release-link";
+import { discogsReleaseId } from "@/shared/discogs-question";
 import type { CatalogDto, SourceCheckDto, SuggestionDto } from "@/shared/ipc";
 
 /**
@@ -24,12 +24,15 @@ export const wordsOf = (fields: ManualFields): string =>
     .filter((part) => part !== "")
     .join(" ");
 
+/** Whether at least one of the three fields says something. */
+export const isFilled = (fields: ManualFields): boolean => wordsOf(fields) !== "";
+
 /**
- * Whether a search can start: at least one of the three fields says something. A Discogs link still in the title field
- * is being fetched, or could not be: its address is no words for Soulseek.
+ * Whether a search can start. A Discogs link still in the title field is being fetched, or could not be: its address is
+ * no words for Soulseek.
  */
 export const canSearch = (fields: ManualFields): boolean =>
-  wordsOf(fields) !== "" && discogsReleaseId(fields.title) === null;
+  isFilled(fields) && discogsReleaseId(fields.title) === null;
 
 export type ManualDeepLink = { fields: ManualFields; run: boolean };
 
@@ -49,7 +52,7 @@ export const deepLinkFromQuery = (query: LocationQuery): ManualDeepLink | null =
     title: one(query.title).trim(),
     track: one(query.track).trim(),
   };
-  return canSearch(fields) ? { fields, run: one(query.run) === "1" } : null;
+  return isFilled(fields) ? { fields, run: one(query.run) === "1" } : null;
 };
 
 /** "2005 · Warp · WAP 123": what Discogs knows that the typed words do not. Empty parts are skipped. */

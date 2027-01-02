@@ -160,18 +160,21 @@ it("says why a pasted link could not be fetched, until the text changes", async 
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("searches no words for a link to another Discogs page", async () => {
-  vi.useFakeTimers();
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  const { searchDiscogs, fetchDiscogsRelease, field } = renderField(false);
-  await user.clear(field);
-  await user.paste("https://www.discogs.com/master/2001-Broadcast-Tender-Buttons");
-  // Longer than the pause before a lookup.
-  await vi.advanceTimersByTimeAsync(400);
-  vi.useRealTimers();
+it("drops the release of a link that was edited before Discogs answered", async () => {
+  const { fetchDiscogsRelease, field } = renderField(false);
+  let answer: (release: CatalogDto) => void = () => undefined;
+  fetchDiscogsRelease.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  await userEvent.clear(field);
+  await userEvent.paste(LINK);
+  await vi.waitFor(() => {
+    expect(fetchDiscogsRelease).toHaveBeenCalled();
+  });
 
-  expect(fetchDiscogsRelease).not.toHaveBeenCalled();
-  expect(searchDiscogs).not.toHaveBeenCalledWith(
-    expect.objectContaining({ query: expect.stringContaining("discogs.com") as string }),
-  );
+  await userEvent.clear(field);
+  await userEvent.type(field, "Haha");
+  answer({ ...hit, tracks: [] });
+  await screen.findByRole("option", { name: /Tender Buttons/ });
+
+  expect((field as HTMLInputElement).value).toBe("Haha");
+  expect(screen.getByTestId("picked").textContent).toBe("");
 });
