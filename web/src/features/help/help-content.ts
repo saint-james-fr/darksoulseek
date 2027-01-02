@@ -136,10 +136,11 @@ export const FAQ_ENTRIES: readonly FaqEntry[] = [
     topic: "basics",
     question: "Is there a command palette?",
     paragraphs: [
-      "Click Search in the sidebar, or press ⌘K on a Mac, to open the command palette. Then type to jump straight to a release or any page in the app.",
+      "Click Search in the sidebar, or press ⌘K on a Mac, to open the command palette. Then type to jump straight to a release or a track in your library.",
+      "If it is not there, choose Search Soulseek under the results. Manual search opens and looks for the words you typed.",
       "Press F8 to move to the newest notification. Escape dismisses it and takes you back to where you were.",
     ],
-    keywords: "command palette keyboard shortcut cmd k jump f8 notification toast",
+    keywords: "command palette keyboard shortcut cmd k jump soulseek f8 notification toast",
   },
 
   // Legal & safety

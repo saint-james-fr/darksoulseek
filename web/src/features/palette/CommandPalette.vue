@@ -14,17 +14,22 @@ const router = useRouter();
 const typed = ref("");
 const field = ref<HTMLInputElement | null>(null);
 
-/** The arrow keys move through the list; the open result is the one Enter takes. */
+/** The arrow keys move through the hits, then the Soulseek action; the active one is what Enter takes. */
 const active = ref(0);
+
+const words = computed(() => typed.value.trim());
 
 const hits = useQuery({
   queryKey: computed(() => ["palette", typed.value] as const),
   queryFn: () => commands.paletteHits(typed.value, 12),
   // Nothing typed means the palette is showing its hint, not an empty library.
-  enabled: computed(() => typed.value.trim().length > 0),
+  enabled: computed(() => words.value !== ""),
 });
 
-const rows = computed(() => hits.data.value ?? []);
+const rows = computed(() => (words.value === "" ? [] : (hits.data.value ?? [])));
+
+/** The library has answered for the words on screen, not for the ones typed just before. */
+const settled = computed(() => !hits.isPending.value && !hits.isPlaceholderData.value);
 
 /** A row's two lines: what it is, and which release or track it belongs to. */
 const label = (hit: PaletteHitDto) =>
@@ -32,21 +37,39 @@ const label = (hit: PaletteHitDto) =>
     ? { line: `${hit.artist} — ${hit.title}`, detail: "" }
     : { line: hit.track, detail: `${hit.artist} — ${hit.title} · ${hit.position}` };
 
-const pick = async (hit: PaletteHitDto | undefined) => {
-  if (!hit) {
-    return;
-  }
+const pick = async (hit: PaletteHitDto) => {
   // A track opens the release that holds it: the palette is a way in, not a second release page.
   await router.push({ name: "release", params: { id: hit.release } });
   emit("close");
 };
 
+/**
+ * Hands the words to Manual search, which runs them and reports on them. They go in the title field: the artist field
+ * is cut at "&" when a search is retried, and the track field looks for one file instead of a folder.
+ */
+const searchSoulseek = async () => {
+  await router.push({ name: "manual-search", query: { title: words.value, run: "1" } });
+  emit("close");
+};
+
 const move = (by: number) => {
-  const count = rows.value.length;
-  if (count === 0) {
+  if (words.value === "") {
     return;
   }
+  const count = rows.value.length + 1;
   active.value = (active.value + by + count) % count;
+};
+
+const takeActive = () => {
+  const hit = rows.value[active.value];
+  if (hit) {
+    void pick(hit);
+    return;
+  }
+  // Until the library answers, its first hit may still take this place: a quick Enter must not reach Soulseek.
+  if (words.value !== "" && settled.value) {
+    void searchSoulseek();
+  }
 };
 
 /** Arrow keys and Enter belong to the list, so they are handled where the list has focus. */
@@ -63,7 +86,7 @@ const onKeydown = (event: KeyboardEvent) => {
   }
   if (event.key === "Enter") {
     event.preventDefault();
-    void pick(rows.value[active.value]);
+    takeActive();
   }
 };
 const onDocumentKeydown = (event: KeyboardEvent) => {
@@ -93,8 +116,8 @@ watch(
   },
 );
 
-// New results put the selection back at the top, so Enter always takes what is shown first.
-watch(rows, () => {
+// New words or results put the selection back at the top, so Enter always takes what is shown first.
+watch([words, rows], () => {
   active.value = 0;
 });
 </script>
@@ -123,7 +146,7 @@ watch(rows, () => {
           />
           <UiKbd keys="esc" aria-hidden="true" />
         </div>
-        <p v-if="typed.trim() === ''" class="hint">
+        <p v-if="words === ''" class="hint">
           Type an artist, an album, or a track. Return opens the first result.
         </p>
         <ul v-else-if="rows.length > 0" class="hits" role="listbox" aria-label="Results">
@@ -148,6 +171,18 @@ watch(rows, () => {
         </ul>
         <p v-else-if="hits.isPending.value" class="hint">Searching…</p>
         <p v-else class="hint">Nothing matches yet.</p>
+        <button
+          v-if="words !== ''"
+          type="button"
+          class="action"
+          :data-active="active === rows.length ? 'true' : undefined"
+          @mouseenter="active = rows.length"
+          @focus="active = rows.length"
+          @click="searchSoulseek"
+        >
+          <UiIcon name="search" size="sm" />
+          <span class="line">Search Soulseek for “{{ words }}”</span>
+        </button>
         <div class="footer" aria-hidden="true">
           <span><UiKbd keys="↑↓" /> Navigate</span>
           <span><UiKbd keys="↵" /> Open</span>
@@ -173,7 +208,7 @@ watch(rows, () => {
 
 .palette {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: var(--space-xs);
   width: min(38rem, 92vw);
   max-height: 70vh;
@@ -246,6 +281,29 @@ watch(rows, () => {
   color: var(--color-fg-3);
 }
 
+/* An action, not a hit: it stays under the list, in the accent colour, however far the hits scroll. */
+.action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  min-height: var(--size-row-compact);
+  padding-inline: var(--space-sm);
+  border: 0;
+  border-inline-start: 2px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.action[data-active] {
+  border-inline-start-color: var(--color-accent);
+  background: var(--color-hover);
+}
+
 .footer {
   display: flex;
   flex-wrap: wrap;
@@ -304,7 +362,8 @@ watch(rows, () => {
     display: none;
   }
 
-  .hits li {
+  .hits li,
+  .action {
     min-height: var(--size-tap);
   }
 
