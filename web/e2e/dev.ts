@@ -19,7 +19,7 @@ const HELP = `just dev <command>: a complete local app for this checkout. Nothin
   up [flags]              start it in the background, and return once it is ready
                             (no flags)        mock slskd + mock Discogs, 26 made-up records, empty library
                             --discogs real    your real collection, read only, in the kept store under .dev/web
-                            --slskd docker    the real slskd, not connected to Soulseek
+                            --slskd docker    the real slskd, signed in with the dev account of .dev.env
   status                  where it is, what is real, and whether each part answers
   shot <route> [--phone] [--light]   open a route in headless Chrome: a PNG, and every error on the page
   api <command> [json]    call a command as the signed-in user: api get_release '{"releaseId":1}'
