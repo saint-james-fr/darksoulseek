@@ -139,7 +139,8 @@ Explicit choice, on a manual search result, to take a folder whose title or leng
 _Avoid_: Force download, Take anyway (that one crosses the quality floor).
 
 **Palette**:
-Command surface for navigation and actions plus catalog search hits — not the Soulseek search form.
+Command surface for navigation and actions plus catalog search hits — not the Soulseek search form. Its one Soulseek action
+hands the typed words to Manual search.
 _Avoid_: Spotlight, omni box without saying what it searches.
 
 ## Library on disk
