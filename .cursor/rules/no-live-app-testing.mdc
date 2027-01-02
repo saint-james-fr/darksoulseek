@@ -1,5 +1,5 @@
 ---
-description: Default to scratch data and library; live install only when the user asks
+description: Run the app in its sandbox without asking; live install only when the user asks
 alwaysApply: true
 ---
 
@@ -8,12 +8,13 @@ alwaysApply: true
 Agents run against **isolated data**, not the installed app:
 
 ```bash
-just dev-web --scratch-db --scratch-library   # isolated browser dev (agents)
-just dev-web                                # .dev sandbox (humans)
+just dev up                                 # agents: everything, in the background (docs/agents/dev-stack.md)
+just dev-web                                # humans: .dev sandbox, in the foreground
 just dev-desktop --scratch-db --scratch-library
-just dev-web --scratch-db --scratch-library
 ```
+
+Running these needs no permission. Use the feature there before calling it done.
 
 Plain `just dev-desktop` / `just dev-web` use **`.dev/`** (seeded once from the machine, not the live install). The `--real-db` / `--real-library` flags were removed: there is no dev flag that points at the live store or the real library. Paths under live Application Support are used by the installed desktop app and the server, never by a dev run.
 
-Never curl port **3847** (installed Electron-era app) or run writers against `~/Library/Application Support/darksoulseek` / `data/app.db` on the live tree. Use `just dev-web --scratch-db --scratch-library` (or audit harness) instead.
+Never curl port **3847** (installed Electron-era app) or run writers against `~/Library/Application Support/darksoulseek` / `data/app.db` on the live tree. Use `just dev up` instead.

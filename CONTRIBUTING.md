@@ -19,6 +19,7 @@ You need:
 - **just** — the task runner every command below uses.
 - **ffmpeg** on `PATH` for artwork work.
 - **cargo-nextest**, **cargo-deny** and **cargo-machete** 0.9.1 for the checks, **python3** and **sqlite3** for the dev scripts.
+- **Google Chrome** — for `just e2e` and `just dev shot`.
 - **Docker** — only for `just dev-web`, which runs slskd in a container.
 
 ```bash
@@ -29,8 +30,8 @@ just sidecar && just ffmpeg   # the programs the desktop app bundles (macOS and 
 just dev-desktop
 ```
 
-The dev commands need an existing `app.db`, whatever the flags: install the released app and open it once, or set
-`DSS_LIVE_DATA` to a folder that holds one.
+The quickest complete app is `just dev up`: daemon, UI, and mock versions of slskd and Discogs, with no account and no
+Docker. [`docs/agents/dev-stack.md`](docs/agents/dev-stack.md) explains it.
 
 `just dev-web` gives you the browser UI instead: Vite on 5180, the daemon on 6767, and a Docker slskd on 5030.
 Both dev modes use an isolated store under `.dev/` and never touch your real library or the app you actually use.
@@ -39,6 +40,8 @@ Add `--scratch-db --scratch-library` for a throwaway run.
 
 | Command               | What it does                                                                                 |
 | --------------------- | -------------------------------------------------------------------------------------------- |
+| `just dev up`         | The whole app in the background, outside services mocked. `just dev` lists the rest.         |
+| `just e2e`            | The user's journeys in a real browser, on a mock stack of their own.                         |
 | `just dev-desktop`    | Tauri app on an isolated dev store and library.                                              |
 | `just dev-web`        | Browser UI + local daemon + Docker slskd (`--scratch-db --scratch-library` for a clean run). |
 | `just check-changed`  | Fast gate for the diff: fmt, clippy, types, lint and the touched tests.                      |
@@ -64,6 +67,8 @@ The suite is layered, and each layer exists for a different bug:
 - **A corpus of curated offers** and download cases (`crates/core/tests/fixtures/corpus`) keeps ranking honest against
   real-world file names; `scripts/check-corpus.sh` is a ratchet.
 - **A Docker contract suite** exercises a real slskd (`just test-contract`, needs `DSS_ALLOW_NETWORK_TESTS=1`).
+  `just test-mock` holds the mock slskd to the same suite.
+- **Browser journeys** (`just e2e`) go from sign-in to a tagged file on disk, through the real daemon.
 
 ```bash
 just test                          # Rust + web

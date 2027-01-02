@@ -117,8 +117,7 @@ add_worktree() {
     if [[ " $seeded " != *" web/node_modules "* ]]; then
         say "next: yarn --cwd web install --frozen-lockfile   # worktrees do not share node_modules"
     fi
-    say "next: just check-changed, then a dev run on four free ports:"
-    say "      PORT=… VITE_PORT=… SLSKD_PORT=… SLSKD_WEB_PORT=… just dev-web --scratch-db --scratch-library"
+    say "next: just dev up (the app, on free ports), just check-changed"
 }
 
 remove_worktree() {
