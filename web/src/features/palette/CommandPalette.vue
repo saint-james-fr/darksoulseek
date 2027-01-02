@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { useQuery } from "@tanstack/vue-query";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRouter, type RouteLocationRaw } from "vue-router";
 
 import { commands, type PaletteHitDto } from "@/shared/ipc";
+import { manualSearchLink } from "@/shared/manual-search-link";
 import UiIcon from "@/shared/ui/UiIcon.vue";
 import UiKbd from "@/shared/ui/UiKbd.vue";
 
@@ -14,17 +15,19 @@ const router = useRouter();
 const typed = ref("");
 const field = ref<HTMLInputElement | null>(null);
 
-/** The arrow keys move through the list; the open result is the one Enter takes. */
-const active = ref(0);
+const words = computed(() => typed.value.trim());
 
 const hits = useQuery({
   queryKey: computed(() => ["palette", typed.value] as const),
   queryFn: () => commands.paletteHits(typed.value, 12),
   // Nothing typed means the palette is showing its hint, not an empty library.
-  enabled: computed(() => typed.value.trim().length > 0),
+  enabled: computed(() => words.value !== ""),
 });
 
 const rows = computed(() => hits.data.value ?? []);
+
+/** The library has answered for the words on screen, not for the ones typed just before. */
+const settled = computed(() => !hits.isPending.value && !hits.isPlaceholderData.value);
 
 /** A row's two lines: what it is, and which release or track it belongs to. */
 const label = (hit: PaletteHitDto) =>
@@ -32,21 +35,36 @@ const label = (hit: PaletteHitDto) =>
     ? { line: `${hit.artist} — ${hit.title}`, detail: "" }
     : { line: hit.track, detail: `${hit.artist} — ${hit.title} · ${hit.position}` };
 
-const pick = async (hit: PaletteHitDto | undefined) => {
-  if (!hit) {
-    return;
+/**
+ * Where each row leads, in the order shown: the hits, then the Soulseek action. A track opens the release that holds
+ * it. The words go in Manual search's title field: the artist field is cut at "&" when a search is retried, and the
+ * track field looks for one file instead of a folder.
+ */
+const targets = computed<RouteLocationRaw[]>(() =>
+  words.value === ""
+    ? []
+    : [
+        ...rows.value.map((hit) => ({ name: "release", params: { id: hit.release } })),
+        manualSearchLink({ title: words.value }),
+      ],
+);
+
+/** The arrow keys move through the targets; the active one is what Enter takes. */
+const active = ref(0);
+
+const go = async (index: number) => {
+  const target = targets.value[index];
+  if (target) {
+    await router.push(target);
+    emit("close");
   }
-  // A track opens the release that holds it: the palette is a way in, not a second release page.
-  await router.push({ name: "release", params: { id: hit.release } });
-  emit("close");
 };
 
 const move = (by: number) => {
-  const count = rows.value.length;
-  if (count === 0) {
-    return;
+  const count = targets.value.length;
+  if (count > 0) {
+    active.value = (active.value + by + count) % count;
   }
-  active.value = (active.value + by + count) % count;
 };
 
 /** Arrow keys and Enter belong to the list, so they are handled where the list has focus. */
@@ -63,7 +81,10 @@ const onKeydown = (event: KeyboardEvent) => {
   }
   if (event.key === "Enter") {
     event.preventDefault();
-    void pick(rows.value[active.value]);
+    // With no hit shown, one may still be on its way: a quick Enter must not reach Soulseek before the library answers.
+    if (rows.value.length > 0 || settled.value) {
+      void go(active.value);
+    }
   }
 };
 const onDocumentKeydown = (event: KeyboardEvent) => {
@@ -93,8 +114,8 @@ watch(
   },
 );
 
-// New results put the selection back at the top, so Enter always takes what is shown first.
-watch(rows, () => {
+// New words or results put the selection back at the top, so Enter always takes what is shown first.
+watch(targets, () => {
   active.value = 0;
 });
 </script>
@@ -123,7 +144,7 @@ watch(rows, () => {
           />
           <UiKbd keys="esc" aria-hidden="true" />
         </div>
-        <p v-if="typed.trim() === ''" class="hint">
+        <p v-if="words === ''" class="hint">
           Type an artist, an album, or a track. Return opens the first result.
         </p>
         <ul v-else-if="rows.length > 0" class="hits" role="listbox" aria-label="Results">
@@ -134,7 +155,7 @@ watch(rows, () => {
             :aria-selected="index === active"
             :data-active="index === active ? 'true' : undefined"
             @mouseenter="active = index"
-            @click="pick(hit)"
+            @click="go(index)"
           >
             <span class="glyph" aria-hidden="true">
               <UiIcon :name="hit.kind === 'release' ? 'album' : 'music'" size="sm" />
@@ -148,6 +169,18 @@ watch(rows, () => {
         </ul>
         <p v-else-if="hits.isPending.value" class="hint">Searching…</p>
         <p v-else class="hint">Nothing matches yet.</p>
+        <button
+          v-if="words !== ''"
+          type="button"
+          class="action"
+          :data-active="active === rows.length ? 'true' : undefined"
+          @mouseenter="active = rows.length"
+          @focus="active = rows.length"
+          @click="go(rows.length)"
+        >
+          <UiIcon name="search" size="sm" />
+          <span class="line">Search Soulseek for “{{ words }}”</span>
+        </button>
         <div class="footer" aria-hidden="true">
           <span><UiKbd keys="↑↓" /> Navigate</span>
           <span><UiKbd keys="↵" /> Open</span>
@@ -173,7 +206,7 @@ watch(rows, () => {
 
 .palette {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: var(--space-xs);
   width: min(38rem, 92vw);
   max-height: 70vh;
@@ -219,9 +252,23 @@ watch(rows, () => {
   overflow-y: auto;
 }
 
+/* An action, not a hit: it stays under the list, in the accent colour, however far the hits scroll. */
+.action {
+  display: flex;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  text-align: start;
+}
+
 .hits li {
   display: grid;
   grid-template-columns: 1.25rem 4.25rem minmax(0, 1fr);
+}
+
+.hits li,
+.action {
   align-items: center;
   gap: var(--space-sm);
   min-height: var(--size-row-compact);
@@ -231,7 +278,8 @@ watch(rows, () => {
   cursor: pointer;
 }
 
-.hits li[data-active] {
+.hits li[data-active],
+.action[data-active] {
   border-inline-start-color: var(--color-accent);
   background: var(--color-hover);
 }
@@ -304,7 +352,8 @@ watch(rows, () => {
     display: none;
   }
 
-  .hits li {
+  .hits li,
+  .action {
     min-height: var(--size-tap);
   }
 
