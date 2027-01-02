@@ -62,7 +62,8 @@ const searchesSent = async () => {
 
 const paletteToSoulseek = async ({ artist, title }: typeof ALBUM) => {
   const before = await searchesSent();
-  await page.keyboard.press("ControlOrMeta+k");
+  // Meta on every system: the app does not listen to Ctrl+K.
+  await page.keyboard.press("Meta+k");
   const palette = page.getByRole("dialog", { name: "Search releases and tracks" });
   await palette.getByRole("textbox").fill(title);
   await palette.getByRole("option", { name: `Release ${artist} — ${title}` }).waitFor();
